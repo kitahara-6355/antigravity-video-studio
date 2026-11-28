@@ -5362,6 +5362,36 @@
    "status": "out_of_scope",
    "reason": "サムネ候補の一覧を作る。`score` は表情モデルの実測（笑顔の差・くっきり・目）の順位から計算し、表情を測った顔が無ければ空のリストを返す（既定の点は無い）。動画の品質スコアではなく、選ぶのは人。",
    "fingerprint": []
+  },
+  {
+   "id": "backend/youtube_publish.py::execute",
+   "file": "backend/youtube_publish.py",
+   "symbol": "execute",
+   "category": "投稿",
+   "status": "honest",
+   "reason": "video_id は videos.insert の応答の id をそのまま使い、無ければ KeyError で止まる（作り値なし）。記録に書くのは API が返した ID だけで、上げ済みの判定もその ID の有無。",
+   "fingerprint": []
+  },
+  {
+   "id": "backend/youtube_publish.py::manual_steps",
+   "file": "backend/youtube_publish.py",
+   "symbol": "manual_steps",
+   "category": "投稿",
+   "status": "honest",
+   "reason": "記録に video_id がある動画だけ一覧にする。ID が無い動画は飛ばし、投稿できたとは書かない。",
+   "fingerprint": []
+  },
+  {
+   "id": "backend/youtube_publish.py::render_plan",
+   "file": "backend/youtube_publish.py",
+   "symbol": "render_plan",
+   "category": "投稿",
+   "status": "honest",
+   "reason": "`log or {}` は記録なし＝全部「未」、`it.playlist or '—'`/`it.thumbnail or '—'` は表示の空欄。上げ済みと書くのは記録に API の video_id があるときだけで、投稿の成否を作らない。",
+   "fingerprint": [
+    "or_default",
+    "or_default"
+   ]
   }
  ]
 }
