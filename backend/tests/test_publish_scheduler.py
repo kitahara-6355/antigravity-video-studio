@@ -664,11 +664,11 @@ class _FakeYouTube:
     def playlistItems(self):
         yt = self
 
-        class I:
+        class PlaylistItems:
             def insert(self, **kw):
                 yt.calls.append(("playlist", kw["body"]["snippet"]["resourceId"]["videoId"]))
                 return _Req({})
-        return I()
+        return PlaylistItems()
 
     def thumbnails(self):
         yt = self
