@@ -4,7 +4,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from PIL import Image
+from PIL import Image, ImageFont
 
 from backend.program_package import thumbnail as th
 
@@ -52,3 +52,32 @@ def test_the_layout_fits_a_youtube_thumbnail(tmp_path):
     assert im.size == (1280, 720)
     # 下のキャッチは左右に 10px 以上の余白を残して収まる
     assert th.catch_width(spec) <= 1280 - 20
+
+
+# ---- ED（終了画面の下絵）: 第1回で置けた枠に文字がかからないこと ----
+
+from backend.program_package import endscreen as es  # noqa: E402
+
+
+def _ed_fonts(monkeypatch):
+    if not (th.FONT_DIR / th.FONTS["mincho"]).exists():
+        monkeypatch.setattr(es.th, "font", lambda key, size: ImageFont.load_default(size))
+
+
+def test_endscreen_text_stays_off_the_youtube_elements(monkeypatch):
+    _ed_fonts(monkeypatch)
+    spec = {"gift": {"title": "今回の言葉", "lines": ["先生が書いた", "「縁」"], "how": ["感想は", "コメント欄へ"]}}
+    im, boxes = es.render(spec)
+    assert im.size == (1920, 1080)
+    assert es.check(boxes) == []
+
+
+def test_endscreen_check_finds_text_on_an_element():
+    L, T, R, B = es.LAYOUT["video_b"]
+    assert es.check([("はみ出し", (L - 100, T + 10, L + 50, T + 60), 60)])
+    assert es.check([("小さい", (100, 300, 200, 340), 30)])
+
+
+def test_endscreen_without_second_video_leaves_that_area_free():
+    L, T, R, B = es.LAYOUT["video_b"]
+    assert es.check([("右下の文字", (L, T, R, T + 60), 60)], second=False) == []
