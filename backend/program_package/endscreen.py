@@ -149,12 +149,12 @@ def render(spec: dict) -> tuple[Image.Image, list]:
         c.text((x, y + round(bs * 0.3)), g["deadline"], "mincho", bs, th.GOLD, stroke=6)
 
     # 左下: 登録の丸（写真はちょうど YouTube の丸の下に入る）と一言
-    l, t, r, b = LAYOUT["subscribe"]
+    sl, t, r, b = LAYOUT["subscribe"]
     c.d.line([(MARGIN + 20, t - 30), (TEXT_RIGHT, t - 30)], fill=GOLD_LINE, width=2)
-    c.d.ellipse([l - 10, t - 10, r + 10, b + 10], outline=(214, 182, 110), width=6)
-    circle = _circle(spec, sb, r - l)
+    c.d.ellipse([sl - 10, t - 10, r + 10, b + 10], outline=(214, 182, 110), width=6)
+    circle = _circle(spec, sb, r - sl)
     if circle:
-        c.im.paste(circle, (l, t), circle)
+        c.im.paste(circle, (sl, t), circle)
     x = r + GAP + 20
     head = sb.get("head", ["次は、どんな言葉が", "生まれる？"])
     hs = fit(c.d, head, "mincho", 68, TEXT_RIGHT - x, MIN_HEAD)
@@ -196,8 +196,8 @@ def check(boxes: list, second: bool = True) -> list[str]:
     out = []
     keys = ["video_a", "subscribe"] + (["video_b"] if second else [])
     for s, box, size in boxes:
-        l, t, r, b = box
-        if l < MARGIN - 20 or t < MARGIN - 40 or r > W - MARGIN or b > H - MARGIN:
+        x0, t, r, b = box
+        if x0 < MARGIN - 20 or t < MARGIN - 40 or r > W - MARGIN or b > H - MARGIN:
             out.append(f"端に近い: 「{s}」 {box}")
         for k in keys:
             L, T, R, B = LAYOUT[k]
