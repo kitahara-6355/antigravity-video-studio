@@ -83,6 +83,21 @@ backend/data/google/token_apps_script.json に **1行の JSON** で保存する�
    （チャットには貼らない）。ローカルのファイルは貼ったら消してよい
 5. クラウドで `python -m backend.gas_deploy check` が OK になれば完了
 
+## 美麗チャンネルへ予約投稿するトークン（youtube.upload・youtube・2026-11-28）
+
+    python scripts/google_oauth_login.py --youtube
+
+使うのは `backend/youtube_publish.py` だけ。backend/data/google/token_youtube_publish.json に
+**1行の JSON** で保存する。クラウドでは中身を環境変数 `AVS_YOUTUBE_TOKEN_JSON` に貼る。
+
+1. Cloud Console で avs-prod-free-kb の「YouTube Data API v3」を有効にする（無料・請求先なしのまま）
+2. 同意画面（`avs-raw-reader`・内部）のスコープに youtube.upload と youtube を足す
+3. info@kitahara-birei.com でログインしておき、上のコマンドを実行する。
+   アカウントを選ぶ画面で **美麗チャンネル（ブランドアカウント）** を選んで許可する
+   （info@ をブランドアカウントの管理者に足しておくこと。info@ 本人を選ぶと info@ のチャンネルに上がる）
+4. 中身（1行）をクラウド環境の `AVS_YOUTUBE_TOKEN_JSON` に貼る（チャットには貼らない）
+5. クラウドで `python -m backend.youtube_publish check` が OK になれば完了
+
 ## 注意
 
 公開ステータスが「テスト」の間、リフレッシュトークンは **7日で失効する**。
@@ -109,12 +124,15 @@ from backend.services.google_oauth import (
     SCRIPT_SCOPES,
     SCRIPT_TOKEN_JSON_ENV,
     SHEETS_SCOPES,
+    YOUTUBE_SCOPES,
+    YOUTUBE_TOKEN_JSON_ENV,
     TOKEN_JSON_ENV,
     assets_token_path,
     client_secret_path,
     organizer_token_path,
     script_token_path,
     token_path,
+    youtube_token_path,
 )
 
 SCOPES = list(DRIVE_SCOPES) + list(SHEETS_SCOPES)
@@ -140,6 +158,10 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
         "--script", action="store_true",
         help="script.projects・script.deployments だけを要求する（Apps Script をクラウドから送り込む口）",
     )
+    mode.add_argument(
+        "--youtube", action="store_true",
+        help="youtube.upload・youtube だけを要求する（美麗チャンネルへ予約投稿する口）",
+    )
     parser.add_argument(
         "--token", type=Path, default=None,
         help="トークンの保存先（既定: 通常は token.json、--readonly なら token_raw_readonly.json、"
@@ -150,15 +172,17 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
 
 def resolve_plan(readonly: bool, token: Path | None,
                  assets: bool = False, organize: bool = False,
-                 script: bool = False) -> tuple[list[str], Path]:
+                 script: bool = False, youtube: bool = False) -> tuple[list[str], Path]:
     """要求するスコープと保存先を決める。
 
     `--readonly` で読み書きのスコープが混ざることはない。混ざると
     クラウドのセッションに raw を消せるトークンを渡すことになる。
     `--assets` も drive.file だけ。読み取りの口と同じトークンにしない。
     """
-    if sum((readonly, assets, organize, script)) > 1:
-        raise ValueError("--readonly・--assets・--organize・--script は同時に使えません（トークンを分ける）")
+    if sum((readonly, assets, organize, script, youtube)) > 1:
+        raise ValueError("--readonly・--assets・--organize・--script・--youtube は同時に使えません（トークンを分ける）")
+    if youtube:
+        return list(YOUTUBE_SCOPES), token or youtube_token_path()
     if script:
         return list(SCRIPT_SCOPES), token or script_token_path()
     if organize:
@@ -181,8 +205,9 @@ def serialize_token(credentials_json: str, *, one_line: bool) -> str:
 def main(argv: list[str] | None = None) -> int:
     args = _parse_args(argv)
     scopes, out = resolve_plan(args.readonly, args.token, assets=args.assets,
-                               organize=args.organize, script=args.script)
-    one_line = args.readonly or args.assets or args.organize or args.script
+                               organize=args.organize, script=args.script,
+                               youtube=args.youtube)
+    one_line = args.readonly or args.assets or args.organize or args.script or args.youtube
 
     try:
         from google_auth_oauthlib.flow import InstalledAppFlow
@@ -219,6 +244,9 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.script:
         print("（Apps Script を送り込むトークンです。info@kitahara-birei.com で同意してください）")
+    if args.youtube:
+        print("（美麗チャンネルへ予約投稿するトークンです。info@kitahara-birei.com でログインし、"
+              "アカウントの選択で美麗チャンネル（ブランドアカウント）を選んでください）")
 
     flow = InstalledAppFlow.from_client_secrets_file(str(secret), scopes)
     credentials = flow.run_local_server(port=0)
@@ -236,7 +264,8 @@ def main(argv: list[str] | None = None) -> int:
     if one_line:
         env_name = (ASSETS_TOKEN_JSON_ENV if args.assets else
                     ORGANIZER_TOKEN_JSON_ENV if args.organize else
-                    SCRIPT_TOKEN_JSON_ENV if args.script else TOKEN_JSON_ENV)
+                    SCRIPT_TOKEN_JSON_ENV if args.script else
+                    YOUTUBE_TOKEN_JSON_ENV if args.youtube else TOKEN_JSON_ENV)
         print(
             f"\nクラウドのセッションで使うには、このファイルの中身（1行）を\n"
             f"環境変数 {env_name} に貼ってください。チャットには貼らないでください。"

@@ -172,3 +172,17 @@ def test_script_requests_only_apps_script_scopes(login, monkeypatch, tmp_path):
 def test_script_cannot_be_combined(login):
     with pytest.raises(ValueError):
         login.resolve_plan(readonly=False, token=None, organize=True, script=True)
+
+
+# --- --youtube（美麗チャンネルへ予約投稿する口・2026-11-28） ----------------------------
+
+
+def test_youtube_requests_only_youtube_scopes(login, monkeypatch, tmp_path):
+    monkeypatch.setenv("ANTIGRAVITY_GOOGLE_TOKEN", str(tmp_path / "token.json"))
+    scopes, out = login.resolve_plan(readonly=False, token=None, youtube=True)
+    assert scopes == ["https://www.googleapis.com/auth/youtube.upload",
+                      "https://www.googleapis.com/auth/youtube"]
+    assert out == tmp_path / "token_youtube_publish.json"
+    with pytest.raises(ValueError):
+        login.resolve_plan(readonly=True, token=None, youtube=True)
+    assert login._parse_args(["--youtube"]).youtube is True

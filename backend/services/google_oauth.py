@@ -66,11 +66,14 @@ __all__ = [
     "SCRIPT_SCOPES",
     "SCRIPT_TOKEN_JSON_ENV",
     "TOKEN_JSON_ENV",
+    "YOUTUBE_SCOPES",
+    "YOUTUBE_TOKEN_JSON_ENV",
     "SHEETS_SCOPES",
     "CredentialsNotFoundError",
     "GoogleAuthError",
     "assets_token_path",
     "script_token_path",
+    "youtube_token_path",
     "client_secret_path",
     "load_credentials",
     "read_token_info",
@@ -130,6 +133,16 @@ SCRIPT_SCOPES: tuple[str, ...] = (
 SCRIPT_TOKEN_JSON_ENV = "AVS_SCRIPT_TOKEN_JSON"
 SCRIPT_TOKEN_NAME = "token_apps_script.json"
 
+# 美麗チャンネルへの予約投稿（2026-11-28 北原さん決定・第2回から自動化）。
+# info@ をブランドアカウントの管理者にして info@ で1回許可する。使うのは backend/youtube_publish.py だけ。
+# youtube.upload はアップ、youtube は再生リストとサムネ（thumbnails.set・playlistItems.insert）。
+YOUTUBE_SCOPES: tuple[str, ...] = (
+    "https://www.googleapis.com/auth/youtube.upload",
+    "https://www.googleapis.com/auth/youtube",
+)
+YOUTUBE_TOKEN_JSON_ENV = "AVS_YOUTUBE_TOKEN_JSON"
+YOUTUBE_TOKEN_NAME = "token_youtube_publish.json"
+
 
 def _from_env(*names: str) -> Path | None:
     """環境変数を順に見て、最初の非空値を返す。空文字は未設定扱い。"""
@@ -165,6 +178,11 @@ def organizer_token_path() -> Path:
 def script_token_path() -> Path:
     """Apps Script を送り込むトークンのローカルの保存先。"""
     return token_path().parent / SCRIPT_TOKEN_NAME
+
+
+def youtube_token_path() -> Path:
+    """美麗チャンネルへ予約投稿するトークンのローカルの保存先。"""
+    return token_path().parent / YOUTUBE_TOKEN_NAME
 
 
 def assets_token_path() -> Path:

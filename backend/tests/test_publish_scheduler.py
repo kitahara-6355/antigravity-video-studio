@@ -521,3 +521,205 @@ def test_extra_edge_cases_for_coverage(temp_schedule_file):
 
     
 
+
+
+# ---- backend/youtube_publish（美麗チャンネルへの予約投稿・2026-11-28） ----------------
+# 新しいファイルを testpaths に足すと束がずれるので、予約投稿のテストはここに足す（CLAUDE.md）。
+
+from datetime import date as _date, datetime as _dt
+
+from backend import youtube_publish as yp
+
+_SHORTS_TXT = """Shorts 投稿用（20250922_久木田ヒロノブ）
+順番: S1 → S5
+
+■ 01 01_S1_鬼滅の刃.mp4
+【タイトル】
+「鬼滅の刃」に使われた筆文字フォント「剣閃」
+【説明】
+久木田先生の作ったフォント「剣閃」が、アニメ「鬼滅の刃」で使われていました。
+
+▼ 対談の全編はこちら
+https://youtu.be/ewgmcL0LtdI
+
+#Shorts #書道 #デザイン書道 #鬼滅の刃 #筆文字
+
+■ 02 02_S5_揮毫_縁.mp4
+【タイトル】
+デザイン書道の第一人者が一筆で書く「縁」
+【説明】
+久木田ヒロノブ先生が「縁」を書き上げるまで。
+
+#Shorts #書道 #縁
+"""
+
+_MAIN_TXT = """■ タイトル
+「鬼滅の刃」にも使われた筆文字の作者 デザイン書道・久木田ヒロノブ【美麗の書道対談 #1】
+
+■ 説明
+書家・北原美麗が各界の方をお招きし……
+
+▼チャプター
+0:00 番組オープニング
+
+■ タグ
+書道, デザイン書道, 筆文字
+"""
+
+
+def _episode(tmp_path, n_shorts=2):
+    (tmp_path / "本編_貼り付け用_久木田回.txt").write_text(_MAIN_TXT, encoding="utf-8")
+    (tmp_path / "投稿文.txt").write_text(_SHORTS_TXT, encoding="utf-8")
+    for name in ("20250922_久木田ヒロノブ_投稿用.mp4", "01_S1_鬼滅の刃.mp4", "02_S5_揮毫_縁.mp4", "thumb.png"):
+        (tmp_path / name).write_bytes(b"x")
+    return tmp_path
+
+
+def test_yp_parses_first_episode_texts():
+    title, desc, tags = yp.parse_main_paste(_MAIN_TXT)
+    assert title.endswith("【美麗の書道対談 #1】")
+    assert "0:00 番組オープニング" in desc and "■" not in desc
+    assert tags == ["書道", "デザイン書道", "筆文字"]
+    shorts = yp.parse_shorts_text(_SHORTS_TXT)
+    assert [s[0] for s in shorts] == ["01_S1_鬼滅の刃.mp4", "02_S5_揮毫_縁.mp4"]
+    assert shorts[0][1] == "「鬼滅の刃」に使われた筆文字フォント「剣閃」"
+    assert "https://youtu.be/ewgmcL0LtdI" in shorts[0][2] and "■" not in shorts[0][2]
+    assert yp.hashtags(shorts[0][2]) == ["書道", "デザイン書道", "鬼滅の刃", "筆文字"]
+
+
+def test_yp_schedule_matches_first_episode():
+    """第1回: 本編 11/28 → 11/29 から2日おき、8本目が締切 12/13。"""
+    days = yp.short_schedule(_dt(2026, 11, 28, 18, tzinfo=yp.JST), 8, _date(2026, 12, 13))
+    assert [d.strftime("%m/%d") for d in days] == [
+        "11/29", "12/01", "12/03", "12/05", "12/07", "12/09", "12/11", "12/13"]
+    assert all(d.hour == 20 for d in days)
+
+
+def test_yp_schedule_squeezes_the_tail_into_the_deadline():
+    """本編が1日遅れたら、最後の1本だけ詰めて締切の日に出す（11/28 の組み直しと同じ）。"""
+    days = yp.short_schedule(_dt(2026, 11, 29, 20, tzinfo=yp.JST), 8, _date(2026, 12, 13))
+    assert [d.strftime("%m/%d") for d in days][-2:] == ["12/12", "12/13"]
+    with pytest.raises(yp.PublishError):
+        yp.short_schedule(_dt(2026, 12, 10, 20, tzinfo=yp.JST), 8, _date(2026, 12, 13))
+
+
+def test_yp_plan_and_insert_body(tmp_path):
+    folder = _episode(tmp_path)
+    items = yp.build_plan(folder, main_at=_dt(2030, 1, 5, 20, tzinfo=yp.JST),
+                          deadline=_date(2030, 1, 19), thumb="thumb.png")
+    assert [i.kind for i in items] == ["main", "short", "short"]
+    assert items[0].playlist == "美麗の書道対談" and items[1].playlist is None
+    assert yp.validate(items, folder, now=_dt(2029, 1, 1, tzinfo=yp.JST)) == []
+    body = yp.insert_body(items[0])
+    assert body["status"] == {"privacyStatus": "private", "publishAt": "2030-01-05T11:00:00Z",
+                              "selfDeclaredMadeForKids": False, "containsSyntheticMedia": False}
+    assert "上げ済み" not in yp.render_plan(items)
+
+
+def test_yp_validate_stops_before_upload(tmp_path):
+    folder = _episode(tmp_path)
+    items = yp.build_plan(folder, main_at=_dt(2030, 1, 5, 20, tzinfo=yp.JST), deadline=_date(2030, 1, 19))
+    items[0].title = "<b>" + "あ" * 100
+    (folder / "02_S5_揮毫_縁.mp4").unlink()
+    errors = yp.validate(items, folder, now=_dt(2030, 1, 6, tzinfo=yp.JST))
+    assert any("100 字" in e for e in errors)
+    assert any("< か >" in e for e in errors)
+    assert any("ファイルがありません" in e for e in errors)
+    assert any("過去" in e for e in errors)
+
+
+class _Req:
+    def __init__(self, result):
+        self.result = result
+
+    def execute(self):
+        return self.result
+
+    def next_chunk(self):
+        return None, self.result
+
+
+class _FakeYouTube:
+    def __init__(self):
+        self.calls = []
+
+    def videos(self):
+        yt = self
+
+        class V:
+            def insert(self, **kw):
+                yt.calls.append(("insert", kw["body"]["snippet"]["title"]))
+                return _Req({"id": f"vid{len(yt.calls)}"})
+        return V()
+
+    def playlists(self):
+        class P:
+            def list(self, **kw):
+                return _Req({"items": [{"id": "PL1", "snippet": {"title": "美麗の書道対談"}}]})
+
+            def list_next(self, req, res):
+                return None
+        return P()
+
+    def playlistItems(self):
+        yt = self
+
+        class PlaylistItems:
+            def insert(self, **kw):
+                yt.calls.append(("playlist", kw["body"]["snippet"]["resourceId"]["videoId"]))
+                return _Req({})
+        return PlaylistItems()
+
+    def thumbnails(self):
+        yt = self
+
+        class T:
+            def set(self, **kw):
+                yt.calls.append(("thumb", kw["videoId"]))
+                return _Req({})
+        return T()
+
+
+def test_yp_execute_uploads_once_and_logs(tmp_path):
+    folder = _episode(tmp_path)
+    items = yp.build_plan(folder, main_at=_dt(2030, 1, 5, 20, tzinfo=yp.JST),
+                          deadline=_date(2030, 1, 19), thumb="thumb.png")
+    yt = _FakeYouTube()
+    log = yp.execute(items, folder, yt, media=lambda p, m: str(p), say=lambda s: None)
+    assert [c[0] for c in yt.calls] == ["insert", "playlist", "thumb", "insert", "insert"]
+    assert set(log) == {i.file for i in items}
+    assert yp.load_log(folder) == log
+    steps = yp.manual_steps(items, log)
+    assert "関連動画に本編を選ぶ" in steps and "studio.youtube.com/video/" in steps
+    # 2回目は何も上げない（二重アップ防止）
+    yt2 = _FakeYouTube()
+    yp.execute(items, folder, yt2, media=lambda p, m: str(p), say=lambda s: None)
+    assert yt2.calls == []
+    assert "上げ済み" in yp.render_plan(items, yp.load_log(folder))
+
+
+def test_yp_check_scope_needs_both_scopes():
+    yp.check_scope({"scopes": list(yp.YOUTUBE_SCOPES)})
+    with pytest.raises(Exception):
+        yp.check_scope({"scopes": ["https://www.googleapis.com/auth/youtube.upload"]})
+
+
+def test_yp_fills_the_main_url_into_shorts(tmp_path):
+    """第2回からは本編の URL が上げるまで分からない。本編を先に上げ、その ID で埋める。"""
+    folder = _episode(tmp_path)
+    txt = (folder / "投稿文.txt").read_text(encoding="utf-8").replace(
+        "https://youtu.be/ewgmcL0LtdI", "【本編の公開後に URL を入れる】")
+    (folder / "投稿文.txt").write_text(txt, encoding="utf-8")
+    items = yp.build_plan(folder, main_at=_dt(2030, 1, 5, 20, tzinfo=yp.JST), deadline=_date(2030, 1, 19))
+    sent = []
+
+    class YT(_FakeYouTube):
+        def videos(self):
+            class V:
+                def insert(self, **kw):
+                    sent.append(kw["body"]["snippet"]["description"])
+                    return _Req({"id": f"v{len(sent)}"})
+            return V()
+
+    yp.execute(items, folder, YT(), media=lambda p, m: str(p), say=lambda s: None)
+    assert "https://youtu.be/v1" in sent[1] and "【本編" not in sent[1]
