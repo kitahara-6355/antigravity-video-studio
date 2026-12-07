@@ -56,6 +56,7 @@ def test_matching_clips_up_to_1080p_are_joined_as_they_are():
     (_info(fps="25/1", avg_fps="25/1"), "形"),
     (_info(avg_fps="2850/100"), "コマ"),  # 平均が 28.5 コマ（スマホの可変コマ）
     (_info(sample_rate=44100), "形"),
+    (_info(container="matroska,webm", time_base="1/1000"), "入れ物"),  # 第2回 raw の mkv と mp4
 ])
 def test_clips_that_are_large_or_do_not_match_are_made_into_1080p(other, why):
     plan = media_concat.plan([_info(), other])
@@ -178,3 +179,15 @@ def test_join_stops_before_writing_when_the_disk_is_too_small(tmp_path):
 def test_join_refuses_an_empty_list(tmp_path):
     with pytest.raises(media_concat.JoinError):
         media_concat.join([], tmp_path / "joined.mp4")
+
+
+def test_a_mkv_and_a_mp4_of_the_same_shape_join_to_the_sum_of_their_lengths(tmp_path):
+    """2026-12-07 第2回: mkv＋mp4 を copy でつなぐと 23分22秒が 35時間になった。"""
+    a = _clip(tmp_path / "a.mp4", 2)
+    b = tmp_path / "b.mkv"
+    subprocess.run(["ffmpeg", "-hide_banner", "-v", "error", "-y", "-i", str(a), "-c", "copy", str(b)],
+                   check=True)
+    manifest = media_concat.join([b, a], tmp_path / "out.mp4")
+
+    assert manifest["mode"] == "transcode"
+    assert abs(manifest["duration"] - 4.0) < 0.5
