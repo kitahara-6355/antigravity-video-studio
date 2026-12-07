@@ -66,6 +66,9 @@ __all__ = [
     "SCRIPT_SCOPES",
     "SCRIPT_TOKEN_JSON_ENV",
     "TOKEN_JSON_ENV",
+    "YOUTUBE_CHANNEL_TOKEN_ENVS",
+    "YOUTUBE_CLIENT_ID_ENV",
+    "YOUTUBE_CLIENT_SECRET_ENV",
     "YOUTUBE_SCOPES",
     "YOUTUBE_TOKEN_JSON_ENV",
     "SHEETS_SCOPES",
@@ -135,12 +138,20 @@ SCRIPT_TOKEN_NAME = "token_apps_script.json"
 
 # 美麗チャンネルへの予約投稿（2026-11-28 北原さん決定・第2回から自動化）。
 # info@ をブランドアカウントの管理者にして info@ で1回許可する。使うのは backend/youtube_publish.py だけ。
-# youtube.upload はアップ、youtube は再生リストとサムネ（thumbnails.set・playlistItems.insert）。
+# `youtube` 1つでアップ・再生リスト・サムネ・コメント読みまでできる。
+# 2026-12-07: スマホだけで鍵を作る（機器向けの許可）ため youtube.upload を外した。
+# 機器向けの許可で使える YouTube の範囲は youtube と youtube.readonly だけ（Google 2026-11-19 更新）。
 YOUTUBE_SCOPES: tuple[str, ...] = (
-    "https://www.googleapis.com/auth/youtube.upload",
     "https://www.googleapis.com/auth/youtube",
 )
 YOUTUBE_TOKEN_JSON_ENV = "AVS_YOUTUBE_TOKEN_JSON"
+# 鍵は選んだチャンネル1つにだけ効く。チャンネルごとに環境の秘密の設定を分ける（2026-12-07）。
+YOUTUBE_CHANNEL_TOKEN_ENVS: dict[str, str] = {
+    "birei": YOUTUBE_TOKEN_JSON_ENV,              # 美麗チャンネル（書家 北原美麗）
+    "nyasan": "AVS_YOUTUBE_TOKEN_NYASAN_JSON",    # DX事務所のにゃーさん
+}
+YOUTUBE_CLIENT_ID_ENV = "AVS_YOUTUBE_CLIENT_ID"          # 種類「テレビと入力が限られたデバイス」
+YOUTUBE_CLIENT_SECRET_ENV = "AVS_YOUTUBE_CLIENT_SECRET"
 YOUTUBE_TOKEN_NAME = "token_youtube_publish.json"
 
 

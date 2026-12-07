@@ -39,6 +39,7 @@ from typing import Any, Callable, Mapping, Sequence
 
 try:
     from backend.services.google_oauth import (
+        YOUTUBE_CHANNEL_TOKEN_ENVS,
         YOUTUBE_SCOPES,
         YOUTUBE_TOKEN_JSON_ENV,
         GoogleAuthError,
@@ -49,6 +50,7 @@ try:
     )
 except ImportError:  # backend/ を直接 sys.path に載せている経路向け
     from services.google_oauth import (  # type: ignore[no-redef]
+        YOUTUBE_CHANNEL_TOKEN_ENVS,
         YOUTUBE_SCOPES,
         YOUTUBE_TOKEN_JSON_ENV,
         GoogleAuthError,
@@ -272,10 +274,16 @@ def save_log(folder: Path, log: Mapping[str, Any]) -> None:
 
 # ---------------------------------------------------------------- 実行
 
-def build_youtube() -> Any:
+def _token_file(channel: str) -> Path:
+    """手元の鍵ファイル。チャンネルごとに分け、ほかの口の鍵へは落ちない。"""
+    base = youtube_token_path()
+    return base if channel == "birei" else base.with_name(f"token_youtube_{channel}.json")
+
+
+def build_youtube(channel: str = "birei") -> Any:
     from googleapiclient.discovery import build
-    creds = load_credentials(YOUTUBE_SCOPES, json_env=YOUTUBE_TOKEN_JSON_ENV,
-                             token_file=youtube_token_path())
+    creds = load_credentials(YOUTUBE_SCOPES, json_env=YOUTUBE_CHANNEL_TOKEN_ENVS[channel],
+                             token_file=_token_file(channel))
     return build("youtube", "v3", credentials=creds, cache_discovery=False)
 
 
@@ -368,6 +376,8 @@ def check_scope(info: Mapping[str, Any]) -> None:
 
 def _parse(argv: list[str] | None) -> argparse.Namespace:
     p = argparse.ArgumentParser(description="美麗チャンネルへ本編とショートを予約投稿する")
+    p.add_argument("--channel", choices=sorted(YOUTUBE_CHANNEL_TOKEN_ENVS), default="birei",
+                   help="birei＝美麗チャンネル、nyasan＝DX事務所のにゃーさん（鍵はチャンネルごと）")
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("check", help="鍵の権限だけ見る（外に出ない）")
     for name in ("plan", "run"):
@@ -387,7 +397,8 @@ def _parse(argv: list[str] | None) -> argparse.Namespace:
 def main(argv: list[str] | None = None) -> int:
     args = _parse(argv)
     if args.cmd == "check":
-        info, source, _ = read_token_info(YOUTUBE_TOKEN_JSON_ENV, youtube_token_path())
+        env = YOUTUBE_CHANNEL_TOKEN_ENVS[args.channel]
+        info, source, _ = read_token_info(env, _token_file(args.channel))
         check_scope(info)
         print(f"OK: 鍵 {source} に {', '.join(YOUTUBE_SCOPES)}")
         return 0
@@ -405,7 +416,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "plan" or not getattr(args, "yes", False):
         print("\n下書きです。北原さんの OK の後に run ... --yes で上げます。")
         return 0
-    log = execute(items, args.folder, build_youtube())
+    log = execute(items, args.folder, build_youtube(args.channel))
     print("\n" + manual_steps(items, log))
     return 0
 

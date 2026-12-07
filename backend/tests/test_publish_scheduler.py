@@ -698,10 +698,21 @@ def test_yp_execute_uploads_once_and_logs(tmp_path):
     assert "上げ済み" in yp.render_plan(items, yp.load_log(folder))
 
 
-def test_yp_check_scope_needs_both_scopes():
+def test_yp_check_scope_needs_youtube_scope():
     yp.check_scope({"scopes": list(yp.YOUTUBE_SCOPES)})
     with pytest.raises(Exception):
         yp.check_scope({"scopes": ["https://www.googleapis.com/auth/youtube.upload"]})
+
+
+def test_yp_channel_tokens_do_not_fall_back_to_other_keys(tmp_path, monkeypatch):
+    """にゃーさんの鍵が無いとき、美麗チャンネルや Drive の鍵で代わりに上げない。"""
+    monkeypatch.setenv("ANTIGRAVITY_GOOGLE_TOKEN", str(tmp_path / "token.json"))
+    (tmp_path / "token.json").write_text("{}", encoding="utf-8")
+    monkeypatch.delenv("AVS_YOUTUBE_TOKEN_NYASAN_JSON", raising=False)
+    assert yp._token_file("nyasan").name == "token_youtube_nyasan.json"
+    assert yp._token_file("birei").name == "token_youtube_publish.json"
+    with pytest.raises(Exception, match="AVS_YOUTUBE_TOKEN_NYASAN_JSON"):
+        yp.main(["--channel", "nyasan", "check"])
 
 
 def test_yp_fills_the_main_url_into_shorts(tmp_path):
