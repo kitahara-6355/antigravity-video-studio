@@ -138,10 +138,22 @@ kbd { font-family: var(--font-time); font-size: .74em; border: 1px solid current
 .quick-row { display: flex; gap: 8px; }
 .quick-row input { flex: 1; min-width: 0; font: inherit; font-size: 1rem; padding: 0 10px; height: 44px; border-radius: var(--r);
   border: 1px solid var(--rule); background: var(--paper, var(--sheet)); color: var(--ink); }
-.quick-row .ok { flex: none; height: 44px; padding: 0 16px; background: var(--gunjo); border-color: var(--gunjo); color: var(--sheet);
-  font-weight: 700; }
+.quick-row .ok { flex: none; height: 48px; padding: 0 18px; background: var(--gunjo); border-color: var(--gunjo); color: var(--sheet);
+  font-weight: 700; font-size: 1rem; }
+.quick-row input { height: 48px; }
+.quick-nav { display: flex; gap: 8px; }
+.quick-nav button { height: 40px; }
+.quick-nav #quickStop { margin-left: auto; }
+.quick-opts button { min-height: 44px; font-size: .95rem; border-color: var(--gunjo); }
+.quick-opts button small { color: var(--ink-soft); font-size: .72rem; }
+.quick-label { margin: 0; font-size: .74rem; color: var(--ink-soft); }
 body.quicking .ledger > :not(#quick) { display: none !important; }
-.ledger > .quick { border: 0; border-radius: 0; flex: 1; min-height: 0; overflow-y: auto; align-content: start; }
+.ledger > .quick { border: 0; border-radius: 0; flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; align-content: start; }
+/* 要確認を片付ける入口（2026-12-08 北原さん: 控えの奥に隠れて見つからない）。見出しのすぐ下に大きく出す */
+.quickstart { flex: none; display: flex; }
+.quickstart button { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; height: 46px; background: var(--gunjo-wash); border-color: var(--gunjo); color: var(--gunjo);
+  font-weight: 700; font-size: 1rem; }
+
 .keys { margin-left: auto; min-width: 0; font-family: var(--font-ui); font-size: .72rem; overflow: hidden; text-overflow: ellipsis; }
 .keys kbd { margin-left: 0; margin-right: 3px; }
 
@@ -220,6 +232,12 @@ body.quicking .ledger > :not(#quick) { display: none !important; }
   .desk { display: flex; flex-direction: column; gap: var(--gap); }
   .stage { flex: 0 1 auto; }
   .ledger { flex: 1 1 200px; min-height: 170px; }
+  /* 入りきらないときはページごと動かせるようにする（固まって下が見えない、をなくす） */
+  body { overflow-y: auto; -webkit-overflow-scrolling: touch; }
+  /* 片付けている間は、動画と片付けの枠だけにする（帯・ボタン・字幕の窓・見出しは畳んで、枠を広く取る） */
+  body.quicking .top, body.quicking .quickstart, body.quicking .strip, body.quicking .actions, body.quicking .now { display: none; }
+  body.quicking .ledger { flex: 1 1 auto; min-height: 0; }
+  body.quicking .ledger > .quick { padding: 10px 12px 14px; gap: 10px; }
 }
 /* 背の低い画面（横向きのスマホなど）では1画面に収めず、ページごとスクロールする */
 @media (max-height: 479px) {
@@ -260,6 +278,8 @@ body.quicking .ledger > :not(#quick) { display: none !important; }
     <select id="togetherMode" aria-label="一緒に見る"><option value="off">ひとりで見る</option><option value="lead">一緒に（進める）</option><option value="follow">一緒に（ついていく）</option></select>
   </div>
 </header>
+
+<div class="quickstart" id="quickStart" hidden><button type="button" id="quickStartBtn">▶ 要確認を1か所ずつ片付ける</button></div>
 
 <main class="desk">
   <section class="stage" aria-label="動画">
@@ -307,10 +327,16 @@ body.quicking .ledger > :not(#quick) { display: none !important; }
       <div class="quick-meta"><span id="quickPos">要確認 1 / 1</span><span id="quickTime"></span><span id="quickLeft"></span></div>
       <p class="quick-text" id="quickText"></p>
       <p class="quick-why" id="quickWhy"></p>
+      <p class="quick-label" id="quickOptsLabel" hidden>候補（押すと下の欄に入ります）</p>
       <div class="quick-opts" id="quickOpts"></div>
       <div class="quick-row">
-        <input type="text" id="quickFix" placeholder="直すときだけ、正しい字を打つ" autocomplete="off" enterkeyhint="done">
+        <input type="text" id="quickFix" placeholder="直すときだけ打つ" autocomplete="off" enterkeyhint="done">
         <button type="button" class="ok" id="quickOk">OK・次へ</button>
+      </div>
+      <div class="quick-nav">
+        <button type="button" id="quickPrev">← 前へ</button>
+        <button type="button" id="quickSkip">あとで</button>
+        <button type="button" id="quickStop">やめる</button>
       </div>
     </div>
     <div class="tabs" role="tablist">
@@ -874,6 +900,11 @@ body.quicking .ledger > :not(#quick) { display: none !important; }
     const chip = (cls, text) => { const s = document.createElement("span"); s.className = "chip " + cls; s.textContent = text; box.appendChild(s); };
     chip("shu", "未記入 " + open); chip("matsu", "直しあり " + fixed); chip("", "問題なし " + ok);
     if (S.flags.length) chip("gunjo", "要確認 " + S.flags.length);
+    const ks = S.flags.length ? flagKs() : [];
+    const left = ks.filter((x) => !flagDone(x)).length;
+    $("quickStart").hidden = !ks.length;
+    $("quickStartBtn").textContent = left ? "▶ 要確認を片付ける（残り " + left + "）"
+      : "要確認は全部見ました（もう一度見る）";
     $("nMarks").textContent = S.marks.size;
   }
   function renderStrip() {
@@ -993,8 +1024,9 @@ body.quicking .ledger > :not(#quick) { display: none !important; }
     const input = $("quickFix");
     input.value = m && m.fix ? m.fix : "";
     const opts = $("quickOpts"); opts.textContent = "";
+    $("quickOptsLabel").hidden = !(f.options || []).length;
     for (const o of (f.options || [])) {
-      const b = button("", () => { input.value = o.t; input.focus(); });
+      const b = button("", () => { input.value = o.t; });
       b.append(el("span", "", o.t), el("small", "", " " + (o.by || []).join("・")));
       opts.appendChild(b);
     }
@@ -1010,6 +1042,16 @@ body.quicking .ledger > :not(#quick) { display: none !important; }
     r.n = next; reelGo(true);
   }
   $("quickOk").addEventListener("click", quickOk);
+  $("quickStartBtn").addEventListener("click", startQuick);
+  $("quickStop").addEventListener("click", () => { stopReel(); video.pause(); renderAll(); });
+  $("quickPrev").addEventListener("click", () => reelStep(-1));
+  // あとで: 決めずに次へ（印は付けないので、次に始めたときにまた出る）
+  $("quickSkip").addEventListener("click", () => {
+    const r = S.reel; if (!r) return;
+    let next = firstOpenFlag(r.ks, r.n + 1); if (next < 0) next = firstOpenFlag(r.ks, 0);
+    if (next < 0 || next === r.n) { toast("ほかに残っている所はありません"); return; }
+    r.n = next; reelGo(true);
+  });
   $("quickFix").addEventListener("keydown", (ev) => { if (ev.key === "Enter" && !ev.isComposing) { ev.preventDefault(); quickOk(); } });
   function renderFlags() {
     const list = $("flagsList"); list.textContent = ""; S.flagNodes.clear();
