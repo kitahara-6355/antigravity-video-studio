@@ -9,7 +9,7 @@
 1. Claude の通し読み（``reading``）: ``fix`` は直して入れる、``ok`` は要確認を外す、``ask`` は聞き直しの
    答えで決める、``para`` は意訳案を候補に足す（入れない）。台本の名前・肩書は ``glossary`` で全体に当てる
 2. 聞き直し（``relisten`` の答え）: 確かな答え（``conf`` が ``SURE`` 以上で、候補のどれかを選んだ）は
-   入れる。字幕のままが確か（pick 0）なら要確認を外す。それ以外は候補を並べて人に聞く
+   入れる（Claude が答えを見て怪しいと判じた所は ``noauto`` で人に回す）。字幕のままが確か（pick 0）なら要確認を外す。それ以外は候補を並べて人に聞く
 3. 決まり S01（句読点・…を出さない）と S10（7 秒を超えて出る 2 行の字幕を、2 行目の頭を話した所で
    2 枚に分ける。時刻は音声認識の字の時刻、無ければ字数で配る）
 4. カットの候補（``reading.cuts``）を控えに ``cuts`` として載せる（入れない。人が「切る・残す」を選ぶ）
@@ -122,10 +122,11 @@ def build(sidecar: dict, sheet: dict, reading: dict, answers: dict, tokens: list
             ans = answers.get(str(i)) or {}
             asked_opts = ans.get("options") or []
             pick, conf = ans.get("pick", -1), float(ans.get("conf") or 0)
-            if "error" not in ans and conf >= SURE and pick == 0:
+            sure = "error" not in ans and conf >= SURE and not x.get("noauto")
+            if sure and pick == 0:
                 log["ok_relisten"].append(i)
                 f = None
-            elif "error" not in ans and conf >= SURE and 1 <= pick <= len(asked_opts):
+            elif sure and 1 <= pick <= len(asked_opts):
                 s["text"] = _lines(asked_opts[pick - 1])
                 log["fix_relisten"].append(i)
                 f = None

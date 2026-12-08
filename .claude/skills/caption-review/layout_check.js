@@ -149,6 +149,7 @@ const fetchViaCurl = (() => {
         if (first !== await page.evaluate(reelRects)) problems.push("要確認の送り: 1枚目と11枚目でボタンが横にずれた");
         states["要確認の送り"] = await page.evaluate(metrics);
       }
+      if (process.env.SHOT_DIR) await page.screenshot({ path: path.join(process.env.SHOT_DIR, "first_" + tag + ".png") });
       // カットの候補（2026-12-08）は先に出る。「残す」で次へ進み、要確認の所まで送る
       for (let n = 0; n < 10 && await page.evaluate(() => document.getElementById("quick").classList.contains("is-cutitem")); n++) {
         const before = await page.textContent("#quickPos");
@@ -171,7 +172,7 @@ const fetchViaCurl = (() => {
         const b = document.getElementById(id).getBoundingClientRect();
         return !b.height || b.bottom > innerHeight + 0.5 || b.top < -0.5; }));
       if (hiddenParts.length) problems.push("要確認の片付け: 画面の外 " + hiddenParts.join("・"));
-      if (await page.isHidden("#capOver")) problems.push("要確認の片付け: 動画に字幕が重ならない");
+      if (await page.evaluate(() => document.getElementById("capOver").hidden)) problems.push("要確認の片付け: 動画に字幕が重ならない");
       const posCut = await page.textContent("#quickPos");
       await page.click("#quickCut"); await page.waitForTimeout(150);
       if (await page.textContent("#quickPos") === posCut) problems.push("要確認の片付け: カットで次へ進まない");
