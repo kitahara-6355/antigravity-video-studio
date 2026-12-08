@@ -12,7 +12,10 @@
    入れる（Claude が答えを見て怪しいと判じた所は ``noauto`` で人に回す）。字幕のままが確か（pick 0）なら要確認を外す。それ以外は候補を並べて人に聞く
 3. 決まり S01（句読点・…を出さない）と S10（7 秒を超えて出る 2 行の字幕を、2 行目の頭を話した所で
    2 枚に分ける。時刻は音声認識の字の時刻、無ければ字数で配る）
-4. カットの候補（``reading.cuts``）を控えに ``cuts`` として載せる（入れない。人が「切る・残す」を選ぶ）
+4. カットの候補（``reading.cuts`` と ``auto_cuts`` の見つけた分）を控えに ``cuts`` として載せる
+   （入れない。人が「切る・残す」を選ぶ）。決まり S32: 撮り直す前のオープニングと「オッケーです」の後の
+   撮影外のやり取りは、機械が自動で候補に出す
+5. 決まり S33: 意訳案は候補に足すだけで、字幕には入れない（入れるかどうかは人が決める）
 
 AI は呼ばない（聞き直しは ``relisten`` が先に済ませておく）。
 """
@@ -91,6 +94,53 @@ def split_long(segments: list[dict], tokens: list | None) -> tuple[list[dict], d
     return out, where
 
 
+_OPENING = re.compile(r"始まりました|始まります")
+_GREETING = re.compile(r"こんにちは|こんばんは")
+_COUNT = re.compile(r"^[\s　]*([0-9０-９一二三四五]\s*　?){2,}[\s　]*$|よーい|スタート")
+_OK_END = re.compile(r"^(はい[\s　]*)?(オッケー|OK|ＯＫ|カット)(です)?[!！]?$", re.IGNORECASE)
+OPENING_SPAN = 0.3   # 頭から全体の 3 割の中でオープニングを探す
+ENDING_SPAN = 0.3    # 終わりから全体の 3 割の中で「オッケーです」を探す
+
+
+def auto_cuts(segments: list[dict]) -> list[dict]:
+    """S32。撮り直す前のオープニングと、「オッケーです」の後のやり取りをカットの候補にする（入れない）。"""
+    if not segments:
+        return []
+    t0, t1 = float(segments[0]["start"]), float(segments[-1]["end"])
+    total = max(t1 - t0, 1e-6)
+    flat = [s["text"].replace("\n", "") for s in segments]
+    out = []
+    starts = [i for i, t in enumerate(flat)
+              if _OPENING.search(t) and float(segments[i]["start"]) - t0 <= total * OPENING_SPAN]
+    if len(starts) >= 2:
+        last = starts[-1]
+        k = last
+        while k - 1 >= 0 and float(segments[last]["start"]) - float(segments[k - 1]["start"]) <= 6 \
+                and _GREETING.search(flat[k - 1]) and k - 1 > starts[-2]:
+            k -= 1
+        if k > 0:
+            out.append({"from_i": 0, "to_i": k - 1, "rec": "cut", "auto": True,
+                        "why": f"撮り直す前のオープニング（{len(starts) - 1}回分）"
+                               + ("とカウント" if any(_COUNT.search(flat[j]) for j in range(k)) else "")
+                               + f"。本番のオープニングは「{flat[k][:16]}」から（自動の候補）"})
+    for i, t in enumerate(flat):
+        if float(segments[i]["start"]) - t0 >= total * (1 - ENDING_SPAN) and _OK_END.match(t.replace("　", "").strip()):
+            if i < len(segments) - 1:
+                out.append({"from_i": i, "to_i": len(segments) - 1, "rec": "cut", "auto": True,
+                            "why": "「オッケーです」の後の撮影外のやり取り。おまけとして残す手もあります（自動の候補）"})
+            break
+    return out
+
+
+def merge_cuts(reading_cuts: list[dict], auto: list[dict]) -> list[dict]:
+    """Claude の候補を先に、重ならない自動の候補を後に足す。"""
+    out = list(reading_cuts)
+    for a in auto:
+        if all(a["to_i"] < c["from_i"] or a["from_i"] > c["to_i"] for c in out):
+            out.append(a)
+    return out
+
+
 def build(sidecar: dict, sheet: dict, reading: dict, answers: dict, tokens: list | None = None) -> tuple[dict, dict, dict]:
     """(新しい字幕の sidecar, 新しい確認の控え, 何をしたかの集計) を返す。"""
     from subtitle_engine import review_sheet
@@ -101,8 +151,9 @@ def build(sidecar: dict, sheet: dict, reading: dict, answers: dict, tokens: list
     glossary = reading.get("glossary", [])
     log = {"fix_claude": [], "ok_claude": [], "fix_relisten": [], "ok_relisten": [], "asked": [], "para": [],
            "glossary": [], "punct": [], "split": []}
+    cuts = merge_cuts(reading.get("cuts", []), auto_cuts(segs))
     cut_rec = set()
-    for c in reading.get("cuts", []):
+    for c in cuts:
         if c.get("rec") == "cut":
             cut_rec |= set(range(c["from_i"], c["to_i"] + 1))
 
@@ -169,10 +220,11 @@ def build(sidecar: dict, sheet: dict, reading: dict, answers: dict, tokens: list
         out_sheet["flags"].append(f)
     caps = out_sheet["captions"]
     out_sheet["cuts"] = []
-    for n, c in enumerate(reading.get("cuts", [])):
+    for n, c in enumerate(cuts):
         a, b = caps[where[c["from_i"]][0]], caps[where[c["to_i"]][-1]]
         out_sheet["cuts"].append({"id": f"cut{n + 1}", "s": a["s"], "e": b["e"], "first": a["i"], "last": b["i"],
-                                  "rec": c.get("rec", "ask"), "why": c["why"]})
+                                  "rec": c.get("rec", "ask"), "why": c["why"],
+                                  **({"auto": True} if c.get("auto") else {})})
     stats = {k: len(v) for k, v in log.items()}
     stats["flags_before"] = len(flags)
     stats["flags_after"] = len(out_sheet["flags"])

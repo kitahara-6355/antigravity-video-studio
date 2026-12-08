@@ -215,3 +215,47 @@ def test_prereview_keeps_unsure_answers_as_options():
                                {"2": {"pick": -1, "conf": 0.5, "heard": "脳外科を", "para": "", "options": ["脳外科"]}})
     flag = sh["flags"][0]
     assert flag["tier"] == 1 and [o["t"] for o in flag["options"]] == ["脳外科", "脳外科を"]
+
+
+def _take_segments():
+    texts = ["美麗チャンネル第2回目が\n始まりました", "本日のゲストは", "カメラが混線しまして", "もういっぺんや",
+             "4 3 2", "はい　みなさんこんにちは", "美麗チャンネル第2回目が\n始まりました", "本日のゲストは"]
+    texts += [f"話{n}" for n in range(30)]
+    texts += ["どうもありがとうございました", "はい\nオッケーです", "どんな大きさがいいですか", "誰が書いたかが大事やで"]
+    return [{"start": float(k * 3), "end": float(k * 3 + 2.5), "text": t} for k, t in enumerate(texts)]
+
+
+def test_S32_retake_opening_and_after_ok_become_cut_candidates():
+    from subtitle_engine import prereview
+    segs = _take_segments()
+    cuts = prereview.auto_cuts(segs)
+    assert [(c["from_i"], c["to_i"], c["rec"]) for c in cuts] == [(0, 4, "cut"), (39, 41, "cut")]
+    assert all(c["auto"] for c in cuts) and "カウント" in cuts[0]["why"]
+
+
+def test_S32_one_opening_and_no_ok_give_no_cut_candidates():
+    from subtitle_engine import prereview
+    segs = [s for k, s in enumerate(_take_segments()) if k >= 5 and k != 39]
+    assert prereview.auto_cuts(segs) == []
+
+
+def test_S32_auto_cut_candidates_reach_the_sheet_unless_claude_already_has_them():
+    from subtitle_engine import prereview
+    sidecar = {"ranges": [[0.0, 200.0]], "segments": _take_segments()}
+    sheet = {"run": "r", "label": "l", "video": "v.mp4", "captions": [], "flags": []}
+    reading = {"items": [], "cuts": [{"from_i": 0, "to_i": 4, "rec": "cut", "why": "Claude の読み"}]}
+    sc, sh, _ = prereview.build(sidecar, sheet, reading, {})
+    assert [(c["why"], c.get("auto", False)) for c in sh["cuts"]][0] == ("Claude の読み", False)
+    assert len(sh["cuts"]) == 2 and sh["cuts"][1]["auto"] is True
+    # 候補は入れない（字幕は消えない）
+    assert len(sc["segments"]) == len(sidecar["segments"])
+
+
+def test_S33_paraphrase_is_only_an_option_and_never_replaces_the_caption():
+    from subtitle_engine import prereview
+    sidecar, sheet, reading = _pre_inputs()
+    reading["items"].append({"i": 0, "act": "ok", "para": "上野先生です"})
+    sc, sh, _ = prereview.build(sidecar, sheet, reading, {"2": {"pick": 0, "conf": 0.9, "para": "脳の病気", "options": []}})
+    assert sc["segments"][0]["text"] == "上野雅巳先生です"
+    flag = [f for f in sh["flags"] if f["i"] == 0][0]
+    assert [o["t"] for o in flag["options"]] == ["上野先生です"] and flag["by"] == ["意訳案"]
