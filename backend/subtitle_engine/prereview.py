@@ -231,6 +231,75 @@ def build(sidecar: dict, sheet: dict, reading: dict, answers: dict, tokens: list
     return out_sidecar, out_sheet, {"stats": stats, "log": log}
 
 
+CUT_PAD = 0.3
+MID_PAD = 0.5
+
+
+def remove_spans(ranges: list, spans: list[tuple[float, float]]) -> list[list[float]]:
+    """出力の時間 ``spans`` を、素材の残す区間 ``ranges`` から抜く（出力の時間は区間を順につないだ秒）。"""
+    out, t = [], 0.0
+    for a, b in ranges:
+        a, b = float(a), float(b)
+        seg_out = [(t, t + b - a)]
+        for x, y in sorted(spans):
+            nxt = []
+            for p, q in seg_out:
+                if y <= p or x >= q:
+                    nxt.append((p, q))
+                    continue
+                if x > p:
+                    nxt.append((p, x))
+                if y < q:
+                    nxt.append((y, q))
+            seg_out = nxt
+        out += [[round(a + p - t, 3), round(a + q - t, 3)] for p, q in seg_out if q - p > 0.01]
+        t += b - a
+    return out
+
+
+def apply_marks(sidecar: dict, marks: list[dict]) -> tuple[dict, dict]:
+    """人の朱入れの印を当てる。``fix`` は字幕を置き換え、``cut`` は字幕 ``cap``〜``cutTo`` を区間ごと抜く。
+
+    切る所は、前の字幕の終わり（から 0.3 秒）〜次の字幕の出だし（の 0.3 秒前）まで。途中のカットは字幕の前後
+    0.5 秒までに留める（字の無い間＝揮毫などを食わない）。後ろの字幕の時刻は詰める。
+    返り値は (新しい sidecar, 記録)。
+    """
+    segs = [dict(s) for s in sidecar["segments"]]
+    total = sum(float(b) - float(a) for a, b in sidecar.get("ranges") or [])
+    log = {"fixed": [], "ok": [], "cuts": []}
+    for m in marks:
+        if m.get("fix") and not m.get("cut"):
+            text = re.sub(r"(?<=[0-9])[ 　]+(?=[年月日歳回])", "", m["fix"].strip())
+            segs[m["cap"]]["text"] = re.sub(r"[ 　]+", "　", text)
+            log["fixed"].append(m["cap"])
+        elif m.get("state") == "ok":
+            log["ok"].append(m["cap"])
+    spans = []
+    drop = set()
+    for m in sorted((m for m in marks if m.get("cut")), key=lambda m: m["cap"]):
+        i, j = m["cap"], m.get("cutTo", m["cap"])
+        s0, e1 = float(segs[i]["start"]), float(segs[j]["end"])
+        head, tail = i == 0, j >= len(segs) - 1
+        a = 0.0 if head else min(s0, float(segs[i - 1]["end"]) + CUT_PAD)
+        b = total if tail else max(e1, float(segs[j + 1]["start"]) - CUT_PAD)
+        if not head and not tail:  # 途中のカットは字の無い間（揮毫など）を食わない
+            a, b = max(a, s0 - MID_PAD), min(b, e1 + MID_PAD)
+        spans.append((a, b))
+        drop |= set(range(i, j + 1))
+        log["cuts"].append({"from": i, "to": j, "s": round(a, 3), "e": round(b, 3), "sec": round(b - a, 2)})
+    out_segs = []
+    for k, s in enumerate(segs):
+        if k in drop:
+            continue
+        shift = sum(b - a for a, b in spans if b <= float(s["start"]) + 1e-6)
+        out_segs.append(dict(s, start=round(float(s["start"]) - shift, 3), end=round(float(s["end"]) - shift, 3)))
+    out = dict(sidecar, segments=out_segs, ranges=remove_spans(sidecar.get("ranges") or [], spans))
+    out.pop("cut_points", None)
+    log["seconds_before"] = round(total, 2)
+    log["seconds_after"] = round(sum(b - a for a, b in out["ranges"]), 2)
+    return out, log
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="確認を始める前に、直せる所を直した字幕と確認の控えを作る")
     ap.add_argument("--sidecar", required=True)

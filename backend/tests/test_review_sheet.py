@@ -259,3 +259,35 @@ def test_S33_paraphrase_is_only_an_option_and_never_replaces_the_caption():
     assert sc["segments"][0]["text"] == "上野雅巳先生です"
     flag = [f for f in sh["flags"] if f["i"] == 0][0]
     assert [o["t"] for o in flag["options"]] == ["上野先生です"] and flag["by"] == ["意訳案"]
+
+
+def test_apply_marks_fixes_text_and_removes_cut_spans_from_ranges_and_times():
+    from subtitle_engine import prereview
+    sidecar = {"ranges": [[10.0, 20.0], [30.0, 40.0]], "segments": [
+        {"start": 0.0, "end": 2.0, "text": "撮り直し前"},
+        {"start": 3.0, "end": 5.0, "text": "本番"},
+        {"start": 6.0, "end": 9.0, "text": "5 年経ってない"},
+        {"start": 12.0, "end": 14.0, "text": "オッケーです"},
+        {"start": 15.0, "end": 18.0, "text": "雑談"},
+    ]}
+    marks = [{"cap": 0, "cut": True, "cutTo": 0, "state": "fixed"},
+             {"cap": 2, "fix": "5 年書いてない", "state": "fixed"},
+             {"cap": 3, "cut": True, "cutTo": 4, "state": "fixed"}]
+    out, log = prereview.apply_marks(sidecar, marks)
+    assert [s["text"] for s in out["segments"]] == ["本番", "5年書いてない"]
+    # 頭は 0〜2.7 秒（次の出だしの 0.3 秒前）を抜き、OK からは 9.3 秒〜終わりを抜く
+    assert out["segments"][0]["start"] == 0.3 and out["segments"][1]["end"] == 6.3
+    assert out["ranges"] == [[12.7, 19.3]]
+    assert log["seconds_after"] == 6.6
+
+
+def test_apply_marks_middle_cut_does_not_eat_the_silent_part_after_it():
+    from subtitle_engine import prereview
+    sidecar = {"ranges": [[0.0, 60.0]], "segments": [
+        {"start": 0.0, "end": 2.0, "text": "書いていただきます"},
+        {"start": 3.0, "end": 5.0, "text": "紙はこんな感じ"},
+        {"start": 30.0, "end": 32.0, "text": "書けました"},   # 5〜30 秒は揮毫（字幕なし）
+    ]}
+    out, log = prereview.apply_marks(sidecar, [{"cap": 1, "cut": True, "cutTo": 1, "state": "fixed"}])
+    assert log["cuts"][0]["s"] == 2.5 and log["cuts"][0]["e"] == 5.5
+    assert out["ranges"] == [[0.0, 2.5], [5.5, 60.0]]
