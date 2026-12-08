@@ -93,13 +93,13 @@ const fetchViaCurl = (() => {
     "-t", String(Math.ceil(sheet.duration || caps[caps.length - 1].e + 1)), "-c:v", "libvpx", "-b:v", "20k", "-g", "4", video]);
   const html = SKELETON + STUB + fs.readFileSync(PAGE, "utf8") + "</body></html>";
   const server = http.createServer((req, res) => {
-    const body = req.url === "/" ? html : req.url === "/f/video" ? fs.readFileSync(video) : req.url === "/f/sheet" ? fs.readFileSync(SHEET) : null;
+    const body = req.url.split("?")[0] === "/" ? html : req.url === "/f/video" ? fs.readFileSync(video) : req.url === "/f/sheet" ? fs.readFileSync(SHEET) : null;
     if (body == null) { res.writeHead(404); res.end(); return; }
-    res.writeHead(200, { "content-type": req.url === "/" ? "text/html; charset=utf-8" : "application/octet-stream" });
+    res.writeHead(200, { "content-type": req.url.split("?")[0] === "/" ? "text/html; charset=utf-8" : "application/octet-stream" });
     res.end(body);
   });
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
-  const URL = "http://127.0.0.1:" + server.address().port + "/";
+  const URL = "http://127.0.0.1:" + server.address().port + "/?ui=old";   // 前の画面（印・要確認の片付け・カット候補）を確かめる。読んで直す画面は read_check.js
 
   const browser = await chromium.launch();
   const failed = [];

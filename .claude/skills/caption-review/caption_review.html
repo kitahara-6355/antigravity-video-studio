@@ -278,6 +278,58 @@ body.quicking .ledger > :not(#quick) { display: none !important; }
   .actions { height: 90px; flex-wrap: wrap; align-content: space-between; overflow: visible; }
   .btn-mark { flex: 1 0 100%; }
 }
+
+/* ── 読んで直す画面（2026-12-09 北原さん「根本的に UI/UX 何とかならない？」）──
+   Descript・YouTube Studio の字幕エディタ・CapCut の作法: 字幕の一覧が主役。動画は上に小さく固定し、
+   行をタップするとその行をくり返し流しながらその場で直す。「違和感あり」の2段はやめる。
+   カットは別の画面（?ui=old の「片付ける」）で決める（2026-12-09 北原さん「字幕とカットは別々の画面で」） */
+body.readui { display: block; overflow: visible; height: auto; padding-top: 0; }
+html:has(body.readui) { height: auto; }
+body.readui .quickstart, body.readui .strip, body.readui .actions, body.readui .now, body.readui aside.ledger,
+body.readui .sub, body.readui .counts { display: none !important; }
+body.readui .top { position: relative; padding: 8px 0 4px; flex-wrap: wrap; }
+body.readui .desk { display: block; }
+body.readui .stage { position: sticky; top: 0; z-index: 5; background: var(--paper); padding: 6px 0 6px; }
+body.readui .screen { flex: none; aspect-ratio: 16 / 9; width: 100%; max-height: 34vh; min-height: 0; margin-inline: auto; }
+body.readui:has(.rd-ed textarea:focus) .screen { max-height: 24vh; }
+.read { display: none; }
+body.readui .read { display: block; padding-bottom: 40vh; }
+.rd-bar { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; padding: 2px 0 8px; position: sticky; z-index: 4;
+  top: var(--stage-h, 0px); background: var(--paper); }
+.rd-bar button { height: 32px; font-size: .84rem; padding: 0 12px; border-radius: 999px; }
+.rd-bar button[aria-pressed="true"] { background: var(--ink); color: var(--sheet); border-color: var(--ink); }
+.rd-save { margin-left: auto; font-size: .74rem; color: var(--ink-soft); }
+.rd-save.warn { color: var(--shu); } .rd-save.ok { color: var(--matsu); }
+.rd-hint { margin: 0 0 8px; font-size: .8rem; color: var(--ink-soft); }
+.rrow { display: grid; grid-template-columns: 3.4em 1fr; gap: 2px 10px; padding: 9px 10px; border-radius: 8px;
+  border-left: 4px solid transparent; cursor: pointer; touch-action: pan-y; transition: background .15s, transform .15s; }
+.rrow + .rrow { margin-top: 2px; }
+.rrow .rt { font-family: var(--font-time); font-size: .74rem; color: var(--ink-soft); padding-top: .25em; font-variant-numeric: tabular-nums; }
+.rrow .rx { margin: 0; font-size: 1.02rem; line-height: 1.5; white-space: pre-line; overflow-wrap: anywhere; }
+.rrow .ro { grid-column: 2; margin: 0; font-size: .78rem; color: var(--ink-soft); text-decoration: line-through; white-space: pre-line; }
+.rrow .rb { grid-column: 2; display: flex; gap: 6px; flex-wrap: wrap; }
+.rrow.is-now { background: var(--sheet); border-left-color: var(--gunjo); }
+.rrow.is-flag .rt::after { content: "要確認"; display: block; margin-top: 3px; font-family: var(--font-ui); font-size: .66rem;
+  color: var(--gunjo); }
+.rrow.is-fixed { border-left-color: var(--matsu); background: var(--matsu-wash); }
+.rrow.is-ok .rt::after { content: "OK"; display: block; margin-top: 3px; font-family: var(--font-ui); font-size: .66rem; color: var(--matsu); }
+.rrow.is-cut { opacity: .45; } .rrow.is-cut .rx { text-decoration: line-through; }
+.rrow.is-open { background: var(--sheet); border-left-color: var(--shu); cursor: default; }
+.rrow.swiping { transform: translateX(var(--dx, 0)); }
+.rd-cutc { margin: 10px 0 6px; padding: 10px 12px; border: 1px dashed var(--shu); border-radius: 8px; background: var(--shu-wash); }
+.rd-cutc p { margin: 0 0 8px; font-size: .86rem; }
+.rd-cutc .row { display: flex; gap: 8px; }
+.rd-cutc.done { border-style: solid; background: var(--sheet); }
+.rd-ed { grid-column: 1 / -1; display: grid; gap: 8px; margin-top: 6px; }
+.rd-ed textarea { font: inherit; font-size: 1.05rem; line-height: 1.5; width: 100%; min-height: 4.6em; padding: 8px 10px;
+  border: 2px solid var(--shu); border-radius: 8px; background: var(--paper); color: var(--ink); resize: vertical; }
+.rd-ed .opts { display: flex; gap: 6px; flex-wrap: wrap; }
+.rd-ed .opts button { height: auto; min-height: 34px; padding: 6px 10px; white-space: normal; text-align: left; font-size: .88rem;
+  border-color: var(--gunjo); color: var(--gunjo); }
+.rd-ed .btns { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+.rd-ed .btns button { height: 42px; }
+.rd-ed .btns .done { background: var(--shu); border-color: var(--shu); color: var(--sheet); font-weight: 700; }
+.rd-ed .why { margin: 0; font-size: .78rem; color: var(--gunjo); }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
 
@@ -375,6 +427,16 @@ body.quicking .ledger > :not(#quick) { display: none !important; }
       <textarea class="copybox" id="copyText" readonly aria-label="印の一覧（選んでコピー）"></textarea>
     </div>
   </aside>
+  <section class="read" id="read" aria-label="字幕の一覧">
+    <div class="rd-bar" id="rdBar">
+      <button type="button" data-f="all" aria-pressed="true">全部 <span id="rdAll">0</span></button>
+      <button type="button" data-f="flag" id="rdFlagBtn" aria-pressed="false">要確認 <span id="rdFlag">0</span></button>
+      <button type="button" data-f="done" aria-pressed="false">直した所 <span id="rdDone">0</span></button>
+      <span class="rd-save" id="rdSave"></span>
+    </div>
+    <p class="rd-hint" id="rdHint">字幕をタップすると、その所をくり返し流しながら、その場で直せます。再生中は今の字幕を追いかけます。</p>
+    <div id="rdList"></div>
+  </section>
 </main>
 
 
@@ -427,6 +489,7 @@ body.quicking .ledger > :not(#quick) { display: none !important; }
     try {
       const loc = await new Promise((ok) => google.script.url.getLocation(ok));
       G.pack = (loc.parameter && loc.parameter.pack) || "";
+      if (loc.parameter && loc.parameter.ui === "old") { R.on = false; document.body.classList.remove("readui"); }
       if (!G.pack) return gasChoose();
       setLoader("字幕の控えを読み込んでいます", null, false);
       const pack = JSON.parse(await gas("getPack", G.pack));
@@ -566,6 +629,7 @@ body.quicking .ledger > :not(#quick) { display: none !important; }
     async function pull() {
       try {
         const r = await gas("poll", G.pack, G.ver, G.mode === "follow");
+        if (fails >= 5) setSave("つながりました。印は保存されています", "ok");
         fails = 0;
         if (r.marks && r.ver !== G.ver) { G.ver = r.ver; if (listener) listener(snap(r.marks)); }
         if (r.live) follow(r.live);
@@ -699,11 +763,11 @@ body.quicking .ledger > :not(#quick) { display: none !important; }
       + clock(duration());
     $("strip").setAttribute("aria-valuemax", String(Math.round(duration())));
     $("tabFlags").hidden = !S.flags.length; $("nFlags").textContent = S.flags.length;
-    renderFlags(); renderAll(); connectDb(sheet.run || "run");
+    renderFlags(); if (R.on) buildRead(); renderAll(); connectDb(sheet.run || "run");
   }
 
   // ── 保存（db） ──
-  function setSave(text, kind) { const el = $("save"); el.textContent = text; el.className = "save" + (kind ? " " + kind : ""); }
+  let setSave = function (text, kind) { const el = $("save"); el.textContent = text; el.className = "save" + (kind ? " " + kind : ""); };
   function readOnly() {
     S.writable = false;
     setSave("この画面では印を保存できません（書き込みの権限がありません）。「印を文字でコピー」でチャットに貼ってください。", "warn");
@@ -909,7 +973,7 @@ body.quicking .ledger > :not(#quick) { display: none !important; }
   document.addEventListener("keyup", (ev) => { if (ev.key === " " && !typing(ev)) ev.preventDefault(); }, true);
 
   // ── 描画 ──
-  function renderAll() { renderCounts(); renderMarks(); updateFlags(); renderStrip(); renderNow(true); updateReelButton(); }
+  function renderAll() { renderCounts(); renderMarks(); updateFlags(); renderStrip(); renderNow(true); updateReelButton(); if (typeof renderRead === "function") renderRead(); }
   function updateReelButton() {
     const n = sortedMarks().filter(([, m]) => m.state !== "ok").length;
     $("reelBtn").disabled = !n || !video.src;
@@ -1221,6 +1285,190 @@ body.quicking .ledger > :not(#quick) { display: none !important; }
     box.classList.add("on");
     clearTimeout(toastTimer); toastTimer = setTimeout(() => box.classList.remove("on"), action ? 5000 : 2600);
   }
+
+  // ── 読んで直す画面（2026-12-09 北原さん）──
+  // 字幕の一覧が主役。行をタップ → その行をくり返し流しながら打ち直す（印は今までと同じ形でシートに入る）。
+  // 再生中は今の行を追いかける（自分でスクロールした直後の 4 秒は追わない）
+  const R = { on: true, open: -1, filter: "all", rows: [], built: false, loop: null, touched: 0, ed: null, cutBoxes: [] };
+  try { if (/[?&]ui=old\b/.test(location.search)) R.on = false; } catch (_) { /* そのまま */ }
+  if (R.on) document.body.classList.add("readui");
+  const markOf = (k) => S.caps[k] ? S.marks.get(idOf(S.caps[k].i)) : null;
+  const flagOf = (k) => S.caps[k] ? S.flags.find((f) => f.i === S.caps[k].i) : null;
+  function cutCover(k) {   // この行を含む「切る」の印
+    const i = S.caps[k] && S.caps[k].i;
+    for (const m of S.marks.values()) if (m.cut && i >= m.cap && i <= (m.cutTo != null ? m.cutTo : m.cap)) return m;
+    return null;
+  }
+  function shownText(k) { const m = markOf(k); return m && m.fix && !m.cut ? m.fix : S.caps[k].t; }
+  function rdSave(text, kind) { const e = $("rdSave"); if (e) { e.textContent = text; e.className = "rd-save" + (kind ? " " + kind : ""); } }
+  function buildRead() {
+    const list = $("rdList"); list.textContent = ""; R.rows = []; R.cutBoxes = [];
+    const starts = new Map();   // カットは別の画面（前の方法）で決める（2026-12-09 北原さん）
+    S.caps.forEach((c, k) => {
+      const cc = starts.get(k);
+      if (cc) {
+        const box = el("div", "rd-cutc"); box.dataset.first = c.i;
+        const p = el("p", "", "✂ カット候補 " + clock(cc.s) + "〜" + clock(cc.e) + "：" + (cc.why || ""));
+        const row = el("div", "row");
+        row.append(button("✂ 切る", () => decideCut(cc, true)), button("残す", () => decideCut(cc, false)),
+                   button("▶ 流す", () => { userSeek(cc.s); video.play().catch(() => {}); }));
+        box.append(p, row); box._cc = cc; list.appendChild(box); R.cutBoxes.push(box);
+      }
+      const row = el("div", "rrow"); row.dataset.k = k;
+      const t = el("span", "rt", clock(c.s)), x = el("p", "rx"), o = el("p", "ro");
+      row.append(t, x, o); row._p = { x, o };
+      list.appendChild(row); R.rows.push(row);
+    });
+    R.built = true; renderRead();
+  }
+  function decideCut(cc, cut) {
+    const k = kOfCap(cc.first), c = S.caps[k]; if (!c) return; const id = idOf(c.i);
+    const body = { cap: c.i, t: c.s, src: c.src, text: c.t, fix: "", note: "カット候補: " + (cc.why || ""),
+                   state: cut ? "fixed" : "ok", run: (S.sheet && S.sheet.run) || "", label: (S.sheet && S.sheet.label) || "",
+                   by: S.uid || who(), at: new Date().toISOString() };
+    if (cut) Object.assign(body, { cut: true, cutTo: cc.last, cutEnd: cc.e });
+    S.marks.set(id, body); renderAll(); write(id, (ref) => ref.set(body));
+    toast(cut ? "切ることにしました" : "残すことにしました", { label: "取り消す", fn: () => { S.marks.delete(id); renderAll(); write(id, (ref) => ref.delete()); } });
+  }
+  function renderRead() {
+    if (!R.on || !R.built) return;
+    let nFlag = 0, nDone = 0;
+    R.rows.forEach((row, k) => {
+      const m = markOf(k), f = flagOf(k), cov = cutCover(k);
+      const fixed = !!(m && m.fix && !m.cut && m.state === "fixed");
+      if (f) nFlag++; if (m && (fixed || m.cut || m.state === "ok")) nDone++;
+      row._p.x.textContent = shownText(k);
+      row._p.o.textContent = fixed ? S.caps[k].t : ""; row._p.o.hidden = !fixed;
+      row.classList.toggle("is-flag", !!f && !m);
+      row.classList.toggle("is-fixed", fixed);
+      row.classList.toggle("is-ok", !!m && m.state === "ok" && !m.cut && !String(m.note || "").startsWith("カット候補"));
+      row.classList.toggle("is-cut", !!cov && cov.state !== "ok");
+      const show = R.filter === "all" || (R.filter === "flag" && !!f) || (R.filter === "done" && !!m) || k === R.open;
+      row.hidden = !show;
+    });
+    R.cutBoxes.forEach((box) => { const m = S.marks.get(idOf(box._cc.first)); box.classList.toggle("done", !!m);
+      box.hidden = R.filter === "done" ? !m : R.filter === "flag";
+      box.querySelector("p").textContent = (m ? (m.cut ? "✂ 切る：" : "残す：") : "✂ カット候補 ") + clock(box._cc.s) + "〜" + clock(box._cc.e) + "：" + (box._cc.why || ""); });
+    $("rdAll").textContent = S.caps.length; $("rdFlag").textContent = nFlag; $("rdDone").textContent = S.marks.size;
+    $("rdFlagBtn").hidden = !S.flags.length;
+  }
+  function setStageH() { const st = document.querySelector(".stage"); if (st) document.documentElement.style.setProperty("--stage-h", st.offsetHeight + "px"); }
+  function openRow(k) {
+    if (R.open === k) return;
+    closeRow(true);
+    const row = R.rows[k], c = S.caps[k]; if (!row || !c) return;
+    R.open = k; row.classList.add("is-open");
+    const m = markOf(k), f = flagOf(k);
+    const ed = el("div", "rd-ed");
+    if (f && f.why) ed.appendChild(el("p", "why", "要確認：" + f.why));
+    const ta = el("textarea"); ta.value = shownText(k).replace(/\n/g, "　"); ta.setAttribute("enterkeyhint", "done");
+    ed.appendChild(ta);
+    if (f && (f.options || []).length) {
+      const opts = el("div", "opts");
+      f.options.forEach((o) => opts.appendChild(button(oneLine(o.t), () => { ta.value = oneLine(o.t); saveRow(k, ta.value); })));
+      ed.appendChild(opts);
+    }
+    const btns = el("div", "btns");
+    btns.append(button("このまま", () => { saveRow(k, null, "ok"); nextRow(k); }),
+                button("閉じる", () => closeRow()),
+                button("決定・次へ", () => { saveRow(k, ta.value); nextRow(k); }, "done"));
+    ed.appendChild(btns);
+    let timer = 0;
+    ta.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(() => saveRow(k, ta.value), 1500); });
+    ta.addEventListener("keydown", (ev) => { if (ev.key === "Enter" && !ev.isComposing) { ev.preventDefault(); saveRow(k, ta.value); nextRow(k); } });
+    ed.addEventListener("click", (ev) => ev.stopPropagation());
+    row.appendChild(ed); R.ed = { k, ta, timer: () => clearTimeout(timer) };
+    R.loop = { from: Math.max(0, c.s - 0.4), to: c.e + 0.3, wait: 0 };
+    userSeek(R.loop.from); video.play().catch(() => {});
+    setTimeout(() => row.scrollIntoView({ block: "center", behavior: "smooth" }), 50);
+  }
+  function closeRow(quiet) {
+    if (R.open < 0) return;
+    const row = R.rows[R.open]; if (row) { row.classList.remove("is-open"); const ed = row.querySelector(".rd-ed"); if (ed) ed.remove(); }
+    if (R.ed) R.ed.timer();
+    R.open = -1; R.ed = null; if (R.loop) clearTimeout(R.loop.wait); R.loop = null;
+    if (!quiet) video.pause();
+    renderRead();
+  }
+  function nextRow(k) {
+    let n = k + 1;
+    while (n < R.rows.length && R.rows[n].hidden) n++;
+    if (n < R.rows.length && R.filter !== "all") openRow(n); else closeRow();
+  }
+  function saveRow(k, value, state) {
+    const c = S.caps[k]; if (!c) return; const id = idOf(c.i); const m = S.marks.get(id);
+    if (state === "ok") {
+      const body = Object.assign({}, m || {}, { cap: c.i, t: c.s, src: c.src, text: c.t, fix: "", state: "ok",
+        note: (m && m.note) || "", run: (S.sheet && S.sheet.run) || "", label: (S.sheet && S.sheet.label) || "", by: S.uid || who(),
+        at: new Date().toISOString() });
+      delete body.cut; delete body.cutTo;
+      S.marks.set(id, body); renderAll(); write(id, (ref) => ref.set(body)); return;
+    }
+    const v = String(value || "").trim();
+    const same = flat(v).replace(/\s/g, "") === flat(c.t).replace(/\s/g, "");
+    if (same || !v) {
+      if (m && !m.cut && m.state !== "ok") { S.marks.delete(id); renderAll(); write(id, (ref) => ref.delete()); }
+      return;
+    }
+    if (m && m.fix === v) return;
+    const body = Object.assign({}, m || {}, { cap: c.i, t: c.s, src: c.src, text: c.t, fix: v, state: "fixed",
+      note: (m && m.note) || "一覧で直した", run: (S.sheet && S.sheet.run) || "", label: (S.sheet && S.sheet.label) || "",
+      by: S.uid || who(), at: new Date().toISOString() });
+    delete body.cut; delete body.cutTo;
+    S.marks.set(id, body); renderAll(); write(id, (ref) => ref.set(body));
+  }
+  function toggleCut(k) {
+    const c = S.caps[k]; if (!c) return; const id = idOf(c.i); const m = S.marks.get(id);
+    if (m && m.cut) {
+      if (m.fix) { const b = Object.assign({}, m, { state: "fixed" }); delete b.cut; delete b.cutTo; S.marks.set(id, b); write(id, (ref) => ref.set(b)); }
+      else { S.marks.delete(id); write(id, (ref) => ref.delete()); }
+      renderAll(); toast("カットをやめました"); return;
+    }
+    const body = Object.assign({}, m || {}, { cap: c.i, t: c.s, src: c.src, text: c.t, fix: (m && m.fix) || "", cut: true, cutTo: c.i,
+      state: "fixed", note: (m && m.note) || "一覧でカット", run: (S.sheet && S.sheet.run) || "", label: (S.sheet && S.sheet.label) || "",
+      by: S.uid || who(), at: new Date().toISOString() });
+    S.marks.set(id, body); renderAll(); write(id, (ref) => ref.set(body));
+    toast("✂ " + clock(c.s) + " をカット", { label: "取り消す", fn: () => toggleCut(k) });
+  }
+  // 行のタップ・スワイプ
+  (() => {
+    const list = $("rdList"); let sx = 0, sy = 0, row = null, moved = false;
+    list.addEventListener("touchstart", (ev) => { const r = ev.target.closest(".rrow"); if (!r || r.classList.contains("is-open")) { row = null; return; }
+      row = r; sx = ev.touches[0].clientX; sy = ev.touches[0].clientY; moved = false; }, { passive: true });
+    list.addEventListener("touchmove", (ev) => { if (!row) return; const dx = ev.touches[0].clientX - sx, dy = ev.touches[0].clientY - sy;
+      if (Math.abs(dx) > 12 || Math.abs(dy) > 12) moved = true; }, { passive: true });
+    list.addEventListener("touchend", (ev) => { if (!row) return; const dx = ev.changedTouches[0].clientX - sx;
+      row = null; });
+    list.addEventListener("click", (ev) => { const r = ev.target.closest(".rrow"); if (!r || ev.target.closest(".rd-ed")) return;
+      openRow(Number(r.dataset.k)); });
+    $("rdBar").addEventListener("click", (ev) => { const b = ev.target.closest("button[data-f]"); if (!b) return;
+      R.filter = b.dataset.f; $("rdBar").querySelectorAll("button[data-f]").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+      closeRow(true); renderRead(); window.scrollTo({ top: 0 }); });
+    ["scroll", "touchmove", "wheel"].forEach((e) => window.addEventListener(e, () => { if (Date.now() - R.programmatic > 600) R.touched = Date.now(); }, { passive: true }));
+    R.programmatic = 0;
+  })();
+  // 再生中: くり返し・今の行を追う
+  function readTick() {
+    if (!R.on) return;
+    const t = video.currentTime || 0, L = R.loop;
+    if (L && !video.paused && t >= L.to) { video.pause(); clearTimeout(L.wait);
+      L.wait = setTimeout(() => { if (R.loop === L) { seek(L.from); video.play().catch(() => {}); } }, 700); }
+    const k = showingAt(t);
+    if (k !== R.now) {
+      if (R.rows[R.now]) R.rows[R.now].classList.remove("is-now");
+      R.now = k;
+      if (R.rows[k]) { R.rows[k].classList.add("is-now");
+        if (R.open < 0 && !video.paused && Date.now() - R.touched > 4000 && !R.rows[k].hidden) {
+          R.programmatic = Date.now(); R.rows[k].scrollIntoView({ block: "center", behavior: "smooth" }); } }
+    }
+    if (!video.paused) requestAnimationFrame(readTick);
+  }
+  video.addEventListener("play", () => requestAnimationFrame(readTick));
+  video.addEventListener("seeked", readTick);
+  window.addEventListener("resize", setStageH); new ResizeObserver(setStageH).observe(document.querySelector(".stage"));
+  // 印の保存の知らせを一覧の上にも出す
+  const _setSave = setSave;
+  setSave = function (text, kind) { _setSave(text, kind); rdSave(kind === "ok" ? "保存しました" : text, kind); };
 
   renderAll();
   if (document.readyState === "complete") start(); else window.addEventListener("load", () => start(), { once: true });
