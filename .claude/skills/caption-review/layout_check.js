@@ -149,6 +149,12 @@ const fetchViaCurl = (() => {
         if (first !== await page.evaluate(reelRects)) problems.push("要確認の送り: 1枚目と11枚目でボタンが横にずれた");
         states["要確認の送り"] = await page.evaluate(metrics);
       }
+      // カットの候補（2026-12-08）は先に出る。「残す」で次へ進み、要確認の所まで送る
+      for (let n = 0; n < 10 && await page.evaluate(() => document.getElementById("quick").classList.contains("is-cutitem")); n++) {
+        const before = await page.textContent("#quickPos");
+        await page.click("#quickKeep"); await page.waitForTimeout(150);
+        if (await page.textContent("#quickPos") === before) { problems.push("カットの候補: 「残す」で次へ進まない"); break; }
+      }
       // 1か所ずつ片付ける（2026-12-08）: 字を打っている間も流れ続け、OK で次の見ていない所へ進む
       const pos0 = await page.textContent("#quickPos");
       if (await page.isHidden("#quick")) problems.push("要確認の片付け: 片付けの枠が出ない");

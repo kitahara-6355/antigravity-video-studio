@@ -30,6 +30,31 @@ raw4 のゼロからの版での実測（2026-10-19）: 要確認 229枚（2つ�
 8件は候補を押すだけ、16件はどの聞き取りも正しく聞いておらず字を書く必要があった
 （残り2件は表記と、後で取り消した直し）。
 
+## 人に見せる前の仕上げ（2026-12-08 第2回から・既定）
+
+北原さん「手作業を減らし、第1回で決めたルールの再適用でクオリティを上げた状態でチェックを始めたい」。
+②の要確認を人に出す前に、機械と Claude で直せる所を直す。第2回（上野回）は要確認 110 → 47 か所。
+
+1. **台本を読む。** raw のフォルダ（Drive 10_raw/<日付>_<ゲスト>）や近くに「当日手持ち台本」がある。
+   ゲストの名前の字・肩書・座右の銘・番組の流れはここが正。`claude_reading.json` の `glossary` に入れる
+2. **Claude が字幕を通しで読む**（AI 料 0 円・約20分）。要確認と、それ以外の明らかな誤りを
+   `fix`（直して入れる）・`ok`（字幕のままが正しい）・`ask`（音を聞き直す）・`para`（意訳案を候補に足す・入れない）に分ける。
+   撮り直す前のオープニングや「OK」の後の撮影外のやり取りは `cuts`（カットの候補・人が「切る・残す」を選ぶ）
+3. **聞き直す**（`relisten`・工程 relisten の段・無料枠）。`ask` の所だけ前後 0.6 秒つきの短い音で聞かせ、
+   確か（0.85 以上）で候補を選んだら入れ、字幕のままが確かなら外す。上の段が 503 で混んでいたら `--model` で下げる
+4. **当てる**（`prereview`）。辞書・S01（句読点・…）・S10（7 秒超の2行を2枚に）も当て、決まりの点検が 0 件になるのを確かめる
+5. **確認用は字幕を焼かない 360p**（`--overlay`）。直した字と焼いた字が食い違わず、画面が字幕を重ねる
+
+```
+PYTHONPATH=./backend:. python -m backend.subtitle_engine.relisten --sheet review_captions.json \
+    --video <カット後の動画> --asks asks.json --out relisten.json --guest "<台本の肩書と名前>" --terms "<名前,用語>"
+PYTHONPATH=./backend:. python -m backend.subtitle_engine.prereview --sidecar <書き出し>.subtitles.json \
+    --sheet review_captions.json --reading claude_reading.json --answers relisten.json \
+    --asr <素材の隣の _align_rz_*.json> --overlay --out-sidecar pre.subtitles.json --out-sheet pre_review_captions.json --out-log pre_log.json
+```
+
+画面の「要確認を片付ける」は、カットの候補（切る・残す）を先に、要確認をその後に1か所ずつ流す。
+
 ## 部品
 
 | 部品 | 場所 | 役目 |

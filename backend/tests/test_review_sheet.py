@@ -172,3 +172,46 @@ def test_the_readings_beside_the_material_are_found_by_its_content_key(tmp_path)
     assert {k: [s["text"] for s in v] for k, v in got.items()} == \
         {"2回目": ["二回目"], "3回目": ["三回目"], "1回目": ["一回目"]}
     assert review_sheet.readings_beside(tmp_path / "missing.mp4") == {}
+
+
+# ── 人に見せる前の仕上げ（prereview・2026-12-08 第2回） ──
+
+def _pre_inputs():
+    sidecar = {"ranges": [[0.0, 30.0]], "segments": [
+        {"start": 0.0, "end": 3.0, "text": "上野正美先生です"},
+        {"start": 3.0, "end": 12.0, "text": "そうそう　任せるしか\nもう本当神様のような..."},
+        {"start": 12.0, "end": 14.0, "text": "脳卒中"},
+        {"start": 14.0, "end": 16.0, "text": "はい"},
+    ]}
+    sheet = {"run": "r", "label": "l", "video": "v.mp4", "captions": [], "flags": [
+        {"i": 2, "score": 4, "why": "x", "by": ["音声認識"], "tier": 2, "options": [{"t": "脳外科", "by": ["音声認識"]}]},
+        {"i": 3, "score": 4, "why": "x", "by": ["音声認識"], "tier": 2, "options": []},
+    ]}
+    reading = {"glossary": [{"term": "上野雅巳", "wrong": ["上野正美"]}],
+               "items": [{"i": 2, "act": "ask"}, {"i": 3, "act": "ok"}],
+               "cuts": [{"from_i": 0, "to_i": 0, "rec": "ask", "why": "試し"}]}
+    return sidecar, sheet, reading
+
+
+def test_prereview_applies_glossary_punct_split_and_cuts():
+    from subtitle_engine import prereview
+    sidecar, sheet, reading = _pre_inputs()
+    sc, sh, log = prereview.build(sidecar, sheet, reading, {"2": {"pick": 1, "conf": 0.9, "options": ["脳外科"]}})
+    texts = [s["text"] for s in sc["segments"]]
+    assert texts[0] == "上野雅巳先生です"
+    assert "..." not in "".join(texts)
+    # 9 秒の 2 行の字幕は 2 枚に分かれる（S10）
+    assert texts[1:3] == ["そうそう　任せるしか", "もう本当神様のような"]
+    assert texts[3] == "脳外科"          # 聞き直しの確かな答えを入れた
+    assert sh["flags"] == []               # ok と確かな答えの所は要確認から外れた
+    assert sh["cuts"][0]["first"] == 0 and sh["cuts"][0]["rec"] == "ask"
+    assert log["stats"]["split"] == 1 and log["stats"]["fix_relisten"] == 1
+
+
+def test_prereview_keeps_unsure_answers_as_options():
+    from subtitle_engine import prereview
+    sidecar, sheet, reading = _pre_inputs()
+    _, sh, _ = prereview.build(sidecar, sheet, reading,
+                               {"2": {"pick": -1, "conf": 0.5, "heard": "脳外科を", "para": "", "options": ["脳外科"]}})
+    flag = sh["flags"][0]
+    assert flag["tier"] == 1 and [o["t"] for o in flag["options"]] == ["脳外科", "脳外科を"]
