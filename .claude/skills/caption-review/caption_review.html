@@ -141,7 +141,7 @@ kbd { font-family: var(--font-time); font-size: .74em; border: 1px solid current
 .quick-row .ok { flex: none; height: 48px; padding: 0 18px; background: var(--gunjo); border-color: var(--gunjo); color: var(--sheet);
   font-weight: 700; font-size: 1rem; }
 .quick-row input { height: 48px; }
-.quick-nav { display: flex; gap: 8px; }
+.quick-nav { display: flex; flex-wrap: wrap; gap: 8px; }
 .quick-nav button { height: 40px; }
 .quick-nav #quickStop { margin-left: auto; }
 .quick-opts button { min-height: 44px; font-size: .95rem; border-color: var(--gunjo); }
@@ -149,6 +149,13 @@ kbd { font-family: var(--font-time); font-size: .74em; border: 1px solid current
 .quick-label { margin: 0; font-size: .74rem; color: var(--ink-soft); }
 body.quicking .ledger > :not(#quick) { display: none !important; }
 .ledger > .quick { border: 0; border-radius: 0; flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; align-content: start; }
+/* 片付けている間は、動画の下の方に字幕を重ねる（本番と同じ見え方で、声と字の合い方を見る。2026-12-08 北原さん「字幕なし」） */
+.cap-over { position: absolute; left: 6%; right: 6%; bottom: 22%; text-align: center; pointer-events: none; z-index: 5;
+  color: #fff; font-weight: 700; font-size: clamp(.82rem, 4.4cqw, 1.5rem); line-height: 1.35; white-space: pre-line;
+  text-shadow: 0 0 3px #000, 0 0 3px #000, 0 1px 4px #000; }
+.chip.cut { color: #fff; background: #8a5cf6; border-color: transparent; }
+.quick-nav .cut { border-color: #8a5cf6; color: #8a5cf6; }
+.item.is-cut { border-color: #8a5cf6; }
 /* 要確認を片付ける入口（2026-12-08 北原さん: 控えの奥に隠れて見つからない）。見出しのすぐ下に大きく出す */
 .quickstart { flex: none; display: flex; }
 .quickstart button { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; height: 46px; background: var(--gunjo-wash); border-color: var(--gunjo); color: var(--gunjo);
@@ -294,6 +301,7 @@ body.quicking .ledger > :not(#quick) { display: none !important; }
         </div>
         <input type="file" id="pick" accept=".mp4,.json,video/mp4,application/json" multiple hidden>
       </div>
+      <div class="cap-over" id="capOver" hidden></div>
       <div class="toast" id="toast" role="status" aria-live="polite"><span id="toastText"></span><button type="button" id="toastBtn" hidden></button></div>
     </div>
     <div class="strip" id="strip" role="slider" tabindex="0" aria-label="動画の時間（朱は印・群青は機械の要確認）"
@@ -336,6 +344,7 @@ body.quicking .ledger > :not(#quick) { display: none !important; }
       <div class="quick-nav">
         <button type="button" id="quickPrev">← 前へ</button>
         <button type="button" id="quickSkip">あとで</button>
+        <button type="button" class="cut" id="quickCut">✂ ここをカット</button>
         <button type="button" id="quickStop">やめる</button>
       </div>
     </div>
@@ -783,7 +792,7 @@ body.quicking .ledger > :not(#quick) { display: none !important; }
     $("reelKind").textContent = kind === "flags" ? "要確認の所" : "印の所";
     showReel(true);
     document.body.classList.toggle("quicking", kind === "flags");
-    $("quick").hidden = kind !== "flags";
+    $("quick").hidden = kind !== "flags"; $("capOver").hidden = kind !== "flags";
     reelGo(true);
   }
   // 控えの ▶ の時刻: 印を時間順に並べた中のその印から流す（「前へ」「次へ」で隣の印に移れる）
@@ -812,7 +821,7 @@ body.quicking .ledger > :not(#quick) { display: none !important; }
   function stopReel() {
     if (S.reel) clearTimeout(S.reel.wait);
     S.reel = null; showReel(false); highlight(null);
-    document.body.classList.remove("quicking"); $("quick").hidden = true;
+    document.body.classList.remove("quicking"); $("quick").hidden = true; $("capOver").hidden = true;
   }
   function tick() {
     renderNow(false);
@@ -929,6 +938,7 @@ body.quicking .ledger > :not(#quick) { display: none !important; }
     $("nowIdx").textContent = c ? "字幕 #" + c.i : "字幕なし";
     $("nowSrc").textContent = c ? "素材 " + clock(c.src) : "";
     if (S.caps.length) $("nowText").textContent = c ? c.t : "（字幕なし）";
+    $("capOver").textContent = c ? c.t : "";
     $("nowPrev").textContent = S.caps[before] ? oneLine(S.caps[before].t) : "";
     $("nowNext").textContent = S.caps[after] ? oneLine(S.caps[after].t) : "";
     $("now").classList.toggle("is-marked", !!(c && S.marks.has(idOf(c.i))));
@@ -936,6 +946,7 @@ body.quicking .ledger > :not(#quick) { display: none !important; }
   function el(tag, cls, text) { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
   function button(text, fn, cls) { const b = el("button", cls || "", text); b.type = "button"; b.addEventListener("click", fn); return b; }
   function chipFor(m) {
+    if (m.cut) return ["cut", "カット"];
     return m.state === "ok" ? ["", "問題なし"] : m.state === "fixed" ? ["matsu", "直しあり"] : ["shu", "未記入"];
   }
   function buildItem(id) {
@@ -963,10 +974,13 @@ body.quicking .ledger > :not(#quick) { display: none !important; }
     const tools = el("div", "item-tools");
     const okBtn = button("問題なし", () => { const m = S.marks.get(id); if (!m) return;
       patchMark(id, { state: m.state === "ok" ? stateFor(m, m.fix) : "ok" }); });
-    tools.append(button("◀ 前の字幕", () => shiftMark(id, -1)), button("次の字幕 ▶", () => shiftMark(id, 1)), okBtn,
+    // カットしたい（2026-12-08 北原さん）: 字の直しではなく、この字幕の所を本編から切る希望。範囲が広いときはメモに「ここから◯◯まで」
+    const cutBtn = button("✂ カットしたい", () => { const m = S.marks.get(id); if (!m) return;
+      patchMark(id, m.cut ? { cut: false, state: stateFor(m, m.fix) } : { cut: true, state: "fixed" }); });
+    tools.append(button("◀ 前の字幕", () => shiftMark(id, -1)), button("次の字幕 ▶", () => shiftMark(id, 1)), okBtn, cutBtn,
                  button("印を取り消す", () => removeMark(id)));
     node.append(head, orig, fixLabel, noteLabel, tools);
-    node._parts = { time, idx, chip, orig, fix, note, okBtn };
+    node._parts = { time, idx, chip, orig, fix, note, okBtn, cutBtn };
     return node;
   }
   function renderMarks() {
@@ -986,6 +1000,8 @@ body.quicking .ledger > :not(#quick) { display: none !important; }
       p.chip.className = "chip plain " + cls; p.chip.textContent = label;
       p.orig.textContent = m.text;
       p.okBtn.textContent = m.state === "ok" ? "問題なしをやめる" : "問題なし";
+      p.cutBtn.textContent = m.cut ? "カットをやめる" : "✂ カットしたい";
+      node.classList.toggle("is-cut", !!m.cut);
       if (document.activeElement !== p.fix && p.fix.value !== (m.fix || "")) p.fix.value = m.fix || "";
       if (document.activeElement !== p.note && p.note.value !== (m.note || "")) p.note.value = m.note || "";
     }
@@ -1043,6 +1059,15 @@ body.quicking .ledger > :not(#quick) { display: none !important; }
   }
   $("quickOk").addEventListener("click", quickOk);
   $("quickStartBtn").addEventListener("click", startQuick);
+  $("quickCut").addEventListener("click", () => {
+    const r = S.reel; if (!r || r.kind !== "flags") return;
+    const k = r.ks[r.n]; const c = S.caps[k]; if (!c) return; const id = idOf(c.i);
+    if (!S.marks.has(id)) addMark(k, { cut: true, state: "fixed", note: "カット希望" });
+    else patchMark(id, { cut: true, state: "fixed" });
+    const next = firstOpenFlag(r.ks, r.n + 1);
+    if (next < 0) { stopReel(); video.pause(); toast("要確認は全部見終わりました。おつかれさまでした"); renderAll(); return; }
+    r.n = next; reelGo(true);
+  });
   $("quickStop").addEventListener("click", () => { stopReel(); video.pause(); renderAll(); });
   $("quickPrev").addEventListener("click", () => reelStep(-1));
   // あとで: 決めずに次へ（印は付けないので、次に始めたときにまた出る）
@@ -1126,7 +1151,7 @@ body.quicking .ledger > :not(#quick) { display: none !important; }
   // ── 文字でコピー ──
   function marksText() {
     const lines = sortedMarks().map(([, m]) => clock(m.t) + "（素材 " + clock(m.src) + "）「" + flat(m.text) + "」"
-      + (m.state === "ok" ? " → 問題なし" : m.fix && m.state === "fixed" ? " → 「" + flat(m.fix) + "」" : " → （未記入）")
+      + (m.cut ? " → カットしたい" : m.state === "ok" ? " → 問題なし" : m.fix && m.state === "fixed" ? " → 「" + flat(m.fix) + "」" : " → （未記入）")
       + (m.note ? " メモ: " + m.note : ""));
     return ((S.sheet && S.sheet.label) || "") + " の印 " + lines.length + " 件\n" + lines.join("\n");
   }

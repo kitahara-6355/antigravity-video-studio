@@ -161,10 +161,14 @@ const fetchViaCurl = (() => {
       if (await page.textContent("#quickPos") === pos0) problems.push("要確認の片付け: OK で次へ進まない");
       if (await page.inputValue("#quickFix") !== "") problems.push("要確認の片付け: 次の所に前の字が残る");
       // 片付けの枠の中身（候補・入力・OK・やめる）が画面の中に見えていること（2026-12-08 スマホで下に隠れた）
-      const hiddenParts = await page.evaluate(() => ["quickText", "quickFix", "quickOk", "quickStop"].filter((id) => {
+      const hiddenParts = await page.evaluate(() => ["quickText", "quickFix", "quickOk", "quickCut", "quickStop"].filter((id) => {
         const b = document.getElementById(id).getBoundingClientRect();
         return !b.height || b.bottom > innerHeight + 0.5 || b.top < -0.5; }));
       if (hiddenParts.length) problems.push("要確認の片付け: 画面の外 " + hiddenParts.join("・"));
+      if (await page.isHidden("#capOver")) problems.push("要確認の片付け: 動画に字幕が重ならない");
+      const posCut = await page.textContent("#quickPos");
+      await page.click("#quickCut"); await page.waitForTimeout(150);
+      if (await page.textContent("#quickPos") === posCut) problems.push("要確認の片付け: カットで次へ進まない");
       await page.click("#quickStop");
       if (!(await page.isHidden("#quick"))) problems.push("要確認の片付け: やめても枠が残る");
       if (await page.isHidden("#quickStart")) problems.push("要確認の片付け: 入口のボタンが出ない");
