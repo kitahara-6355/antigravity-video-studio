@@ -346,9 +346,15 @@ def execute(items: Sequence[Item], folder: Path, yt: Any, *,
                 "playlistId": pid, "resourceId": {"kind": "youtube#video", "videoId": video_id}}}).execute()
             entry["playlist_id"] = pid
         if it.thumbnail:
-            yt.thumbnails().set(videoId=video_id,
-                                media_body=media(folder / it.thumbnail, "image/png")).execute()
-            entry["thumbnail"] = it.thumbnail
+            # 電話確認前のチャンネルは 403（2026-12-10 にゃーさんで実測）。本編は上がっているので
+            # 止めずにショートまで上げ切り、サムネは手作業の一覧に回す
+            try:
+                yt.thumbnails().set(videoId=video_id,
+                                    media_body=media(folder / it.thumbnail, "image/png")).execute()
+                entry["thumbnail"] = it.thumbnail
+            except Exception as e:  # noqa: BLE001 — HttpError を含む。理由は記録に残す
+                entry["thumbnail_error"] = str(e)[:300]
+                say(f"サムネが入りませんでした（手作業に回します）: {it.thumbnail}")
         save_log(folder, log)
     return log
 
@@ -361,6 +367,8 @@ def manual_steps(items: Sequence[Item], log: Mapping[str, Any]) -> str:
         if not vid:
             continue
         steps = MANUAL_MAIN if it.kind == "main" else MANUAL_SHORT
+        if log.get(it.file, {}).get("thumbnail_error"):
+            steps = (f"サムネを Studio で入れる（{it.thumbnail}。API では断られた）",) + tuple(steps)
         lines.append(f"- {it.title}  https://studio.youtube.com/video/{vid}/edit")
         lines += [f"    - {s}" for s in steps]
     return "\n".join(lines)

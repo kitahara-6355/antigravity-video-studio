@@ -734,3 +734,24 @@ def test_yp_fills_the_main_url_into_shorts(tmp_path):
 
     yp.execute(items, folder, YT(), media=lambda p, m: str(p), say=lambda s: None)
     assert "https://youtu.be/v1" in sent[1] and "【本編" not in sent[1]
+
+
+def test_yp_thumbnail_refusal_does_not_stop_the_shorts(tmp_path):
+    """2026-12-10 にゃーさんで実測: 電話確認前のチャンネルはサムネが 403。本編は上がっているので
+    ショートまで上げ切り、サムネは手作業の一覧に回す。"""
+    folder = _episode(tmp_path)
+    items = yp.build_plan(folder, main_at=_dt(2030, 1, 5, 20, tzinfo=yp.JST),
+                          deadline=_date(2030, 1, 19), thumb="thumb.png")
+
+    class YT(_FakeYouTube):
+        def thumbnails(self):
+            class T:
+                def set(self, **kw):
+                    raise RuntimeError("The authenticated user doesn't have permissions to upload and set custom video thumbnails.")
+            return T()
+
+    log = yp.execute(items, folder, YT(), media=lambda p, m: str(p), say=lambda s: None)
+    assert set(log) == {i.file for i in items}
+    main = log[items[0].file]
+    assert "thumbnail" not in main and "thumbnail_error" in main
+    assert "サムネを Studio で入れる" in yp.manual_steps(items, log)
