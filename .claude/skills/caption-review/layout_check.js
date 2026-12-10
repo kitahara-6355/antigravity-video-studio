@@ -93,13 +93,13 @@ const fetchViaCurl = (() => {
     "-t", String(Math.ceil(sheet.duration || caps[caps.length - 1].e + 1)), "-c:v", "libvpx", "-b:v", "20k", "-g", "4", video]);
   const html = SKELETON + STUB + fs.readFileSync(PAGE, "utf8") + "</body></html>";
   const server = http.createServer((req, res) => {
-    const body = req.url === "/" ? html : req.url === "/f/video" ? fs.readFileSync(video) : req.url === "/f/sheet" ? fs.readFileSync(SHEET) : null;
+    const body = req.url.split("?")[0] === "/" ? html : req.url === "/f/video" ? fs.readFileSync(video) : req.url === "/f/sheet" ? fs.readFileSync(SHEET) : null;
     if (body == null) { res.writeHead(404); res.end(); return; }
-    res.writeHead(200, { "content-type": req.url === "/" ? "text/html; charset=utf-8" : "application/octet-stream" });
+    res.writeHead(200, { "content-type": req.url.split("?")[0] === "/" ? "text/html; charset=utf-8" : "application/octet-stream" });
     res.end(body);
   });
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
-  const URL = "http://127.0.0.1:" + server.address().port + "/";
+  const URL = "http://127.0.0.1:" + server.address().port + "/?ui=old";   // 前の画面（印・要確認の片付け・カット候補）を確かめる。読んで直す画面は read_check.js
 
   const browser = await chromium.launch();
   const failed = [];
@@ -123,6 +123,7 @@ const fetchViaCurl = (() => {
       v.addEventListener("seeked", () => setTimeout(res, 80), { once: true }); v.currentTime = t; }), t);
     const states = {};
     await seek(caps[0].s + 0.1); states["短い字幕"] = await page.evaluate(metrics);
+    if (process.env.SHOT_DIR) await page.screenshot({ path: path.join(process.env.SHOT_DIR, "normal_" + tag + ".png") });
     await seek(longest.s + 0.1); states["長い字幕"] = await page.evaluate(metrics);
     await page.keyboard.press("m");
     await seek(second.s + 0.1); states["長い字幕2"] = await page.evaluate(metrics);
@@ -139,12 +140,50 @@ const fetchViaCurl = (() => {
       await page.click("#tabFlags");
       await page.click(".flag-lead button");
       await page.waitForTimeout(300);
+      // スマホの幅では片付けの間ボタンの帯を畳む（動画と片付けの枠だけ）ので、帯の確かめは帯が出ている大きさだけ
+      const bandShown = await page.isVisible("#reelNext");
       const first = await page.evaluate(reelRects);
-      for (let n = 0; n < 10; n++) { await page.click("#reelNext"); await page.waitForTimeout(40); }
+      for (let n = 0; n < 10; n++) { await page.evaluate(() => document.getElementById("reelNext").click()); await page.waitForTimeout(40); }
       await page.evaluate(() => document.getElementById("video").pause());
-      if (first !== await page.evaluate(reelRects)) problems.push("要確認の送り: 1枚目と11枚目でボタンが横にずれた");
-      states["要確認の送り"] = await page.evaluate(metrics);
-      await page.click("#reelStop");
+      if (bandShown) {
+        if (first !== await page.evaluate(reelRects)) problems.push("要確認の送り: 1枚目と11枚目でボタンが横にずれた");
+        states["要確認の送り"] = await page.evaluate(metrics);
+      }
+      if (process.env.SHOT_DIR) await page.screenshot({ path: path.join(process.env.SHOT_DIR, "first_" + tag + ".png") });
+      // カットの候補（2026-12-08）は先に出る。「残す」で次へ進み、要確認の所まで送る
+      for (let n = 0; n < 10 && await page.evaluate(() => document.getElementById("quick").classList.contains("is-cutitem")); n++) {
+        const before = await page.textContent("#quickPos");
+        await page.click("#quickKeep"); await page.waitForTimeout(150);
+        if (await page.textContent("#quickPos") === before) { problems.push("カットの候補: 「残す」で次へ進まない"); break; }
+      }
+      // 1か所ずつ片付ける（2026-12-08）: 字を打っている間も流れ続け、OK で次の見ていない所へ進む
+      const pos0 = await page.textContent("#quickPos");
+      if (await page.isHidden("#quick")) problems.push("要確認の片付け: 片付けの枠が出ない");
+      await page.evaluate(() => document.getElementById("video").play());
+      await page.fill("#quickFix", "テスト");
+      await page.waitForTimeout(200);
+      if (await page.evaluate(() => document.getElementById("video").paused)) problems.push("要確認の片付け: 字を打つと止まる");
+      await page.click("#quickOk");
+      await page.waitForTimeout(150);
+      if (await page.textContent("#quickPos") === pos0) problems.push("要確認の片付け: OK で次へ進まない");
+      if (await page.inputValue("#quickFix") !== "") problems.push("要確認の片付け: 次の所に前の字が残る");
+      // 片付けの枠の中身（候補・入力・OK・やめる）が画面の中に見えていること（2026-12-08 スマホで下に隠れた）
+      const hiddenParts = await page.evaluate(() => ["quickText", "quickFix", "quickOk", "quickCut", "quickStop"].filter((id) => {
+        const b = document.getElementById(id).getBoundingClientRect();
+        return !b.height || b.bottom > innerHeight + 0.5 || b.top < -0.5; }));
+      if (hiddenParts.length) problems.push("要確認の片付け: 画面の外 " + hiddenParts.join("・"));
+      if (await page.evaluate(() => document.getElementById("capOver").hidden)) problems.push("要確認の片付け: 動画に字幕が重ならない");
+      const posCut = await page.textContent("#quickPos");
+      await page.click("#quickCut"); await page.waitForTimeout(150);
+      if (await page.textContent("#quickPos") === posCut) problems.push("要確認の片付け: カットで次へ進まない");
+      await page.click("#quickStop");
+      if (!(await page.isHidden("#quick"))) problems.push("要確認の片付け: やめても枠が残る");
+      if (await page.isHidden("#quickStart")) problems.push("要確認の片付け: 入口のボタンが出ない");
+      await page.click("#quickStartBtn");
+      await page.waitForTimeout(150);
+      if (await page.isHidden("#quick")) problems.push("要確認の片付け: 入口のボタンで始まらない");
+      if (process.env.SHOT_DIR) await page.screenshot({ path: path.join(process.env.SHOT_DIR, "quick_" + tag + ".png") });
+      await page.click("#quickStop");
     }
     const base = states["短い字幕"];
     const same = (a, b) => a && b && a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h;

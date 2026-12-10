@@ -172,3 +172,87 @@ def test_script_requests_only_apps_script_scopes(login, monkeypatch, tmp_path):
 def test_script_cannot_be_combined(login):
     with pytest.raises(ValueError):
         login.resolve_plan(readonly=False, token=None, organize=True, script=True)
+
+
+# --- --youtube（美麗チャンネルへ予約投稿する口・2026-11-28） ----------------------------
+
+
+def test_youtube_requests_only_youtube_scopes(login, monkeypatch, tmp_path):
+    monkeypatch.setenv("ANTIGRAVITY_GOOGLE_TOKEN", str(tmp_path / "token.json"))
+    scopes, out = login.resolve_plan(readonly=False, token=None, youtube=True)
+    assert scopes == ["https://www.googleapis.com/auth/youtube"]
+    assert out == tmp_path / "token_youtube_publish.json"
+    with pytest.raises(ValueError):
+        login.resolve_plan(readonly=True, token=None, youtube=True)
+    assert login._parse_args(["--youtube"]).youtube is True
+
+
+# --- スマホだけで YouTube の鍵を作る（機器向けの許可・2026-12-07） ------------------------
+
+from backend import youtube_device_login as ydl  # noqa: E402
+
+
+def test_device_login_asks_only_scopes_the_device_flow_allows():
+    """機器向けの許可で使える YouTube の範囲は youtube と youtube.readonly だけ。"""
+    allowed = {"https://www.googleapis.com/auth/youtube",
+               "https://www.googleapis.com/auth/youtube.readonly"}
+    body = ydl.device_code_body("cid")
+    assert body["client_id"] == "cid"
+    assert set(body["scope"].split()) <= allowed
+
+
+def test_device_login_needs_client_from_env():
+    with pytest.raises(ydl.DeviceLoginError, match="AVS_YOUTUBE_CLIENT_SECRET"):
+        ydl.client_from_env({"AVS_YOUTUBE_CLIENT_ID": "x"})
+    assert ydl.client_from_env({"AVS_YOUTUBE_CLIENT_ID": " a ",
+                                "AVS_YOUTUBE_CLIENT_SECRET": "b"}) == ("a", "b")
+
+
+class _Clock:
+    def __init__(self):
+        self.t = 0.0
+        self.slept = []
+
+    def sleep(self, s):
+        self.slept.append(s)
+        self.t += s
+
+    def now(self):
+        return self.t
+
+
+def test_device_login_waits_then_returns_token():
+    answers = [(428, {"error": "authorization_pending"}), (403, {"error": "slow_down"}),
+               (200, {"refresh_token": "r", "scope": "https://www.googleapis.com/auth/youtube"})]
+    sent = []
+
+    def post(url, body):
+        sent.append((url, body))
+        return answers.pop(0)
+
+    c = _Clock()
+    tok = ydl.poll_token(post, "cid", "sec", {"device_code": "d", "interval": 5, "expires_in": 600},
+                         sleep=c.sleep, clock=c.now)
+    assert tok["refresh_token"] == "r"
+    assert c.slept == [5, 5, 10]  # slow_down で 5 秒のばす
+    assert sent[0][1]["grant_type"] == ydl.GRANT_TYPE and sent[0][1]["device_code"] == "d"
+
+
+def test_device_login_stops_on_denied_and_expiry():
+    c = _Clock()
+    with pytest.raises(ydl.DeviceLoginError, match="拒否"):
+        ydl.poll_token(lambda u, b: (403, {"error": "access_denied"}), "c", "s",
+                       {"device_code": "d"}, sleep=c.sleep, clock=c.now)
+    c = _Clock()
+    with pytest.raises(ydl.DeviceLoginError, match="期限"):
+        ydl.poll_token(lambda u, b: (428, {"error": "authorization_pending"}), "c", "s",
+                       {"device_code": "d", "interval": 5, "expires_in": 12},
+                       sleep=c.sleep, clock=c.now)
+
+
+def test_device_login_token_is_readable_by_load_credentials():
+    import json as _json
+    info = _json.loads(ydl.authorized_user_json({"refresh_token": "r"}, "cid", "sec"))
+    assert info["type"] == "authorized_user" and info["refresh_token"] == "r"
+    assert info["scopes"] == ["https://www.googleapis.com/auth/youtube"]
+    assert "AVS_YOUTUBE_TOKEN_NYASAN_JSON" in ydl.memo_name("nyasan")

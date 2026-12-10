@@ -172,3 +172,122 @@ def test_the_readings_beside_the_material_are_found_by_its_content_key(tmp_path)
     assert {k: [s["text"] for s in v] for k, v in got.items()} == \
         {"2回目": ["二回目"], "3回目": ["三回目"], "1回目": ["一回目"]}
     assert review_sheet.readings_beside(tmp_path / "missing.mp4") == {}
+
+
+# ── 人に見せる前の仕上げ（prereview・2026-12-08 第2回） ──
+
+def _pre_inputs():
+    sidecar = {"ranges": [[0.0, 30.0]], "segments": [
+        {"start": 0.0, "end": 3.0, "text": "上野正美先生です"},
+        {"start": 3.0, "end": 12.0, "text": "そうそう　任せるしか\nもう本当神様のような..."},
+        {"start": 12.0, "end": 14.0, "text": "脳卒中"},
+        {"start": 14.0, "end": 16.0, "text": "はい"},
+    ]}
+    sheet = {"run": "r", "label": "l", "video": "v.mp4", "captions": [], "flags": [
+        {"i": 2, "score": 4, "why": "x", "by": ["音声認識"], "tier": 2, "options": [{"t": "脳外科", "by": ["音声認識"]}]},
+        {"i": 3, "score": 4, "why": "x", "by": ["音声認識"], "tier": 2, "options": []},
+    ]}
+    reading = {"glossary": [{"term": "上野雅巳", "wrong": ["上野正美"]}],
+               "items": [{"i": 2, "act": "ask"}, {"i": 3, "act": "ok"}],
+               "cuts": [{"from_i": 0, "to_i": 0, "rec": "ask", "why": "試し"}]}
+    return sidecar, sheet, reading
+
+
+def test_prereview_applies_glossary_punct_split_and_cuts():
+    from subtitle_engine import prereview
+    sidecar, sheet, reading = _pre_inputs()
+    sc, sh, log = prereview.build(sidecar, sheet, reading, {"2": {"pick": 1, "conf": 0.9, "options": ["脳外科"]}})
+    texts = [s["text"] for s in sc["segments"]]
+    assert texts[0] == "上野雅巳先生です"
+    assert "..." not in "".join(texts)
+    # 9 秒の 2 行の字幕は 2 枚に分かれる（S10）
+    assert texts[1:3] == ["そうそう　任せるしか", "もう本当神様のような"]
+    assert texts[3] == "脳外科"          # 聞き直しの確かな答えを入れた
+    assert sh["flags"] == []               # ok と確かな答えの所は要確認から外れた
+    assert sh["cuts"][0]["first"] == 0 and sh["cuts"][0]["rec"] == "ask"
+    assert log["stats"]["split"] == 1 and log["stats"]["fix_relisten"] == 1
+
+
+def test_prereview_keeps_unsure_answers_as_options():
+    from subtitle_engine import prereview
+    sidecar, sheet, reading = _pre_inputs()
+    _, sh, _ = prereview.build(sidecar, sheet, reading,
+                               {"2": {"pick": -1, "conf": 0.5, "heard": "脳外科を", "para": "", "options": ["脳外科"]}})
+    flag = sh["flags"][0]
+    assert flag["tier"] == 1 and [o["t"] for o in flag["options"]] == ["脳外科", "脳外科を"]
+
+
+def _take_segments():
+    texts = ["美麗チャンネル第2回目が\n始まりました", "本日のゲストは", "カメラが混線しまして", "もういっぺんや",
+             "4 3 2", "はい　みなさんこんにちは", "美麗チャンネル第2回目が\n始まりました", "本日のゲストは"]
+    texts += [f"話{n}" for n in range(30)]
+    texts += ["どうもありがとうございました", "はい\nオッケーです", "どんな大きさがいいですか", "誰が書いたかが大事やで"]
+    return [{"start": float(k * 3), "end": float(k * 3 + 2.5), "text": t} for k, t in enumerate(texts)]
+
+
+def test_S32_retake_opening_and_after_ok_become_cut_candidates():
+    from subtitle_engine import prereview
+    segs = _take_segments()
+    cuts = prereview.auto_cuts(segs)
+    assert [(c["from_i"], c["to_i"], c["rec"]) for c in cuts] == [(0, 4, "cut"), (39, 41, "cut")]
+    assert all(c["auto"] for c in cuts) and "カウント" in cuts[0]["why"]
+
+
+def test_S32_one_opening_and_no_ok_give_no_cut_candidates():
+    from subtitle_engine import prereview
+    segs = [s for k, s in enumerate(_take_segments()) if k >= 5 and k != 39]
+    assert prereview.auto_cuts(segs) == []
+
+
+def test_S32_auto_cut_candidates_reach_the_sheet_unless_claude_already_has_them():
+    from subtitle_engine import prereview
+    sidecar = {"ranges": [[0.0, 200.0]], "segments": _take_segments()}
+    sheet = {"run": "r", "label": "l", "video": "v.mp4", "captions": [], "flags": []}
+    reading = {"items": [], "cuts": [{"from_i": 0, "to_i": 4, "rec": "cut", "why": "Claude の読み"}]}
+    sc, sh, _ = prereview.build(sidecar, sheet, reading, {})
+    assert [(c["why"], c.get("auto", False)) for c in sh["cuts"]][0] == ("Claude の読み", False)
+    assert len(sh["cuts"]) == 2 and sh["cuts"][1]["auto"] is True
+    # 候補は入れない（字幕は消えない）
+    assert len(sc["segments"]) == len(sidecar["segments"])
+
+
+def test_S33_paraphrase_is_only_an_option_and_never_replaces_the_caption():
+    from subtitle_engine import prereview
+    sidecar, sheet, reading = _pre_inputs()
+    reading["items"].append({"i": 0, "act": "ok", "para": "上野先生です"})
+    sc, sh, _ = prereview.build(sidecar, sheet, reading, {"2": {"pick": 0, "conf": 0.9, "para": "脳の病気", "options": []}})
+    assert sc["segments"][0]["text"] == "上野雅巳先生です"
+    flag = [f for f in sh["flags"] if f["i"] == 0][0]
+    assert [o["t"] for o in flag["options"]] == ["上野先生です"] and flag["by"] == ["意訳案"]
+
+
+def test_apply_marks_fixes_text_and_removes_cut_spans_from_ranges_and_times():
+    from subtitle_engine import prereview
+    sidecar = {"ranges": [[10.0, 20.0], [30.0, 40.0]], "segments": [
+        {"start": 0.0, "end": 2.0, "text": "撮り直し前"},
+        {"start": 3.0, "end": 5.0, "text": "本番"},
+        {"start": 6.0, "end": 9.0, "text": "5 年経ってない"},
+        {"start": 12.0, "end": 14.0, "text": "オッケーです"},
+        {"start": 15.0, "end": 18.0, "text": "雑談"},
+    ]}
+    marks = [{"cap": 0, "cut": True, "cutTo": 0, "state": "fixed"},
+             {"cap": 2, "fix": "5 年書いてない", "state": "fixed"},
+             {"cap": 3, "cut": True, "cutTo": 4, "state": "fixed"}]
+    out, log = prereview.apply_marks(sidecar, marks)
+    assert [s["text"] for s in out["segments"]] == ["本番", "5年書いてない"]
+    # 頭は 0〜2.7 秒（次の出だしの 0.3 秒前）を抜き、OK からは 9.3 秒〜終わりを抜く
+    assert out["segments"][0]["start"] == 0.3 and out["segments"][1]["end"] == 6.3
+    assert out["ranges"] == [[12.7, 19.3]]
+    assert log["seconds_after"] == 6.6
+
+
+def test_apply_marks_middle_cut_does_not_eat_the_silent_part_after_it():
+    from subtitle_engine import prereview
+    sidecar = {"ranges": [[0.0, 60.0]], "segments": [
+        {"start": 0.0, "end": 2.0, "text": "書いていただきます"},
+        {"start": 3.0, "end": 5.0, "text": "紙はこんな感じ"},
+        {"start": 30.0, "end": 32.0, "text": "書けました"},   # 5〜30 秒は揮毫（字幕なし）
+    ]}
+    out, log = prereview.apply_marks(sidecar, [{"cap": 1, "cut": True, "cutTo": 1, "state": "fixed"}])
+    assert log["cuts"][0]["s"] == 2.5 and log["cuts"][0]["e"] == 5.5
+    assert out["ranges"] == [[0.0, 2.5], [5.5, 60.0]]

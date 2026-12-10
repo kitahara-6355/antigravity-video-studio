@@ -77,6 +77,10 @@ def probe(path: str | Path) -> dict:
         "audio_codec": audio.get("codec_name", ""),
         "sample_rate": int(audio.get("sample_rate") or 0),
         "channels": int(audio.get("channels") or 0),
+        # 入れ物と時刻の刻み。mkv（1/1000）と mp4（1/90000）を copy でつなぐと時刻が飛ぶ
+        # （2026-12-07 第2回の raw: 23分22秒が 35時間になった）
+        "container": str((data.get("format") or {}).get("format_name", "")),
+        "time_base": str(video.get("time_base", "")),
     }
 
 
@@ -97,7 +101,8 @@ def _constant_rate(info: dict) -> bool:
 
 def _shape(info: dict) -> tuple:
     return (info["codec"], info["width"], info["height"], _rate(info["fps"]), info["pix_fmt"],
-            info["audio_codec"], info["sample_rate"], info["channels"])
+            info["audio_codec"], info["sample_rate"], info["channels"],
+            info.get("container", ""), info.get("time_base", ""))
 
 
 def _even(value: float) -> int:
@@ -123,7 +128,7 @@ def plan(infos: Sequence[dict]) -> Plan:
     if tallest > MAX_HEIGHT:
         reasons.append(f"{tallest}p の素材を {MAX_HEIGHT}p に縮める")
     if any(_shape(i) != _shape(first) for i in infos):
-        reasons.append("素材ごとに形（コーデック・大きさ・コマ・音）が違う")
+        reasons.append("素材ごとに形（コーデック・大きさ・コマ・音・入れ物）が違う")
     if not all(_constant_rate(i) for i in infos):
         reasons.append("コマの間隔が一定でない素材がある")
     if not reasons:
@@ -228,6 +233,11 @@ def join(paths: Sequence[str | Path], out: str | Path, *,
                       "codec": info["codec"], "fps": info["fps"]})
         start += length
     result = probe(out)
+    expected = sum(p["duration"] for p in parts)
+    if expected > 0 and abs(result["duration"] - expected) > max(2.0, expected * 0.01):
+        out.unlink(missing_ok=True)
+        raise JoinError(f"つないだ長さが合いません（{result['duration']:.1f} 秒、"
+                        f"素材の合計は {expected:.1f} 秒）。時刻の付き方が違う素材が混ざっています")
     manifest = {"out": out.name, "mode": how.mode, "reason": how.reason,
                 "width": result["width"], "height": result["height"], "fps": result["fps"],
                 "duration": result["duration"], "size": out.stat().st_size, "parts": parts}

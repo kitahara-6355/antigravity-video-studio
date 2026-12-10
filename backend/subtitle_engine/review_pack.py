@@ -71,7 +71,9 @@ def parse_m3u8(text: str) -> list[dict]:
 def pack(sheet: dict, segments: list[dict]) -> dict:
     return {"version": 1, "kind": KIND, "run": sheet.get("run", ""), "label": sheet.get("label", ""),
             "video": sheet.get("video", ""), "duration": sheet.get("duration"),
-            "captions": sheet.get("captions", []), "flags": sheet.get("flags", []), "segments": segments}
+            "captions": sheet.get("captions", []), "flags": sheet.get("flags", []), "segments": segments,
+            # 人に見せる前の仕上げ（prereview・2026-12-08）: カットの候補と、字幕を焼かない動画の印
+            **{k: sheet[k] for k in ("cuts", "overlay") if k in sheet}}
 
 
 def segment_cmd(ffmpeg: str, video: str | Path, outdir: str | Path, seconds: int = SEG_SECONDS) -> list[str]:

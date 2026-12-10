@@ -125,6 +125,48 @@ kbd { font-family: var(--font-time); font-size: .74em; border: 1px solid current
 .now-text { margin: 0; font-weight: 700; font-size: clamp(.8rem, (100cqw - 30px) / 18.5, 1.28rem); line-height: 1.35; height: 2.8em;
   overflow: hidden; white-space: pre-line; overflow-wrap: anywhere; }
 .now.is-marked .now-text { color: var(--shu); }
+/* 要確認を1か所ずつ片付ける（2026-12-08 北原さん）: OK を押すまで同じ所をくり返し流し、流しながら字を打てる。
+   この間は控えの場所にこの枠だけを出す（動画・字幕の窓・ボタンの帯は動かさない） */
+.quick { flex: none; background: var(--sheet); border: 1px solid var(--gunjo); border-radius: var(--r); padding: 8px 12px 10px;
+  display: grid; gap: 6px; }
+.quick-meta { font-family: var(--font-time); font-size: .76rem; color: var(--ink-soft); display: flex; gap: 12px; white-space: nowrap; }
+.quick-text { margin: 0; font-weight: 700; font-size: clamp(.9rem, (100cqw - 30px) / 18.5, 1.28rem); line-height: 1.35;
+  white-space: pre-line; overflow-wrap: anywhere; }
+.quick-why { margin: 0; font-size: .8rem; color: var(--ink-soft); }
+.quick-opts { display: flex; flex-wrap: wrap; gap: 6px; }
+.quick-opts button { height: auto; min-height: 34px; padding: 6px 10px; white-space: normal; text-align: left; line-height: 1.3; }
+.quick-row { display: flex; gap: 8px; }
+.quick-row input { flex: 1; min-width: 0; font: inherit; font-size: 1rem; padding: 0 10px; height: 44px; border-radius: var(--r);
+  border: 1px solid var(--rule); background: var(--paper, var(--sheet)); color: var(--ink); }
+.quick-row .ok { flex: none; height: 48px; padding: 0 18px; background: var(--gunjo); border-color: var(--gunjo); color: var(--sheet);
+  font-weight: 700; font-size: 1rem; }
+.quick-row input { height: 48px; }
+.quick-nav { display: flex; flex-wrap: wrap; gap: 8px; }
+.quick-nav button { height: 40px; }
+.quick-nav #quickStop { margin-left: auto; }
+.quick-opts button { min-height: 44px; font-size: .95rem; border-color: var(--gunjo); }
+.quick-opts button small { color: var(--ink-soft); font-size: .72rem; }
+.quick-label { margin: 0; font-size: .74rem; color: var(--ink-soft); }
+body.quicking .ledger > :not(#quick) { display: none !important; }
+.ledger > .quick { border: 0; border-radius: 0; flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; align-content: start; }
+/* 片付けている間は、動画の下の方に字幕を重ねる（本番と同じ見え方で、声と字の合い方を見る。2026-12-08 北原さん「字幕なし」） */
+.cap-over { position: absolute; left: 6%; right: 6%; bottom: 22%; text-align: center; pointer-events: none; z-index: 5;
+  color: #fff; font-weight: 700; font-size: clamp(.82rem, 4.4cqw, 1.5rem); line-height: 1.35; white-space: pre-line;
+  text-shadow: 0 0 3px #000, 0 0 3px #000, 0 1px 4px #000; }
+.chip.cut { color: #fff; background: #8a5cf6; border-color: transparent; }
+.quick-nav .cut { border-color: #8a5cf6; color: #8a5cf6; }
+.item.is-cut { border-color: #8a5cf6; }
+.quick-cutrow { display: none; }
+.quick.is-cutitem .quick-cutrow { display: flex; }
+.quick.is-cutitem .quick-fixrow, .quick.is-cutitem #quickCut, .quick.is-cutitem #quickOpts { display: none; }
+.quick-cutrow button { flex: 1; }
+.quick-cutrow .cutyes { background: #8a5cf6; border-color: #8a5cf6; }
+.quick-cutrow .keep { background: var(--matsu); border-color: var(--matsu); }
+/* 要確認を片付ける入口（2026-12-08 北原さん: 控えの奥に隠れて見つからない）。見出しのすぐ下に大きく出す */
+.quickstart { flex: none; display: flex; }
+.quickstart button { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; height: 46px; background: var(--gunjo-wash); border-color: var(--gunjo); color: var(--gunjo);
+  font-weight: 700; font-size: 1rem; }
+
 .keys { margin-left: auto; min-width: 0; font-family: var(--font-ui); font-size: .72rem; overflow: hidden; text-overflow: ellipsis; }
 .keys kbd { margin-left: 0; margin-right: 3px; }
 
@@ -203,6 +245,12 @@ kbd { font-family: var(--font-time); font-size: .74em; border: 1px solid current
   .desk { display: flex; flex-direction: column; gap: var(--gap); }
   .stage { flex: 0 1 auto; }
   .ledger { flex: 1 1 200px; min-height: 170px; }
+  /* 入りきらないときはページごと動かせるようにする（固まって下が見えない、をなくす） */
+  body { overflow-y: auto; -webkit-overflow-scrolling: touch; }
+  /* 片付けている間は、動画と片付けの枠だけにする（帯・ボタン・字幕の窓・見出しは畳んで、枠を広く取る） */
+  body.quicking .top, body.quicking .quickstart, body.quicking .strip, body.quicking .actions, body.quicking .now { display: none; }
+  body.quicking .ledger { flex: 1 1 auto; min-height: 0; }
+  body.quicking .ledger > .quick { padding: 10px 12px 14px; gap: 10px; }
 }
 /* 背の低い画面（横向きのスマホなど）では1画面に収めず、ページごとスクロールする */
 @media (max-height: 479px) {
@@ -230,6 +278,58 @@ kbd { font-family: var(--font-time); font-size: .74em; border: 1px solid current
   .actions { height: 90px; flex-wrap: wrap; align-content: space-between; overflow: visible; }
   .btn-mark { flex: 1 0 100%; }
 }
+
+/* ── 読んで直す画面（2026-12-09 北原さん「根本的に UI/UX 何とかならない？」）──
+   Descript・YouTube Studio の字幕エディタ・CapCut の作法: 字幕の一覧が主役。動画は上に小さく固定し、
+   行をタップするとその行をくり返し流しながらその場で直す。「違和感あり」の2段はやめる。
+   カットは別の画面（?ui=old の「片付ける」）で決める（2026-12-09 北原さん「字幕とカットは別々の画面で」） */
+body.readui { display: block; overflow: visible; height: auto; padding-top: 0; }
+html:has(body.readui) { height: auto; }
+body.readui .quickstart, body.readui .strip, body.readui .actions, body.readui .now, body.readui aside.ledger,
+body.readui .sub, body.readui .counts { display: none !important; }
+body.readui .top { position: relative; padding: 8px 0 4px; flex-wrap: wrap; }
+body.readui .desk { display: block; }
+body.readui .stage { position: sticky; top: 0; z-index: 5; background: var(--paper); padding: 6px 0 6px; }
+body.readui .screen { flex: none; aspect-ratio: 16 / 9; width: 100%; max-height: 34vh; min-height: 0; margin-inline: auto; }
+body.readui:has(.rd-ed textarea:focus) .screen { max-height: 24vh; }
+.read { display: none; }
+body.readui .read { display: block; padding-bottom: 40vh; }
+.rd-bar { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; padding: 2px 0 8px; position: sticky; z-index: 4;
+  top: var(--stage-h, 0px); background: var(--paper); }
+.rd-bar button { height: 32px; font-size: .84rem; padding: 0 12px; border-radius: 999px; }
+.rd-bar button[aria-pressed="true"] { background: var(--ink); color: var(--sheet); border-color: var(--ink); }
+.rd-save { margin-left: auto; font-size: .74rem; color: var(--ink-soft); }
+.rd-save.warn { color: var(--shu); } .rd-save.ok { color: var(--matsu); }
+.rd-hint { margin: 0 0 8px; font-size: .8rem; color: var(--ink-soft); }
+.rrow { display: grid; grid-template-columns: 3.4em 1fr; gap: 2px 10px; padding: 9px 10px; border-radius: 8px;
+  border-left: 4px solid transparent; cursor: pointer; touch-action: pan-y; transition: background .15s, transform .15s; }
+.rrow + .rrow { margin-top: 2px; }
+.rrow .rt { font-family: var(--font-time); font-size: .74rem; color: var(--ink-soft); padding-top: .25em; font-variant-numeric: tabular-nums; }
+.rrow .rx { margin: 0; font-size: 1.02rem; line-height: 1.5; white-space: pre-line; overflow-wrap: anywhere; }
+.rrow .ro { grid-column: 2; margin: 0; font-size: .78rem; color: var(--ink-soft); text-decoration: line-through; white-space: pre-line; }
+.rrow .rb { grid-column: 2; display: flex; gap: 6px; flex-wrap: wrap; }
+.rrow.is-now { background: var(--sheet); border-left-color: var(--gunjo); }
+.rrow.is-flag .rt::after { content: "要確認"; display: block; margin-top: 3px; font-family: var(--font-ui); font-size: .66rem;
+  color: var(--gunjo); }
+.rrow.is-fixed { border-left-color: var(--matsu); background: var(--matsu-wash); }
+.rrow.is-ok .rt::after { content: "OK"; display: block; margin-top: 3px; font-family: var(--font-ui); font-size: .66rem; color: var(--matsu); }
+.rrow.is-cut { opacity: .45; } .rrow.is-cut .rx { text-decoration: line-through; }
+.rrow.is-open { background: var(--sheet); border-left-color: var(--shu); cursor: default; }
+.rrow.swiping { transform: translateX(var(--dx, 0)); }
+.rd-cutc { margin: 10px 0 6px; padding: 10px 12px; border: 1px dashed var(--shu); border-radius: 8px; background: var(--shu-wash); }
+.rd-cutc p { margin: 0 0 8px; font-size: .86rem; }
+.rd-cutc .row { display: flex; gap: 8px; }
+.rd-cutc.done { border-style: solid; background: var(--sheet); }
+.rd-ed { grid-column: 1 / -1; display: grid; gap: 8px; margin-top: 6px; }
+.rd-ed textarea { font: inherit; font-size: 1.05rem; line-height: 1.5; width: 100%; min-height: 4.6em; padding: 8px 10px;
+  border: 2px solid var(--shu); border-radius: 8px; background: var(--paper); color: var(--ink); resize: vertical; }
+.rd-ed .opts { display: flex; gap: 6px; flex-wrap: wrap; }
+.rd-ed .opts button { height: auto; min-height: 34px; padding: 6px 10px; white-space: normal; text-align: left; font-size: .88rem;
+  border-color: var(--gunjo); color: var(--gunjo); }
+.rd-ed .btns { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+.rd-ed .btns button { height: 42px; }
+.rd-ed .btns .done { background: var(--shu); border-color: var(--shu); color: var(--sheet); font-weight: 700; }
+.rd-ed .why { margin: 0; font-size: .78rem; color: var(--gunjo); }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
 
@@ -244,6 +344,8 @@ kbd { font-family: var(--font-time); font-size: .74em; border: 1px solid current
   </div>
 </header>
 
+<div class="quickstart" id="quickStart" hidden><button type="button" id="quickStartBtn">▶ 要確認を1か所ずつ片付ける</button></div>
+
 <main class="desk">
   <section class="stage" aria-label="動画">
     <div class="screen">
@@ -257,6 +359,7 @@ kbd { font-family: var(--font-time); font-size: .74em; border: 1px solid current
         </div>
         <input type="file" id="pick" accept=".mp4,.json,video/mp4,application/json" multiple hidden>
       </div>
+      <div class="cap-over" id="capOver" hidden></div>
       <div class="toast" id="toast" role="status" aria-live="polite"><span id="toastText"></span><button type="button" id="toastBtn" hidden></button></div>
     </div>
     <div class="strip" id="strip" role="slider" tabindex="0" aria-label="動画の時間（朱は印・群青は機械の要確認）"
@@ -286,6 +389,27 @@ kbd { font-family: var(--font-time); font-size: .74em; border: 1px solid current
   </section>
 
   <aside class="ledger" aria-label="朱を入れた所">
+    <div class="quick" id="quick" hidden>
+      <div class="quick-meta"><span id="quickPos">要確認 1 / 1</span><span id="quickTime"></span><span id="quickLeft"></span></div>
+      <p class="quick-text" id="quickText"></p>
+      <p class="quick-why" id="quickWhy"></p>
+      <p class="quick-label" id="quickOptsLabel" hidden>候補（押すと下の欄に入ります）</p>
+      <div class="quick-opts" id="quickOpts"></div>
+      <div class="quick-row quick-cutrow">
+        <button type="button" class="ok cutyes" id="quickCutYes">✂ 切る</button>
+        <button type="button" class="ok keep" id="quickKeep">残す</button>
+      </div>
+      <div class="quick-row quick-fixrow">
+        <input type="text" id="quickFix" placeholder="直すときだけ打つ" autocomplete="off" enterkeyhint="done">
+        <button type="button" class="ok" id="quickOk">OK・次へ</button>
+      </div>
+      <div class="quick-nav">
+        <button type="button" id="quickPrev">← 前へ</button>
+        <button type="button" id="quickSkip">あとで</button>
+        <button type="button" class="cut" id="quickCut">✂ ここをカット</button>
+        <button type="button" id="quickStop">やめる</button>
+      </div>
+    </div>
     <div class="tabs" role="tablist">
       <button type="button" role="tab" id="tabMarks" aria-selected="true" aria-controls="marksList">朱を入れた所 <span id="nMarks">0</span></button>
       <button type="button" role="tab" id="tabFlags" aria-selected="false" aria-controls="flagsList" hidden>機械の要確認 <span id="nFlags">0</span></button>
@@ -303,6 +427,16 @@ kbd { font-family: var(--font-time); font-size: .74em; border: 1px solid current
       <textarea class="copybox" id="copyText" readonly aria-label="印の一覧（選んでコピー）"></textarea>
     </div>
   </aside>
+  <section class="read" id="read" aria-label="字幕の一覧">
+    <div class="rd-bar" id="rdBar">
+      <button type="button" data-f="all" aria-pressed="true">全部 <span id="rdAll">0</span></button>
+      <button type="button" data-f="flag" id="rdFlagBtn" aria-pressed="false">要確認 <span id="rdFlag">0</span></button>
+      <button type="button" data-f="done" aria-pressed="false">直した所 <span id="rdDone">0</span></button>
+      <span class="rd-save" id="rdSave"></span>
+    </div>
+    <p class="rd-hint" id="rdHint">字幕をタップすると、その所をくり返し流しながら、その場で直せます。再生中は今の字幕を追いかけます。</p>
+    <div id="rdList"></div>
+  </section>
 </main>
 
 
@@ -355,6 +489,7 @@ kbd { font-family: var(--font-time); font-size: .74em; border: 1px solid current
     try {
       const loc = await new Promise((ok) => google.script.url.getLocation(ok));
       G.pack = (loc.parameter && loc.parameter.pack) || "";
+      if (loc.parameter && loc.parameter.ui === "old") { R.on = false; document.body.classList.remove("readui"); }
       if (!G.pack) return gasChoose();
       setLoader("字幕の控えを読み込んでいます", null, false);
       const pack = JSON.parse(await gas("getPack", G.pack));
@@ -494,6 +629,7 @@ kbd { font-family: var(--font-time); font-size: .74em; border: 1px solid current
     async function pull() {
       try {
         const r = await gas("poll", G.pack, G.ver, G.mode === "follow");
+        if (fails >= 5) setSave("つながりました。印は保存されています", "ok");
         fails = 0;
         if (r.marks && r.ver !== G.ver) { G.ver = r.ver; if (listener) listener(snap(r.marks)); }
         if (r.live) follow(r.live);
@@ -622,15 +758,16 @@ kbd { font-family: var(--font-time); font-size: .74em; border: 1px solid current
 
   function loadSheet(sheet) {
     S.sheet = sheet; S.caps = Array.isArray(sheet.captions) ? sheet.captions : []; S.flags = Array.isArray(sheet.flags) ? sheet.flags : [];
+    S.cuts = Array.isArray(sheet.cuts) ? sheet.cuts : [];
     $("runLabel").textContent = "美麗チャンネル 対談 第1回 · " + (sheet.label || sheet.run || "") + " · 字幕 " + S.caps.length + " 枚 · "
       + clock(duration());
     $("strip").setAttribute("aria-valuemax", String(Math.round(duration())));
     $("tabFlags").hidden = !S.flags.length; $("nFlags").textContent = S.flags.length;
-    renderFlags(); renderAll(); connectDb(sheet.run || "run");
+    renderFlags(); if (R.on) buildRead(); renderAll(); connectDb(sheet.run || "run");
   }
 
   // ── 保存（db） ──
-  function setSave(text, kind) { const el = $("save"); el.textContent = text; el.className = "save" + (kind ? " " + kind : ""); }
+  let setSave = function (text, kind) { const el = $("save"); el.textContent = text; el.className = "save" + (kind ? " " + kind : ""); };
   function readOnly() {
     S.writable = false;
     setSave("この画面では印を保存できません（書き込みの権限がありません）。「印を文字でコピー」でチャットに貼ってください。", "warn");
@@ -723,12 +860,15 @@ kbd { font-family: var(--font-time); font-size: .74em; border: 1px solid current
   // 1つの印を流し終えたらいったん止まり、GAP_MS 後に同じ所をまた流す（次の印へは「次へ」で自分で進む）。
   // Space で止めるとくり返しも止まり、もう一度 Space で続きから流す。印の所から AWAY_SEC 以上離れた所へ動かすと、くり返しをやめる
   function showReel(on) { $("reel").hidden = !on; $("normal").hidden = on; $("reelInfo").hidden = !on; document.body.classList.toggle("reeling", on); }
-  function playList(ks, kind, start) {
+  function playList(ks, kind, start, cuts) {
     if (!ks.length || !video.src) return;
     clearTimeout(S.reel && S.reel.wait);
-    S.reel = { ks, n: Math.min(Math.max(start || 0, 0), ks.length - 1), until: 0, from: 0, wait: 0, round: 0, auto: false };
+    S.reel = { ks, kind, n: Math.min(Math.max(start || 0, 0), ks.length - 1), until: 0, from: 0, wait: 0, round: 0, auto: false,
+               cuts: cuts || null };
     $("reelKind").textContent = kind === "flags" ? "要確認の所" : "印の所";
     showReel(true);
+    document.body.classList.toggle("quicking", kind === "flags");
+    $("quick").hidden = kind !== "flags"; $("capOver").hidden = kind !== "flags" && !(S.sheet && S.sheet.overlay);
     reelGo(true);
   }
   // 控えの ▶ の時刻: 印を時間順に並べた中のその印から流す（「前へ」「次へ」で隣の印に移れる）
@@ -741,11 +881,13 @@ kbd { font-family: var(--font-time); font-size: .74em; border: 1px solid current
     clearTimeout(r.wait); r.wait = 0;
     const c = S.caps[r.ks[r.n]];
     r.round = fresh ? 1 : r.round + 1;
-    r.from = c.s - LEAD_SEC; r.until = c.e + TAIL_SEC;
+    const cutItem = r.cuts && r.cuts[r.n];
+    r.from = (cutItem ? cutItem.s : c.s) - LEAD_SEC; r.until = (cutItem ? cutItem.e : c.e) + TAIL_SEC;
     $("reelPos").textContent = (r.n + 1) + " / " + r.ks.length + (r.round > 1 ? " · " + r.round + "回目" : "");
     if (Math.abs(video.currentTime - r.from) > 0.05) seek(r.from);
     video.play().catch(() => {});
     highlight(idOf(c.i));
+    if (fresh && r.kind === "flags") renderQuick();
   }
   function reelStep(d) {
     const r = S.reel; if (!r) return;
@@ -756,6 +898,7 @@ kbd { font-family: var(--font-time); font-size: .74em; border: 1px solid current
   function stopReel() {
     if (S.reel) clearTimeout(S.reel.wait);
     S.reel = null; showReel(false); highlight(null);
+    document.body.classList.remove("quicking"); $("quick").hidden = true; $("capOver").hidden = !(S.sheet && S.sheet.overlay);
   }
   function tick() {
     renderNow(false);
@@ -830,7 +973,7 @@ kbd { font-family: var(--font-time); font-size: .74em; border: 1px solid current
   document.addEventListener("keyup", (ev) => { if (ev.key === " " && !typing(ev)) ev.preventDefault(); }, true);
 
   // ── 描画 ──
-  function renderAll() { renderCounts(); renderMarks(); updateFlags(); renderStrip(); renderNow(true); updateReelButton(); }
+  function renderAll() { renderCounts(); renderMarks(); updateFlags(); renderStrip(); renderNow(true); updateReelButton(); if (typeof renderRead === "function") renderRead(); }
   function updateReelButton() {
     const n = sortedMarks().filter(([, m]) => m.state !== "ok").length;
     $("reelBtn").disabled = !n || !video.src;
@@ -843,6 +986,12 @@ kbd { font-family: var(--font-time); font-size: .74em; border: 1px solid current
     const chip = (cls, text) => { const s = document.createElement("span"); s.className = "chip " + cls; s.textContent = text; box.appendChild(s); };
     chip("shu", "未記入 " + open); chip("matsu", "直しあり " + fixed); chip("", "問題なし " + ok);
     if (S.flags.length) chip("gunjo", "要確認 " + S.flags.length);
+    const ks = quickItems().map((x) => x.k);
+    const left = ks.filter((x) => !flagDone(x)).length;
+    $("quickStart").hidden = !ks.length;
+    $("quickStartBtn").textContent = left ? "▶ 要確認を片付ける（残り " + left + "）"
+      : "要確認は全部見ました（もう一度見る）";
+    $("quickStartBtn").textContent = $("quickStartBtn").textContent.replace("要確認を片付ける", (S.cuts || []).length ? "カット候補と要確認を片付ける" : "要確認を片付ける");
     $("nMarks").textContent = S.marks.size;
   }
   function renderStrip() {
@@ -867,6 +1016,8 @@ kbd { font-family: var(--font-time); font-size: .74em; border: 1px solid current
     $("nowIdx").textContent = c ? "字幕 #" + c.i : "字幕なし";
     $("nowSrc").textContent = c ? "素材 " + clock(c.src) : "";
     if (S.caps.length) $("nowText").textContent = c ? c.t : "（字幕なし）";
+    $("capOver").textContent = c ? c.t : "";
+    if (S.sheet && S.sheet.overlay) $("capOver").hidden = false;
     $("nowPrev").textContent = S.caps[before] ? oneLine(S.caps[before].t) : "";
     $("nowNext").textContent = S.caps[after] ? oneLine(S.caps[after].t) : "";
     $("now").classList.toggle("is-marked", !!(c && S.marks.has(idOf(c.i))));
@@ -874,6 +1025,7 @@ kbd { font-family: var(--font-time); font-size: .74em; border: 1px solid current
   function el(tag, cls, text) { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
   function button(text, fn, cls) { const b = el("button", cls || "", text); b.type = "button"; b.addEventListener("click", fn); return b; }
   function chipFor(m) {
+    if (m.cut) return ["cut", "カット"];
     return m.state === "ok" ? ["", "問題なし"] : m.state === "fixed" ? ["matsu", "直しあり"] : ["shu", "未記入"];
   }
   function buildItem(id) {
@@ -901,10 +1053,13 @@ kbd { font-family: var(--font-time); font-size: .74em; border: 1px solid current
     const tools = el("div", "item-tools");
     const okBtn = button("問題なし", () => { const m = S.marks.get(id); if (!m) return;
       patchMark(id, { state: m.state === "ok" ? stateFor(m, m.fix) : "ok" }); });
-    tools.append(button("◀ 前の字幕", () => shiftMark(id, -1)), button("次の字幕 ▶", () => shiftMark(id, 1)), okBtn,
+    // カットしたい（2026-12-08 北原さん）: 字の直しではなく、この字幕の所を本編から切る希望。範囲が広いときはメモに「ここから◯◯まで」
+    const cutBtn = button("✂ カットしたい", () => { const m = S.marks.get(id); if (!m) return;
+      patchMark(id, m.cut ? { cut: false, state: stateFor(m, m.fix) } : { cut: true, state: "fixed" }); });
+    tools.append(button("◀ 前の字幕", () => shiftMark(id, -1)), button("次の字幕 ▶", () => shiftMark(id, 1)), okBtn, cutBtn,
                  button("印を取り消す", () => removeMark(id)));
     node.append(head, orig, fixLabel, noteLabel, tools);
-    node._parts = { time, idx, chip, orig, fix, note, okBtn };
+    node._parts = { time, idx, chip, orig, fix, note, okBtn, cutBtn };
     return node;
   }
   function renderMarks() {
@@ -924,6 +1079,8 @@ kbd { font-family: var(--font-time); font-size: .74em; border: 1px solid current
       p.chip.className = "chip plain " + cls; p.chip.textContent = label;
       p.orig.textContent = m.text;
       p.okBtn.textContent = m.state === "ok" ? "問題なしをやめる" : "問題なし";
+      p.cutBtn.textContent = m.cut ? "カットをやめる" : "✂ カットしたい";
+      node.classList.toggle("is-cut", !!m.cut);
       if (document.activeElement !== p.fix && p.fix.value !== (m.fix || "")) p.fix.value = m.fix || "";
       if (document.activeElement !== p.note && p.note.value !== (m.note || "")) p.note.value = m.note || "";
     }
@@ -938,6 +1095,101 @@ kbd { font-family: var(--font-time); font-size: .74em; border: 1px solid current
     const m = S.marks.get(id);
     patchMark(id, fix ? { fix: fix, state: stateFor(m, fix), note: m.note || why } : { fix: "", state: "ok" });
   }
+  // 要確認を1か所ずつ: 見ていない所（印の無い所）から始め、OK で決めて次の見ていない所へ進む
+  function flagDone(k) { const c = S.caps[k]; return !!c && S.marks.has(idOf(c.i)); }
+  function firstOpenFlag(ks, from) {
+    for (let n = from || 0; n < ks.length; n++) if (!flagDone(ks[n])) return n;
+    return -1;
+  }
+  // カットの候補（2026-12-08）を先に、要確認をその後に並べる。候補は区間を通して流し、「切る・残す」を選ぶ
+  function quickItems() {
+    const cuts = (S.cuts || []).map((c) => ({ k: kOfCap(c.first), cut: c })).filter((x) => x.k >= 0);
+    return cuts.concat(flagKs().map((k) => ({ k, cut: null })));
+  }
+  function startQuick() {
+    const items = quickItems(); if (!items.length) return;
+    const ks = items.map((x) => x.k);
+    const n = firstOpenFlag(ks, 0);
+    playList(ks, "flags", n < 0 ? 0 : n, items.map((x) => x.cut));
+  }
+  function quickNext() {
+    const r = S.reel; if (!r) return;
+    const next = firstOpenFlag(r.ks, r.n + 1);
+    if (next < 0) { stopReel(); video.pause(); toast("要確認は全部見終わりました。おつかれさまでした"); renderAll(); return; }
+    r.n = next; reelGo(true);
+  }
+  function cutDecide(cutIt) {
+    const r = S.reel; if (!r) return;
+    const cut = r.cuts && r.cuts[r.n]; if (!cut) return;
+    const k = r.ks[r.n]; const c = S.caps[k]; if (!c) return; const id = idOf(c.i);
+    const patch = cutIt ? { cut: true, cutTo: cut.last, cutEnd: cut.e, state: "fixed", note: "カット候補: " + cut.why }
+                        : { cut: false, cutTo: null, state: "ok", note: "カット候補を残す: " + cut.why };
+    if (!S.marks.has(id)) addMark(k, patch); else patchMark(id, patch);
+    quickNext();
+  }
+  function renderQuick() {
+    const r = S.reel; if (!r || r.kind !== "flags") return;
+    const k = r.ks[r.n]; const c = S.caps[k]; if (!c) return;
+    const cut = r.cuts && r.cuts[r.n];
+    $("quick").classList.toggle("is-cutitem", !!cut);
+    if (cut) {
+      const len = cut.e - cut.s;
+      $("quickPos").textContent = (r.n + 1) + " / " + r.ks.length + " カットの候補";
+      $("quickTime").textContent = clock(cut.s) + "〜" + clock(cut.e) + "（" + (len >= 60 ? Math.floor(len / 60) + "分" : "") + Math.round(len % 60) + "秒）";
+      $("quickLeft").textContent = "残り " + r.ks.filter((x) => !flagDone(x)).length;
+      $("quickText").textContent = "おすすめ: " + (cut.rec === "cut" ? "切る" : "どちらでも");
+      $("quickWhy").textContent = cut.why;
+      $("quickOpts").textContent = ""; $("quickOptsLabel").hidden = true;
+      return;
+    }
+    const f = S.flags.find((x) => x.i === c.i) || {};
+    const m = S.marks.get(idOf(c.i));
+    $("quickPos").textContent = (r.n + 1) + " / " + r.ks.length + " 要確認";
+    $("quickTime").textContent = clock(c.s);
+    $("quickLeft").textContent = "残り " + r.ks.filter((x) => !flagDone(x)).length;
+    $("quickText").textContent = c.t;
+    $("quickWhy").textContent = f.why || (f.heard ? "音声認識は「" + f.heard + "」" : "");
+    const input = $("quickFix");
+    input.value = m && m.fix ? m.fix : "";
+    const opts = $("quickOpts"); opts.textContent = "";
+    $("quickOptsLabel").hidden = !(f.options || []).length;
+    for (const o of (f.options || [])) {
+      const b = button("", () => { input.value = o.t; });
+      b.append(el("span", "", o.t), el("small", "", " " + (o.by || []).join("・")));
+      opts.appendChild(b);
+    }
+  }
+  function quickOk() {
+    const r = S.reel; if (!r || r.kind !== "flags") return;
+    const k = r.ks[r.n]; const c = S.caps[k]; if (!c) return;
+    const v = $("quickFix").value.trim();
+    const fix = v && flat(v).replace(/\s/g, "") !== flat(c.t).replace(/\s/g, "") ? v : "";
+    choose(k, fix, fix ? "要確認の所で直した" : "");
+    quickNext();
+  }
+  $("quickCutYes").addEventListener("click", () => cutDecide(true));
+  $("quickKeep").addEventListener("click", () => cutDecide(false));
+  $("quickOk").addEventListener("click", quickOk);
+  $("quickStartBtn").addEventListener("click", startQuick);
+  $("quickCut").addEventListener("click", () => {
+    const r = S.reel; if (!r || r.kind !== "flags") return;
+    const k = r.ks[r.n]; const c = S.caps[k]; if (!c) return; const id = idOf(c.i);
+    if (!S.marks.has(id)) addMark(k, { cut: true, state: "fixed", note: "カット希望" });
+    else patchMark(id, { cut: true, state: "fixed" });
+    const next = firstOpenFlag(r.ks, r.n + 1);
+    if (next < 0) { stopReel(); video.pause(); toast("要確認は全部見終わりました。おつかれさまでした"); renderAll(); return; }
+    r.n = next; reelGo(true);
+  });
+  $("quickStop").addEventListener("click", () => { stopReel(); video.pause(); renderAll(); });
+  $("quickPrev").addEventListener("click", () => reelStep(-1));
+  // あとで: 決めずに次へ（印は付けないので、次に始めたときにまた出る）
+  $("quickSkip").addEventListener("click", () => {
+    const r = S.reel; if (!r) return;
+    let next = firstOpenFlag(r.ks, r.n + 1); if (next < 0) next = firstOpenFlag(r.ks, 0);
+    if (next < 0 || next === r.n) { toast("ほかに残っている所はありません"); return; }
+    r.n = next; reelGo(true);
+  });
+  $("quickFix").addEventListener("keydown", (ev) => { if (ev.key === "Enter" && !ev.isComposing) { ev.preventDefault(); quickOk(); } });
   function renderFlags() {
     const list = $("flagsList"); list.textContent = ""; S.flagNodes.clear();
     if (!S.flags.length) return;
@@ -945,7 +1197,7 @@ kbd { font-family: var(--font-time); font-size: .74em; border: 1px solid current
     lead.append(el("p", "empty", "機械が、字幕とほかの聞き取り（文字起こしの2回目・3回目・音声認識）が食い違う所に付けた要確認です。"
                  + "2つ以上が食い違う所を先に並べています。聞いて、正しい候補があれば押してください。字幕のままでよければ「このまま」、"
                  + "どれも違えば「朱を入れる」で字を書いてください。"),
-                button("要確認の所だけ再生（" + S.flags.length + "）", () => playList(flagKs(), "flags", 0)));
+                button("要確認を1か所ずつ片付ける（" + S.flags.length + "）", startQuick));
     list.appendChild(lead);
     for (const f of orderedFlags()) {
       const k = kOfCap(f.i); const c = S.caps[k]; if (!c) continue;
@@ -1011,7 +1263,7 @@ kbd { font-family: var(--font-time); font-size: .74em; border: 1px solid current
   // ── 文字でコピー ──
   function marksText() {
     const lines = sortedMarks().map(([, m]) => clock(m.t) + "（素材 " + clock(m.src) + "）「" + flat(m.text) + "」"
-      + (m.state === "ok" ? " → 問題なし" : m.fix && m.state === "fixed" ? " → 「" + flat(m.fix) + "」" : " → （未記入）")
+      + (m.cut ? " → カットしたい" + (m.cutTo != null ? "（字幕 #" + m.cutTo + " まで）" : "") : m.state === "ok" ? " → 問題なし" : m.fix && m.state === "fixed" ? " → 「" + flat(m.fix) + "」" : " → （未記入）")
       + (m.note ? " メモ: " + m.note : ""));
     return ((S.sheet && S.sheet.label) || "") + " の印 " + lines.length + " 件\n" + lines.join("\n");
   }
@@ -1033,6 +1285,190 @@ kbd { font-family: var(--font-time); font-size: .74em; border: 1px solid current
     box.classList.add("on");
     clearTimeout(toastTimer); toastTimer = setTimeout(() => box.classList.remove("on"), action ? 5000 : 2600);
   }
+
+  // ── 読んで直す画面（2026-12-09 北原さん）──
+  // 字幕の一覧が主役。行をタップ → その行をくり返し流しながら打ち直す（印は今までと同じ形でシートに入る）。
+  // 再生中は今の行を追いかける（自分でスクロールした直後の 4 秒は追わない）
+  const R = { on: true, open: -1, filter: "all", rows: [], built: false, loop: null, touched: 0, ed: null, cutBoxes: [] };
+  try { if (/[?&]ui=old\b/.test(location.search)) R.on = false; } catch (_) { /* そのまま */ }
+  if (R.on) document.body.classList.add("readui");
+  const markOf = (k) => S.caps[k] ? S.marks.get(idOf(S.caps[k].i)) : null;
+  const flagOf = (k) => S.caps[k] ? S.flags.find((f) => f.i === S.caps[k].i) : null;
+  function cutCover(k) {   // この行を含む「切る」の印
+    const i = S.caps[k] && S.caps[k].i;
+    for (const m of S.marks.values()) if (m.cut && i >= m.cap && i <= (m.cutTo != null ? m.cutTo : m.cap)) return m;
+    return null;
+  }
+  function shownText(k) { const m = markOf(k); return m && m.fix && !m.cut ? m.fix : S.caps[k].t; }
+  function rdSave(text, kind) { const e = $("rdSave"); if (e) { e.textContent = text; e.className = "rd-save" + (kind ? " " + kind : ""); } }
+  function buildRead() {
+    const list = $("rdList"); list.textContent = ""; R.rows = []; R.cutBoxes = [];
+    const starts = new Map();   // カットは別の画面（前の方法）で決める（2026-12-09 北原さん）
+    S.caps.forEach((c, k) => {
+      const cc = starts.get(k);
+      if (cc) {
+        const box = el("div", "rd-cutc"); box.dataset.first = c.i;
+        const p = el("p", "", "✂ カット候補 " + clock(cc.s) + "〜" + clock(cc.e) + "：" + (cc.why || ""));
+        const row = el("div", "row");
+        row.append(button("✂ 切る", () => decideCut(cc, true)), button("残す", () => decideCut(cc, false)),
+                   button("▶ 流す", () => { userSeek(cc.s); video.play().catch(() => {}); }));
+        box.append(p, row); box._cc = cc; list.appendChild(box); R.cutBoxes.push(box);
+      }
+      const row = el("div", "rrow"); row.dataset.k = k;
+      const t = el("span", "rt", clock(c.s)), x = el("p", "rx"), o = el("p", "ro");
+      row.append(t, x, o); row._p = { x, o };
+      list.appendChild(row); R.rows.push(row);
+    });
+    R.built = true; renderRead();
+  }
+  function decideCut(cc, cut) {
+    const k = kOfCap(cc.first), c = S.caps[k]; if (!c) return; const id = idOf(c.i);
+    const body = { cap: c.i, t: c.s, src: c.src, text: c.t, fix: "", note: "カット候補: " + (cc.why || ""),
+                   state: cut ? "fixed" : "ok", run: (S.sheet && S.sheet.run) || "", label: (S.sheet && S.sheet.label) || "",
+                   by: S.uid || who(), at: new Date().toISOString() };
+    if (cut) Object.assign(body, { cut: true, cutTo: cc.last, cutEnd: cc.e });
+    S.marks.set(id, body); renderAll(); write(id, (ref) => ref.set(body));
+    toast(cut ? "切ることにしました" : "残すことにしました", { label: "取り消す", fn: () => { S.marks.delete(id); renderAll(); write(id, (ref) => ref.delete()); } });
+  }
+  function renderRead() {
+    if (!R.on || !R.built) return;
+    let nFlag = 0, nDone = 0;
+    R.rows.forEach((row, k) => {
+      const m = markOf(k), f = flagOf(k), cov = cutCover(k);
+      const fixed = !!(m && m.fix && !m.cut && m.state === "fixed");
+      if (f) nFlag++; if (m && (fixed || m.cut || m.state === "ok")) nDone++;
+      row._p.x.textContent = shownText(k);
+      row._p.o.textContent = fixed ? S.caps[k].t : ""; row._p.o.hidden = !fixed;
+      row.classList.toggle("is-flag", !!f && !m);
+      row.classList.toggle("is-fixed", fixed);
+      row.classList.toggle("is-ok", !!m && m.state === "ok" && !m.cut && !String(m.note || "").startsWith("カット候補"));
+      row.classList.toggle("is-cut", !!cov && cov.state !== "ok");
+      const show = R.filter === "all" || (R.filter === "flag" && !!f) || (R.filter === "done" && !!m) || k === R.open;
+      row.hidden = !show;
+    });
+    R.cutBoxes.forEach((box) => { const m = S.marks.get(idOf(box._cc.first)); box.classList.toggle("done", !!m);
+      box.hidden = R.filter === "done" ? !m : R.filter === "flag";
+      box.querySelector("p").textContent = (m ? (m.cut ? "✂ 切る：" : "残す：") : "✂ カット候補 ") + clock(box._cc.s) + "〜" + clock(box._cc.e) + "：" + (box._cc.why || ""); });
+    $("rdAll").textContent = S.caps.length; $("rdFlag").textContent = nFlag; $("rdDone").textContent = S.marks.size;
+    $("rdFlagBtn").hidden = !S.flags.length;
+  }
+  function setStageH() { const st = document.querySelector(".stage"); if (st) document.documentElement.style.setProperty("--stage-h", st.offsetHeight + "px"); }
+  function openRow(k) {
+    if (R.open === k) return;
+    closeRow(true);
+    const row = R.rows[k], c = S.caps[k]; if (!row || !c) return;
+    R.open = k; row.classList.add("is-open");
+    const m = markOf(k), f = flagOf(k);
+    const ed = el("div", "rd-ed");
+    if (f && f.why) ed.appendChild(el("p", "why", "要確認：" + f.why));
+    const ta = el("textarea"); ta.value = shownText(k).replace(/\n/g, "　"); ta.setAttribute("enterkeyhint", "done");
+    ed.appendChild(ta);
+    if (f && (f.options || []).length) {
+      const opts = el("div", "opts");
+      f.options.forEach((o) => opts.appendChild(button(oneLine(o.t), () => { ta.value = oneLine(o.t); saveRow(k, ta.value); })));
+      ed.appendChild(opts);
+    }
+    const btns = el("div", "btns");
+    btns.append(button("このまま", () => { saveRow(k, null, "ok"); nextRow(k); }),
+                button("閉じる", () => closeRow()),
+                button("決定・次へ", () => { saveRow(k, ta.value); nextRow(k); }, "done"));
+    ed.appendChild(btns);
+    let timer = 0;
+    ta.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(() => saveRow(k, ta.value), 1500); });
+    ta.addEventListener("keydown", (ev) => { if (ev.key === "Enter" && !ev.isComposing) { ev.preventDefault(); saveRow(k, ta.value); nextRow(k); } });
+    ed.addEventListener("click", (ev) => ev.stopPropagation());
+    row.appendChild(ed); R.ed = { k, ta, timer: () => clearTimeout(timer) };
+    R.loop = { from: Math.max(0, c.s - 0.4), to: c.e + 0.3, wait: 0 };
+    userSeek(R.loop.from); video.play().catch(() => {});
+    setTimeout(() => row.scrollIntoView({ block: "center", behavior: "smooth" }), 50);
+  }
+  function closeRow(quiet) {
+    if (R.open < 0) return;
+    const row = R.rows[R.open]; if (row) { row.classList.remove("is-open"); const ed = row.querySelector(".rd-ed"); if (ed) ed.remove(); }
+    if (R.ed) R.ed.timer();
+    R.open = -1; R.ed = null; if (R.loop) clearTimeout(R.loop.wait); R.loop = null;
+    if (!quiet) video.pause();
+    renderRead();
+  }
+  function nextRow(k) {
+    let n = k + 1;
+    while (n < R.rows.length && R.rows[n].hidden) n++;
+    if (n < R.rows.length && R.filter !== "all") openRow(n); else closeRow();
+  }
+  function saveRow(k, value, state) {
+    const c = S.caps[k]; if (!c) return; const id = idOf(c.i); const m = S.marks.get(id);
+    if (state === "ok") {
+      const body = Object.assign({}, m || {}, { cap: c.i, t: c.s, src: c.src, text: c.t, fix: "", state: "ok",
+        note: (m && m.note) || "", run: (S.sheet && S.sheet.run) || "", label: (S.sheet && S.sheet.label) || "", by: S.uid || who(),
+        at: new Date().toISOString() });
+      delete body.cut; delete body.cutTo;
+      S.marks.set(id, body); renderAll(); write(id, (ref) => ref.set(body)); return;
+    }
+    const v = String(value || "").trim();
+    const same = flat(v).replace(/\s/g, "") === flat(c.t).replace(/\s/g, "");
+    if (same || !v) {
+      if (m && !m.cut && m.state !== "ok") { S.marks.delete(id); renderAll(); write(id, (ref) => ref.delete()); }
+      return;
+    }
+    if (m && m.fix === v) return;
+    const body = Object.assign({}, m || {}, { cap: c.i, t: c.s, src: c.src, text: c.t, fix: v, state: "fixed",
+      note: (m && m.note) || "一覧で直した", run: (S.sheet && S.sheet.run) || "", label: (S.sheet && S.sheet.label) || "",
+      by: S.uid || who(), at: new Date().toISOString() });
+    delete body.cut; delete body.cutTo;
+    S.marks.set(id, body); renderAll(); write(id, (ref) => ref.set(body));
+  }
+  function toggleCut(k) {
+    const c = S.caps[k]; if (!c) return; const id = idOf(c.i); const m = S.marks.get(id);
+    if (m && m.cut) {
+      if (m.fix) { const b = Object.assign({}, m, { state: "fixed" }); delete b.cut; delete b.cutTo; S.marks.set(id, b); write(id, (ref) => ref.set(b)); }
+      else { S.marks.delete(id); write(id, (ref) => ref.delete()); }
+      renderAll(); toast("カットをやめました"); return;
+    }
+    const body = Object.assign({}, m || {}, { cap: c.i, t: c.s, src: c.src, text: c.t, fix: (m && m.fix) || "", cut: true, cutTo: c.i,
+      state: "fixed", note: (m && m.note) || "一覧でカット", run: (S.sheet && S.sheet.run) || "", label: (S.sheet && S.sheet.label) || "",
+      by: S.uid || who(), at: new Date().toISOString() });
+    S.marks.set(id, body); renderAll(); write(id, (ref) => ref.set(body));
+    toast("✂ " + clock(c.s) + " をカット", { label: "取り消す", fn: () => toggleCut(k) });
+  }
+  // 行のタップ・スワイプ
+  (() => {
+    const list = $("rdList"); let sx = 0, sy = 0, row = null, moved = false;
+    list.addEventListener("touchstart", (ev) => { const r = ev.target.closest(".rrow"); if (!r || r.classList.contains("is-open")) { row = null; return; }
+      row = r; sx = ev.touches[0].clientX; sy = ev.touches[0].clientY; moved = false; }, { passive: true });
+    list.addEventListener("touchmove", (ev) => { if (!row) return; const dx = ev.touches[0].clientX - sx, dy = ev.touches[0].clientY - sy;
+      if (Math.abs(dx) > 12 || Math.abs(dy) > 12) moved = true; }, { passive: true });
+    list.addEventListener("touchend", (ev) => { if (!row) return; const dx = ev.changedTouches[0].clientX - sx;
+      row = null; });
+    list.addEventListener("click", (ev) => { const r = ev.target.closest(".rrow"); if (!r || ev.target.closest(".rd-ed")) return;
+      openRow(Number(r.dataset.k)); });
+    $("rdBar").addEventListener("click", (ev) => { const b = ev.target.closest("button[data-f]"); if (!b) return;
+      R.filter = b.dataset.f; $("rdBar").querySelectorAll("button[data-f]").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+      closeRow(true); renderRead(); window.scrollTo({ top: 0 }); });
+    ["scroll", "touchmove", "wheel"].forEach((e) => window.addEventListener(e, () => { if (Date.now() - R.programmatic > 600) R.touched = Date.now(); }, { passive: true }));
+    R.programmatic = 0;
+  })();
+  // 再生中: くり返し・今の行を追う
+  function readTick() {
+    if (!R.on) return;
+    const t = video.currentTime || 0, L = R.loop;
+    if (L && !video.paused && t >= L.to) { video.pause(); clearTimeout(L.wait);
+      L.wait = setTimeout(() => { if (R.loop === L) { seek(L.from); video.play().catch(() => {}); } }, 700); }
+    const k = showingAt(t);
+    if (k !== R.now) {
+      if (R.rows[R.now]) R.rows[R.now].classList.remove("is-now");
+      R.now = k;
+      if (R.rows[k]) { R.rows[k].classList.add("is-now");
+        if (R.open < 0 && !video.paused && Date.now() - R.touched > 4000 && !R.rows[k].hidden) {
+          R.programmatic = Date.now(); R.rows[k].scrollIntoView({ block: "center", behavior: "smooth" }); } }
+    }
+    if (!video.paused) requestAnimationFrame(readTick);
+  }
+  video.addEventListener("play", () => requestAnimationFrame(readTick));
+  video.addEventListener("seeked", readTick);
+  window.addEventListener("resize", setStageH); new ResizeObserver(setStageH).observe(document.querySelector(".stage"));
+  // 印の保存の知らせを一覧の上にも出す
+  const _setSave = setSave;
+  setSave = function (text, kind) { _setSave(text, kind); rdSave(kind === "ok" ? "保存しました" : text, kind); };
 
   renderAll();
   if (document.readyState === "complete") start(); else window.addEventListener("load", () => start(), { once: true });

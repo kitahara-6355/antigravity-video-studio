@@ -5362,6 +5362,49 @@
    "status": "out_of_scope",
    "reason": "サムネ候補の一覧を作る。`score` は表情モデルの実測（笑顔の差・くっきり・目）の順位から計算し、表情を測った顔が無ければ空のリストを返す（既定の点は無い）。動画の品質スコアではなく、選ぶのは人。",
    "fingerprint": []
+  },
+  {
+   "id": "backend/youtube_publish.py::execute",
+   "file": "backend/youtube_publish.py",
+   "symbol": "execute",
+   "category": "投稿",
+   "status": "honest",
+   "reason": "video_id は videos.insert の応答の id をそのまま使い、無ければ KeyError で止まる（作り値なし）。記録に書くのは API が返した ID だけで、上げ済みの判定もその ID の有無。",
+   "fingerprint": []
+  },
+  {
+   "id": "backend/youtube_publish.py::manual_steps",
+   "file": "backend/youtube_publish.py",
+   "symbol": "manual_steps",
+   "category": "投稿",
+   "status": "honest",
+   "reason": "記録に video_id がある動画だけ一覧にする。ID が無い動画は飛ばし、投稿できたとは書かない。",
+   "fingerprint": []
+  },
+  {
+   "id": "backend/youtube_publish.py::render_plan",
+   "file": "backend/youtube_publish.py",
+   "symbol": "render_plan",
+   "category": "投稿",
+   "status": "honest",
+   "reason": "`log or {}` は記録なし＝全部「未」、`it.playlist or '—'`/`it.thumbnail or '—'` は表示の空欄。上げ済みと書くのは記録に API の video_id があるときだけで、投稿の成否を作らない。",
+   "fingerprint": [
+    "or_default",
+    "or_default"
+   ]
+  },
+  {
+   "id": "backend/subtitle_engine/prereview.py::build",
+   "file": "backend/subtitle_engine/prereview.py",
+   "symbol": "build",
+   "category": "品質スコア",
+   "status": "out_of_scope",
+   "reason": "人に字幕を見せる前に、Claude の読み・聞き直しの答え・辞書・句読点・長い2行の分割を字幕に当て、レビュー画面の控え（要確認・カットの候補）を作るだけの関数。conf は聞き直しの答えの確からしさで、その字幕に答えを入れるか候補として人に聞くかを分けるだけ。4カテゴリの数字・判定を作らず、品質スコア・品質ゲート・投稿・統計・retention のどれにも出ない（正典 limits 2「字幕の質は対象外」）",
+   "fingerprint": [
+    "const_dict:score",
+    "const_dict:score",
+    "or_default"
+   ]
   }
  ]
 }
