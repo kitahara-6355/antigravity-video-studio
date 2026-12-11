@@ -1,0 +1,128 @@
+{
+  "recording": "20251020_上野雅巳",
+  "version": "v1",
+  "source": "/home/user/antigravity-video-studio/pipeline_work/jobs/ep2_ueno_20251020/review/final/locked720_r2.mp4",
+  "raw": "/home/user/antigravity-video-studio/pipeline_work/jobs/ep2_ueno_20251020/material/ep2_concat.mp4",
+  "lock": "/mnt/project-files/outputs/ep2_ueno_20251020/final/edit_lock.json",
+  "thumbnail": "backend/config/thumbnails/20251020_上野雅巳.json",
+  "package": "/mnt/project-files/outputs/ep2_ueno_20251020/finish/20251020_上野雅巳_投稿パッケージ_v1.txt",
+  "program": "backend/config/program/美麗の書道対談.json",
+  "program_asset": "/home/user/antigravity-video-studio/pipeline_work/program/番組OP_v1_横.mp4",
+  "note": "第2回（2026-12-11）。時刻はすべて本編（edit_lock ep2-r2 の書き出し・18:24）の時刻。source・raw・program_asset は作業場の場所",
+  "title": {
+    "series": "美麗の書道対談",
+    "episode": "第2回",
+    "tag": "堀口記念病院 院長・脳神経外科医",
+    "guest": "上野雅巳",
+    "host": "聞き手　書家 北原美麗"
+  },
+  "opening": {
+    "cuts": [
+      [
+        514.6,
+        520.1
+      ],
+      [
+        826.6,
+        831.3
+      ],
+      [
+        963.9,
+        967.7
+      ]
+    ],
+    "title_seconds": 3.5,
+    "note": "偉そうな医者にならんこと → 色紙を見せる「じゃーん」 → 社会から使われる病院を作っていきたい"
+  },
+  "op_chapter": "番組オープニング",
+  "chapter_seconds": 8.0,
+  "chapters_skip": [
+    "エンディング"
+  ],
+  "chapters_right": [
+    1
+  ],
+  "telops": [
+    {
+      "at": 299.0,
+      "head": "神経",
+      "body": "「神の道」と書く"
+    },
+    {
+      "at": 435.5,
+      "head": "ドクターヘリ",
+      "body": "救命センターの頃に\n3回ほど乗った"
+    }
+  ],
+  "ending": {
+    "seconds": 20,
+    "image": "/mnt/project-files/video-studio/endscreen/第2回_上野回/ED_終了画面.png",
+    "gift_title": "今回の言葉",
+    "gift_lines": [
+      "上野先生が書いた「一生懸命」"
+    ],
+    "publish_date": "2026-12-13",
+    "deadline_days": 14,
+    "subscribe": "チャンネル登録をお願いします"
+  },
+  "name_pops": [
+    {
+      "at": 0.4,
+      "seconds": 7.0,
+      "y": 190,
+      "lines": [
+        "書家"
+      ],
+      "name": "北原美麗",
+      "avoid": [
+        [
+          359,
+          106,
+          596,
+          560
+        ]
+      ],
+      "avoid_note": "この7秒に頭が来る所。映像から自動で測った（vision・locked720_r2.mp4）"
+    },
+    {
+      "at": 16.6,
+      "seconds": 8.0,
+      "y": 42,
+      "pitch": 26,
+      "size": 50,
+      "lines": [
+        "堀口記念病院 院長",
+        "和歌山県立医科大学 前副学長"
+      ],
+      "name": "上野雅巳",
+      "right": 840,
+      "avoid": [
+        [
+          210,
+          219,
+          467,
+          560
+        ],
+        [
+          353,
+          109,
+          597,
+          560
+        ],
+        [
+          770,
+          203,
+          1073,
+          560
+        ],
+        [
+          945,
+          214,
+          1116,
+          560
+        ]
+      ],
+      "avoid_note": "この8秒に頭が来る所。映像から自動で測った（vision・locked720_r2.mp4）"
+    }
+  ]
+}

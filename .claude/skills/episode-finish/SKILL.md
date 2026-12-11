@@ -128,6 +128,16 @@ PYTHONPATH=./backend:. python -m backend.subtitle_engine.edit_lock render r61a.l
 - 番組 OP の文字: **美麗さんの手書きの映像**に差し替えて唯一無二の OP にする。今の OP（見本 `examples/番組OP_書き足し.jpg`）の流れ（1枚3.5秒・左から右へ書き進める・最後に番組名）に合わせて撮ると、そのまま置き換えられる
 
 
+## 第2回からの形（2026-12-11 上野回）
+
+- **ED は終了画面の下絵**（`endscreen.py`・1920x1080）を `ending.image` に指す。飾りの書き出し（720p）では縮めて入れ、
+  最後に `upscale.py` で 1920x1080 に上げるとき元の下絵を ED の秒だけ重ね直す（文字がくっきり）
+- **ED の曲は締めの言葉の途中から**: `ed_music.lead`（ED の何秒前から）・`lead_db`（既定 -14）・`rise`（ED の頭で上げる秒）。
+  BGM の `ranges` は lead の手前で切る
+- 曲は第1回と同じ: OP「カラフルな生活」8.5秒から（声に -2.5 dB でそろえる）・本編 White cocktail（-22 dB・声で下げる）・ED「再会の誓い」25秒から
+- 色紙は収録のコマから切る（`backend/config/thumbnails/<収録ID>.json` の `shikishi`。サムネは美麗さんが作るので、ここは色紙と色だけ）
+- 通しの順: `vision scan` → `vision place --write` → `finish --audio` → `upscale --ed` → 品質ゲート
+
 ## 頭の来る所を自動で測る（映像を見る目・0円）
 
 `backend/program_package/vision.py`。顔の検出（OpenCV の YuNet・CPU）で、完成版の全コマの頭の位置を
