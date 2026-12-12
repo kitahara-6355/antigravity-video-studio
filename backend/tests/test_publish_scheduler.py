@@ -757,6 +757,15 @@ def test_yp_thumbnail_refusal_does_not_stop_the_shorts(tmp_path):
     assert "サムネを Studio で入れる" in yp.manual_steps(items, log)
 
 
+def test_yp_plan_without_shorts_file_books_only_the_main(tmp_path):
+    """ショートがまだ無い回（第2回）は、投稿文.txt が無くても本編だけ予約の表にする。"""
+    folder = _episode(tmp_path)
+    (folder / "投稿文.txt").unlink()
+    items = yp.build_plan(folder, main_at=_dt(2030, 1, 1, 21, tzinfo=yp.JST), deadline=_date(2030, 1, 15))
+    assert [it.kind for it in items] == ["main"]
+    assert yp.validate(items, folder) == []
+
+
 # ---- backend/youtube_comments（コメントを読んで朝の報告に出す・2026-12-17） ----------------
 # 新しいファイルを testpaths に足すと束がずれるので、ここに足す（CLAUDE.md）。
 
