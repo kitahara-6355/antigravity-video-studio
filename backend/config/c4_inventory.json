@@ -5405,6 +5405,131 @@
     "const_dict:score",
     "or_default"
    ]
+  },
+  {
+   "id": "backend/council/core.py::Member.made",
+   "file": "backend/council/core.py",
+   "symbol": "Member.made",
+   "category": "品質スコア",
+   "status": "out_of_scope",
+   "reason": "係の点を 0〜10 に収めて理由をつなぐだけ。`or_default` は理由が1つも無いとき「特になし」と書く表示の空欄で、点は作らない。評議会（段取り7）の点は、美麗さんに見せる候補を3つほどに絞る並べ替えのためだけの目安で、品質スコア・品質ゲート・投稿・統計・retention のどれにも出ず、合否も作らない。",
+   "fingerprint": [
+    "or_default"
+   ]
+  },
+  {
+   "id": "backend/council/core.py::Member.neutral",
+   "file": "backend/council/core.py",
+   "symbol": "Member.neutral",
+   "category": "品質スコア",
+   "status": "out_of_scope",
+   "reason": "材料が無い係に 5 点（まん中）と「中立」の理由を返すだけ。中立だと理由に書くので、測ったように見せない。評議会（段取り7）の点は、美麗さんに見せる候補を3つほどに絞る並べ替えのためだけの目安で、品質スコア・品質ゲート・投稿・統計・retention のどれにも出ず、合否も作らない。",
+   "fingerprint": []
+  },
+  {
+   "id": "backend/council/core.py::Member.score",
+   "file": "backend/council/core.py",
+   "symbol": "Member.score",
+   "category": "品質スコア",
+   "status": "out_of_scope",
+   "reason": "係の土台の抽象メソッド（NotImplementedError）で値を作らない。評議会（段取り7）の点は、美麗さんに見せる候補を3つほどに絞る並べ替えのためだけの目安で、品質スコア・品質ゲート・投稿・統計・retention のどれにも出ず、合否も作らない。",
+   "fingerprint": []
+  },
+  {
+   "id": "backend/council/core.py::rank",
+   "file": "backend/council/core.py",
+   "symbol": "rank",
+   "category": "品質スコア",
+   "status": "out_of_scope",
+   "reason": "係の点に重みをかけて足し、高い順に並べて残す数だけ印を付ける。決まりに合わない候補は残さず、外した候補も点と理由ごと返す。決めるのは人で、結果は選ぶ画面の候補の並びにしか使わない。評議会（段取り7）の点は、美麗さんに見せる候補を3つほどに絞る並べ替えのためだけの目安で、品質スコア・品質ゲート・投稿・統計・retention のどれにも出ず、合否も作らない。",
+   "fingerprint": []
+  },
+  {
+   "id": "backend/council/members.py::NumbersMember.score",
+   "file": "backend/council/members.py",
+   "symbol": "NumbersMember.score",
+   "category": "品質スコア",
+   "status": "honest",
+   "reason": "過去の CTR・再生数は呼び出し側が渡した実績（Studio の実測を写した物）だけを使い、無いか3本未満なら中立と理由に書く。`or_default` は過去の候補の文が無いとき空文字にするだけで、数字は作らない。評議会の並べ替えにだけ使い、チャンネル統計として保存も表示もしない。",
+   "fingerprint": [
+    "or_default"
+   ]
+  },
+  {
+   "id": "backend/council/members.py::ReachMember._short",
+   "file": "backend/council/members.py",
+   "symbol": "ReachMember._short",
+   "category": "品質スコア",
+   "status": "out_of_scope",
+   "reason": "ショートの山の種類と長さから並べ替えの目安を出すだけ。`or_default` は山の種類が無いとき空文字にする所で、山も長さも無ければ中立と書く。評議会（段取り7）の点は、美麗さんに見せる候補を3つほどに絞る並べ替えのためだけの目安で、品質スコア・品質ゲート・投稿・統計・retention のどれにも出ず、合否も作らない。",
+   "fingerprint": [
+    "or_default"
+   ]
+  },
+  {
+   "id": "backend/council/members.py::ReachMember._title",
+   "file": "backend/council/members.py",
+   "symbol": "ReachMember._title",
+   "category": "品質スコア",
+   "status": "out_of_scope",
+   "reason": "タイトルの字数・頭の20字・数・問いの形から並べ替えの目安を出すだけで、理由に「目安」と書く。評議会（段取り7）の点は、美麗さんに見せる候補を3つほどに絞る並べ替えのためだけの目安で、品質スコア・品質ゲート・投稿・統計・retention のどれにも出ず、合否も作らない。",
+   "fingerprint": []
+  },
+  {
+   "id": "backend/council/members.py::ReachMember.score",
+   "file": "backend/council/members.py",
+   "symbol": "ReachMember.score",
+   "category": "品質スコア",
+   "status": "out_of_scope",
+   "reason": "候補の種類ごとに見方を分け、サムネは渡された表情の数値（無ければ中立）から目安を出すだけ。評議会（段取り7）の点は、美麗さんに見せる候補を3つほどに絞る並べ替えのためだけの目安で、品質スコア・品質ゲート・投稿・統計・retention のどれにも出ず、合否も作らない。",
+   "fingerprint": []
+  },
+  {
+   "id": "backend/council/members.py::RulesMember._short",
+   "file": "backend/council/members.py",
+   "symbol": "RulesMember._short",
+   "category": "品質スコア",
+   "status": "out_of_scope",
+   "reason": "ショートの60秒・字幕の出だしと終わり・キャッチ2行・edit_standards の点検の結果から、決まりに合わない候補を残す側から外すための点。点検そのものの合否は edit_standards が出し、ここは数を数えて理由に書くだけ。評議会（段取り7）の点は、美麗さんに見せる候補を3つほどに絞る並べ替えのためだけの目安で、品質スコア・品質ゲート・投稿・統計・retention のどれにも出ず、合否も作らない。",
+   "fingerprint": []
+  },
+  {
+   "id": "backend/council/members.py::RulesMember._thumbnail",
+   "file": "backend/council/members.py",
+   "symbol": "RulesMember._thumbnail",
+   "category": "品質スコア",
+   "status": "out_of_scope",
+   "reason": "サムネの名前の表記・ファイルの有無・仕上げた物の投稿の線（program_quality の実測をそのまま使う）から、候補を外すかどうかを決めるだけ。測れないときは外す（合格にしない）。評議会（段取り7）の点は、美麗さんに見せる候補を3つほどに絞る並べ替えのためだけの目安で、品質スコア・品質ゲート・投稿・統計・retention のどれにも出ず、合否も作らない。",
+   "fingerprint": []
+  },
+  {
+   "id": "backend/council/members.py::RulesMember._title",
+   "file": "backend/council/members.py",
+   "symbol": "RulesMember._title",
+   "category": "品質スコア",
+   "status": "out_of_scope",
+   "reason": "タイトルの100字・< > ・頭のゲストの実績・本編の字幕にある言葉かを見て、決まりに合わない候補を外すための点。評議会（段取り7）の点は、美麗さんに見せる候補を3つほどに絞る並べ替えのためだけの目安で、品質スコア・品質ゲート・投稿・統計・retention のどれにも出ず、合否も作らない。",
+   "fingerprint": []
+  },
+  {
+   "id": "backend/council/members.py::RulesMember.score",
+   "file": "backend/council/members.py",
+   "symbol": "RulesMember.score",
+   "category": "品質スコア",
+   "status": "out_of_scope",
+   "reason": "候補の種類ごとに決まりの見方を振り分けるだけで、知らない種類は中立と書く。評議会（段取り7）の点は、美麗さんに見せる候補を3つほどに絞る並べ替えのためだけの目安で、品質スコア・品質ゲート・投稿・統計・retention のどれにも出ず、合否も作らない。",
+   "fingerprint": []
+  },
+  {
+   "id": "backend/council/members.py::TasteMember.score",
+   "file": "backend/council/members.py",
+   "symbol": "TasteMember.score",
+   "category": "品質スコア",
+   "status": "out_of_scope",
+   "reason": "好みカルテ（段取り4）を外から受け、無ければ中立と書く。`getattr_default` はカルテが score を持つかを見るだけで、点はカルテか言葉の当てはまりからしか作らない。評議会（段取り7）の点は、美麗さんに見せる候補を3つほどに絞る並べ替えのためだけの目安で、品質スコア・品質ゲート・投稿・統計・retention のどれにも出ず、合否も作らない。",
+   "fingerprint": [
+    "getattr_default"
+   ]
   }
  ]
 }
