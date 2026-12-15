@@ -4,12 +4,18 @@
  * - 動画: Drive の「_確認用_<版>_小分け」フォルダ（review_pack.json と seg_*.ts）を要る所だけ渡す
  * - 印: 同じフォルダのシート「朱入れの印」に 1 行 1 印。Claude はこのシートを読んで直しに使う
  * - 一緒に見る: 進める人の再生位置を CacheService に置き、もう片方が 1 秒ごとに読む
+ * - 生の声: 同じシートの「生の声」タブに 1 操作 1 行で足す（消さない・書き換えない）。ひとことの感想もここに入る。
+ *   Claude は backend/soul/voice_ledger.py で人ごと・お客様ごとの記録に足す（2026-12-16 北原さん）
  * どれも Business Standard の定額内（課金のある API は使わない）。
  * 正本: kitahara-6355/antigravity-video-studio の .claude/skills/caption-review/webapp/（clasp で送る）
  */
 var PACK = 'review_pack.json';
 var SHEET_NAME = '朱入れの印';
 var HEAD = ['id', '時刻', '字幕', '正しくは', 'メモ', '状態', '付けた人', '更新', 'json'];
+var VOICE_SHEET = '生の声';
+// backend/soul/voice_ledger.py の VOICE_HEAD と同じ順
+var VOICE_HEAD = ['記録id', '日時', '人', 'お客様', '回', '種類', '字幕', '元の字', '選んだ字', 'ひとこと', 'json'];
+var DEFAULT_CUSTOMER = '美麗書院';
 
 function doGet() {
   return HtmlService.createHtmlOutputFromFile('Index')
@@ -122,6 +128,7 @@ function saveMark(packId, id, kind, json, by) {
       for (var i = 0; i < n; i++) if (ids[i][0] === id) { row = i + 2; break; }
     }
     if (row > 0) { try { cur = JSON.parse(sh.getRange(row, 9).getValue()); } catch (e) { cur = null; } }
+    var after = cur;
     if (kind === 'delete') { if (row > 0) sh.deleteRow(row); }
     else {
       var body = JSON.parse(json || '{}');
@@ -130,7 +137,10 @@ function saveMark(packId, id, kind, json, by) {
         m.note || '', m.state || '', m.by || by || '', new Date(), JSON.stringify(m)];
       if (row > 0) sh.getRange(row, 1, 1, vals.length).setValues([vals]);
       else sh.appendRow(vals);
+      after = m;
     }
+    try { addVoice_(packId, { type: 'mark', op: kind, markId: id, mark: after || {} }, by || (after && after.by)); }
+    catch (e) { console.error('生の声に足せませんでした: ' + e); }  // 声が足せなくても印の保存は止めない
     var ver = version_(packId) + 1;
     PropertiesService.getScriptProperties().setProperty('ver_' + packId, String(ver));
     return ver;
@@ -141,4 +151,69 @@ function saveMark(packId, id, kind, json, by) {
 function setLive(packId, json) {
   CacheService.getScriptCache().put('live_' + packId, json, 120);
   return true;
+}
+
+// ── 生の声（消さずに足すだけ）──────────────────────────────────────────
+
+/** 声の種類（backend/soul/voice_ledger.py の classify と同じ決め方） */
+function voiceKind_(op, m) {
+  if (op === 'delete') return '取り消し';
+  m = m || {};
+  if (m.cut) return '切る';
+  if (String(m.note || '').indexOf('カット候補を残す') === 0) return '残す';
+  if (m.state === 'ok') return 'このまま';
+  if (m.state === 'fixed' && String(m.fix || '').trim()) return '直した';
+  return '印だけ';
+}
+
+function voiceSheet_(packId) {
+  var ss = sheet_(packId).getParent();
+  var sh = ss.getSheetByName(VOICE_SHEET);
+  if (!sh) {
+    sh = ss.insertSheet(VOICE_SHEET);
+    sh.getRange(1, 1, 1, VOICE_HEAD.length).setValues([VOICE_HEAD]).setFontWeight('bold');
+    sh.setFrozenRows(1);
+  }
+  return sh;
+}
+
+/** お客様と回の名前（review_pack.json の customer・label。無ければ美麗書院） */
+function packInfo_(packId) {
+  var cache = CacheService.getScriptCache(), key = 'info_' + packId, hit = cache.get(key);
+  if (hit) return JSON.parse(hit);
+  var info = { customer: DEFAULT_CUSTOMER, episode: '' };
+  try {
+    var p = JSON.parse(packFile_(packId).getBlob().getDataAsString('UTF-8'));
+    info.customer = p.customer || PropertiesService.getScriptProperties().getProperty('customer') || DEFAULT_CUSTOMER;
+    info.episode = p.label || p.run || '';
+  } catch (e) { /* 控えが読めなくても声は足す */ }
+  cache.put(key, JSON.stringify(info), 21600);
+  return info;
+}
+
+function addVoice_(packId, ev, by) {
+  var info = packInfo_(packId);
+  ev.id = Utilities.getUuid();
+  ev.at = new Date().toISOString();
+  ev.by = by || '';
+  ev.customer = info.customer;
+  ev.episode = info.episode;
+  var m = ev.mark || {};
+  var kind = ev.type === 'comment' ? 'ひとこと' : voiceKind_(ev.op, m);
+  var flat = function (v) { return String(v || '').replace(/\n/g, ' / '); };
+  voiceSheet_(packId).appendRow([ev.id, new Date(), ev.by, ev.customer, ev.episode, kind,
+    m.cap != null ? m.cap : '', flat(m.text), flat(m.fix), ev.type === 'comment' ? flat(ev.text) : flat(m.note),
+    JSON.stringify(ev)]);
+  return ev.id;
+}
+
+/** ひとことの感想（画面・仕上がり・音楽・サムネなど）。字幕に結び付かない声 */
+function saveVoice(packId, text, by, about) {
+  text = String(text || '').trim();
+  if (!text) throw new Error('ひとことが空です');
+  if (text.length > 2000) throw new Error('ひとことは 2000 字までです');
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try { return addVoice_(packId, { type: 'comment', text: text, about: String(about || '') }, by); }
+  finally { lock.releaseLock(); }
 }
