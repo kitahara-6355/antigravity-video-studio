@@ -6,6 +6,8 @@
  * - 一緒に見る: 進める人の再生位置を CacheService に置き、もう片方が 1 秒ごとに読む
  * - 生の声: 同じシートの「生の声」タブに 1 操作 1 行で足す（消さない・書き換えない）。ひとことの感想もここに入る。
  *   Claude は backend/soul/voice_ledger.py で人ごと・お客様ごとの記録に足す（2026-12-16 北原さん）
+ * - 選ぶ画面（?ui=pick・Pick.html）: 同じフォルダの choices.json の問い（サムネ・曲など）に答え、直したい場面を残す。
+ *   答えはシートの「選んだもの」「直したい場面」タブに入り、どの操作も「生の声」にも 1 行足す（2026-12-16）
  * どれも Business Standard の定額内（課金のある API は使わない）。
  * 正本: kitahara-6355/antigravity-video-studio の .claude/skills/caption-review/webapp/（clasp で送る）
  */
@@ -16,10 +18,17 @@ var VOICE_SHEET = '生の声';
 // backend/soul/voice_ledger.py の VOICE_HEAD と同じ順
 var VOICE_HEAD = ['記録id', '日時', '人', 'お客様', '回', '種類', '字幕', '元の字', '選んだ字', 'ひとこと', 'json'];
 var DEFAULT_CUSTOMER = '美麗書院';
+var CHOICES = 'choices.json';
+var PICK_SHEET = '選んだもの';
+var PICK_HEAD = ['id', '問い', '選んだもの', 'ひとこと', '人', '更新', 'json'];
+var SCENE_SHEET = '直したい場面';
+var SCENE_HEAD = ['id', '時刻', '近くの字幕', 'してほしいこと', '人', '更新', 'json'];
 
-function doGet() {
-  return HtmlService.createHtmlOutputFromFile('Index')
-    .setTitle('字幕の朱入れ')
+function doGet(e) {
+  // ?ui=pick は選ぶ画面（サムネ・曲・直したい場面）。それ以外は字幕の画面
+  var pick = e && e.parameter && e.parameter.ui === 'pick';
+  return HtmlService.createHtmlOutputFromFile(pick ? 'Pick' : 'Index')
+    .setTitle(pick ? '選んでください' : '字幕の朱入れ')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1, viewport-fit=cover');
 }
 
@@ -198,12 +207,21 @@ function addVoice_(packId, ev, by) {
   ev.by = by || '';
   ev.customer = info.customer;
   ev.episode = info.episode;
-  var m = ev.mark || {};
-  var kind = ev.type === 'comment' ? 'ひとこと' : voiceKind_(ev.op, m);
   var flat = function (v) { return String(v || '').replace(/\n/g, ' / '); };
+  var kind, cap = '', text = '', fix = '', note = '';
+  if (ev.type === 'comment') { kind = 'ひとこと'; note = ev.text; }
+  else if (ev.type === 'pick') { kind = '選んだ'; text = ev.qTitle || ev.q; fix = ev.optionLabel || ev.option; note = ev.note; }
+  else if (ev.type === 'scene') {
+    var sc = ev.scene || {};
+    kind = ev.op === 'delete' ? '取り消し' : '直したい場面';
+    cap = sc.cap != null ? sc.cap : ''; text = sc.text; note = sc.note;
+  } else {
+    var m = ev.mark || {};
+    kind = voiceKind_(ev.op, m);
+    cap = m.cap != null ? m.cap : ''; text = m.text; fix = m.fix; note = m.note;
+  }
   voiceSheet_(packId).appendRow([ev.id, new Date(), ev.by, ev.customer, ev.episode, kind,
-    m.cap != null ? m.cap : '', flat(m.text), flat(m.fix), ev.type === 'comment' ? flat(ev.text) : flat(m.note),
-    JSON.stringify(ev)]);
+    cap, flat(text), flat(fix), flat(note), JSON.stringify(ev)]);
   return ev.id;
 }
 
@@ -216,4 +234,117 @@ function saveVoice(packId, text, by, about) {
   lock.waitLock(20000);
   try { return addVoice_(packId, { type: 'comment', text: text, about: String(about || '') }, by); }
   finally { lock.releaseLock(); }
+}
+
+// ── 選ぶ画面（サムネ・曲・直したい場面）────────────────────────────────
+
+/** 問いの控え choices.json（JSON の文字列）。問いに出す絵と音だけを渡せるよう id を覚える */
+function getChoices(packId) {
+  var it = DriveApp.getFolderById(packId).getFilesByName(CHOICES);
+  if (!it.hasNext()) throw new Error('選ぶものがまだ置かれていません（' + CHOICES + '）');
+  var text = it.next().getBlob().getDataAsString('UTF-8');
+  var ids = [];
+  (JSON.parse(text).questions || []).forEach(function (q) {
+    (q.options || []).forEach(function (o) { if (o.id) ids.push(o.id); });
+  });
+  CacheService.getScriptCache().put('assets_' + packId, ids.join(','), 21600);
+  return text;
+}
+
+function choices_(packId) { return JSON.parse(getChoices(packId)); }
+
+/** 問いの絵か音 1 つ（{mime, b64}）。choices.json に無いファイルは渡さない */
+function getAsset(packId, fileId) {
+  var cache = CacheService.getScriptCache();
+  var ids = cache.get('assets_' + packId);
+  if (ids === null) { getChoices(packId); ids = cache.get('assets_' + packId) || ''; }
+  if ((',' + ids + ',').indexOf(',' + fileId + ',') < 0) throw new Error('この回の選ぶものではありません');
+  var blob = DriveApp.getFileById(fileId).getBlob();
+  return { mime: blob.getContentType(), b64: Utilities.base64Encode(blob.getBytes()) };
+}
+
+function tab_(packId, name, head) {
+  var ss = sheet_(packId).getParent();
+  var sh = ss.getSheetByName(name);
+  if (!sh) {
+    sh = ss.insertSheet(name);
+    sh.getRange(1, 1, 1, head.length).setValues([head]).setFontWeight('bold');
+    sh.setFrozenRows(1);
+  }
+  return sh;
+}
+
+function readTab_(sh, width) {
+  var n = sh.getLastRow() - 1, out = {};
+  if (n > 0) sh.getRange(2, 1, n, width).getValues().forEach(function (r) {
+    if (r[0] && r[width - 1]) { try { out[r[0]] = JSON.parse(r[width - 1]); } catch (e) { /* 手で壊した行は飛ばす */ } }
+  });
+  return out;
+}
+
+function upsert_(sh, id, vals) {
+  var n = sh.getLastRow() - 1;
+  if (n > 0) {
+    var ids = sh.getRange(2, 1, n, 1).getValues();
+    for (var i = 0; i < n; i++) if (ids[i][0] === id) {
+      if (vals) sh.getRange(i + 2, 1, 1, vals.length).setValues([vals]); else sh.deleteRow(i + 2);
+      return;
+    }
+  }
+  if (vals) sh.appendRow(vals);
+}
+
+/** いまの答え（問いごと・人ごと）と直したい場面 */
+function readPicks(packId) {
+  return {
+    picks: readTab_(tab_(packId, PICK_SHEET, PICK_HEAD), PICK_HEAD.length),
+    scenes: readTab_(tab_(packId, SCENE_SHEET, SCENE_HEAD), SCENE_HEAD.length)
+  };
+}
+
+/** 問いに答える（同じ人が答え直したら上書き。生の声には答えるたびに足す） */
+function savePick(packId, qId, optionId, note, by) {
+  by = String(by || '').trim();
+  if (!by) throw new Error('名前が空です');
+  note = String(note || '').trim().slice(0, 2000);
+  var q = (choices_(packId).questions || []).filter(function (x) { return x.id === qId; })[0];
+  if (!q) throw new Error('問いが見つかりません: ' + qId);
+  var o = null;
+  if (optionId) {
+    o = (q.options || []).filter(function (x) { return x.key === optionId; })[0];
+    if (!o) throw new Error('選んだものが問いにありません: ' + optionId);
+  } else if (!note) throw new Error('選ぶか、ひとことを書いてください');
+  var label = o ? (o.label || o.key) : 'ほかの案';
+  var body = { q: qId, qTitle: q.title || qId, option: optionId || '', optionLabel: label, note: note, by: by, at: new Date().toISOString() };
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    upsert_(tab_(packId, PICK_SHEET, PICK_HEAD), qId + ':' + by,
+      [qId + ':' + by, body.qTitle, label, note, by, new Date(), JSON.stringify(body)]);
+    try { addVoice_(packId, { type: 'pick', q: qId, qTitle: body.qTitle, option: body.option, optionLabel: label, note: note }, by); }
+    catch (e) { console.error('生の声に足せませんでした: ' + e); }
+    return body;
+  } finally { lock.releaseLock(); }
+}
+
+/** 直したい場面を足す・書き直す・消す。kind は set / delete */
+function saveScene(packId, id, kind, json, by) {
+  if (!/^s[0-9a-z]{4,24}$/.test(String(id || ''))) throw new Error('場面の id が正しくありません');
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    var sh = tab_(packId, SCENE_SHEET, SCENE_HEAD), sc;
+    if (kind === 'delete') { sc = readTab_(sh, SCENE_HEAD.length)[id] || {}; upsert_(sh, id, null); }
+    else {
+      sc = JSON.parse(json || '{}');
+      sc.note = String(sc.note || '').trim().slice(0, 2000);
+      if (!sc.note) throw new Error('してほしいことを書いてください');
+      sc.by = by || sc.by || '';
+      sc.at = new Date().toISOString();
+      upsert_(sh, id, [id, clock_(sc.t), String(sc.text || '').replace(/\n/g, ' / '), sc.note, sc.by, new Date(), JSON.stringify(sc)]);
+    }
+    try { addVoice_(packId, { type: 'scene', op: kind, sceneId: id, scene: sc }, by || sc.by); }
+    catch (e) { console.error('生の声に足せませんでした: ' + e); }
+    return sc;
+  } finally { lock.releaseLock(); }
 }

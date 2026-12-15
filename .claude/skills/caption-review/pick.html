@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>選んでください</title>
+<!--
+  美麗さんがスマホで選ぶ画面（info@ のウェブアプリ ?ui=pick）。2026-12-16 段1の案の2番目。
+  - 問い（サムネ・曲など）は同じフォルダの choices.json。作るのは backend/subtitle_engine/choice_pack.py
+  - 直したい場面は、同じフォルダの字幕の確認用の動画（review_pack.json と小分け）を見ながら残す
+  - 答えはシートの「選んだもの」「直したい場面」タブ、どの操作も「生の声」タブに 1 行（Code.js）
+  - 押したらすぐ保存する。送るボタンは無い（字幕の画面と同じ作法）
+  正本: .claude/skills/caption-review/pick.html（build.sh が Pick.html に写す）
+-->
+<style>
+:root {
+  --paper: #f3f1ee; --sheet: #ffffff; --ink: #1f2430; --ink-soft: #5d6575; --rule: #dcd8d2;
+  --accent: #7a4fa3; --accent-wash: #efe7f6; --gold: #a07a1c; --ok: #2e7350; --ok-wash: #dcefe3;
+  --shu: #c43a1e; --shu-wash: #f6e0d9;
+  --font-ui: "Zen Kaku Gothic New", "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", "Meiryo", sans-serif;
+  --font-head: "Shippori Mincho B1", "Hiragino Mincho ProN", "Yu Mincho", serif;
+  --r: 10px;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--paper); color: var(--ink); font-family: var(--font-ui); font-size: 16px; line-height: 1.6; }
+body { padding: 0 0 calc(80px + env(safe-area-inset-bottom)); }
+button, textarea, input { font: inherit; color: inherit; }
+button { min-height: 44px; border-radius: var(--r); border: 1px solid var(--rule); background: var(--sheet); padding: 0 14px; cursor: pointer; }
+button.main { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 700; }
+button:disabled { opacity: .5; cursor: default; }
+header { position: sticky; top: 0; z-index: 5; background: var(--sheet); border-bottom: 1px solid var(--rule); padding: 10px 16px calc(10px); }
+header h1 { margin: 0; font-family: var(--font-head); font-size: 1.15rem; line-height: 1.4; }
+.sub { color: var(--ink-soft); font-size: .88rem; display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.bar { height: 6px; background: var(--rule); border-radius: 3px; overflow: hidden; margin-top: 6px; }
+.bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .3s; }
+.who { display: inline-flex; align-items: center; gap: 4px; }
+.who input { width: 6.5em; min-height: 32px; border: 1px solid var(--rule); border-radius: 6px; padding: 0 6px; background: var(--sheet); }
+main { padding: 12px 12px 0; max-width: 720px; margin: 0 auto; }
+.intro { margin: 4px 4px 12px; color: var(--ink-soft); }
+.card { background: var(--sheet); border: 1px solid var(--rule); border-radius: var(--r); padding: 14px; margin-bottom: 14px; }
+.card h2 { margin: 0 0 2px; font-size: 1.05rem; display: flex; gap: 8px; align-items: baseline; }
+.card h2 .n { color: var(--accent); font-family: var(--font-head); }
+.card h2 .done { margin-left: auto; font-size: .8rem; font-weight: 400; color: var(--ok); background: var(--ok-wash); border-radius: 999px; padding: 0 8px; white-space: nowrap; }
+.hint { color: var(--ink-soft); font-size: .9rem; margin: 0 0 10px; }
+.grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+.opt { position: relative; border: 2px solid var(--rule); border-radius: var(--r); padding: 0; background: var(--sheet); text-align: left; overflow: hidden; min-height: 0; }
+.opt.on { border-color: var(--accent); background: var(--accent-wash); }
+.opt .img { aspect-ratio: 16 / 9; background: var(--paper); display: flex; align-items: center; justify-content: center; color: var(--ink-soft); font-size: .8rem; }
+.opt img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.opt .lab { display: block; padding: 6px 8px; font-size: .92rem; }
+.opt .tick { position: absolute; top: 6px; right: 6px; background: var(--accent); color: #fff; border-radius: 999px; font-size: .78rem; padding: 0 8px; display: none; }
+.opt.on .tick { display: block; }
+.song { display: flex; align-items: center; gap: 10px; padding: 8px; border: 2px solid var(--rule); border-radius: var(--r); margin-bottom: 8px; }
+.song.on { border-color: var(--accent); background: var(--accent-wash); }
+.song .play { width: 48px; min-width: 48px; padding: 0; font-size: 1.1rem; }
+.song .lab { flex: 1; min-width: 0; }
+.song .lab small { display: block; color: var(--ink-soft); }
+.note { margin-top: 10px; }
+.note textarea { width: 100%; min-height: 64px; border: 1px solid var(--rule); border-radius: var(--r); padding: 8px; resize: vertical; background: var(--sheet); }
+.note .row { display: flex; justify-content: flex-end; margin-top: 6px; }
+.mine { font-size: .88rem; color: var(--ok); margin-top: 8px; }
+.vid { position: relative; background: #000; border-radius: var(--r); overflow: hidden; aspect-ratio: 16 / 9; }
+.vid video { width: 100%; height: 100%; display: block; }
+.vid .wait { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #fff; font-size: .9rem; text-align: center; padding: 12px; }
+.cap { min-height: 3.2em; margin: 8px 2px; font-size: .95rem; }
+.cap .t { color: var(--ink-soft); font-variant-numeric: tabular-nums; margin-right: 6px; }
+.vrow { display: flex; gap: 8px; }
+.vrow button { flex: 1; }
+.form { border: 1px solid var(--accent); background: var(--accent-wash); border-radius: var(--r); padding: 10px; margin-top: 10px; }
+.form p { margin: 0 0 6px; font-size: .9rem; }
+.scenes { list-style: none; padding: 0; margin: 10px 0 0; }
+.scenes li { display: flex; gap: 8px; align-items: flex-start; border-top: 1px solid var(--rule); padding: 8px 0; }
+.scenes .t { font-variant-numeric: tabular-nums; color: var(--accent); min-width: 3.2em; padding-top: 10px; }
+.scenes .body { flex: 1; min-width: 0; padding-top: 10px; }
+.scenes .body small { display: block; color: var(--ink-soft); }
+.scenes button { min-height: 40px; padding: 0 10px; font-size: .88rem; }
+.voice summary { cursor: pointer; color: var(--ink-soft); font-size: .92rem; min-height: 44px; display: flex; align-items: center; }
+.toast { position: fixed; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom)); transform: translateX(-50%); background: var(--ink); color: #fff; padding: 10px 16px; border-radius: 999px; font-size: .92rem; opacity: 0; pointer-events: none; transition: opacity .2s; max-width: calc(100vw - 24px); }
+.toast.on { opacity: 1; }
+.toast.ng { background: var(--shu); }
+.loader { padding: 40px 20px; text-align: center; color: var(--ink-soft); }
+.packs a { display: block; padding: 12px; margin: 8px 0; background: var(--sheet); border: 1px solid var(--rule); border-radius: var(--r); color: var(--ink); text-decoration: none; }
+@media (min-width: 560px) { .grid { grid-template-columns: repeat(3, 1fr); } }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title">選んでください</h1>
+  <div class="sub"><span id="due"></span><span id="count"></span>
+    <label class="who">名前 <input id="who" autocomplete="name" maxlength="20"></label></div>
+  <div class="bar" aria-hidden="true"><i id="barFill"></i></div>
+</header>
+<main id="main"><div class="loader" id="loader">読み込んでいます</div></main>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script>
+(function () {
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  const gas = (fn, ...args) => new Promise((ok, ng) =>
+    google.script.run.withSuccessHandler(ok).withFailureHandler((e) => ng(new Error(String(e && e.message || e))))[fn](...args));
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const clock = (t) => { t = Math.max(0, t || 0); const m = Math.floor(t / 60), s = Math.floor(t % 60); return m + ":" + (s < 10 ? "0" : "") + s; };
+  const P = { pack: "", choices: null, picks: {}, scenes: {}, sheet: null, assets: new Map() };
+
+  function who() { const v = ($("who").value || "").trim(); return v || "美麗"; }
+  let toastTimer = 0;
+  function toast(text, ng) {
+    const t = $("toast"); t.textContent = text; t.classList.toggle("ng", !!ng); t.classList.add("on");
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove("on"), ng ? 5000 : 2200);
+  }
+  function fail(e) { toast("保存できませんでした。もう一度押してください（" + (e && e.message || e) + "）", true); }
+
+  // ── はじめ ──
+  async function start() {
+    try { $("who").value = localStorage.getItem("avs.who") || "美麗"; } catch (_) { $("who").value = "美麗"; }
+    $("who").addEventListener("change", () => { try { localStorage.setItem("avs.who", who()); } catch (_) {} render(); });
+    const loc = await new Promise((ok) => google.script.url.getLocation(ok));
+    P.pack = (loc.parameter && loc.parameter.pack) || "";
+    if (!P.pack) return choosePack();
+    const [choices, state] = await Promise.all([gas("getChoices", P.pack), gas("readPicks", P.pack)]);
+    P.choices = JSON.parse(choices);
+    P.picks = state.picks || {}; P.scenes = state.scenes || {};
+    if (P.choices.questions.some((q) => q.kind === "scenes")) {
+      try { P.sheet = JSON.parse(await gas("getPack", P.pack)); } catch (_) { P.sheet = null; }
+    }
+    render();
+  }
+  async function choosePack() {
+    const list = await gas("listPacks");
+    const m = $("main"); m.textContent = "";
+    m.appendChild(el("p", "intro", "どの回を選びますか"));
+    const box = el("div", "packs");
+    list.forEach((p) => { const a = el("a", "", p.name); a.href = p.url + "&ui=pick"; a.target = "_top"; box.appendChild(a); });
+    if (!list.length) box.appendChild(el("p", "", "選ぶものがまだありません。北原さんに知らせてください。"));
+    m.appendChild(box);
+  }
+
+  // ── 表示 ──
+  function myPick(q) { return P.picks[q.id + ":" + who()] || null; }
+  function answered(q) { return q.kind === "scenes" ? Object.keys(P.scenes).length > 0 || !!myPick(q) : !!myPick(q); }
+  function progress() {
+    const qs = P.choices.questions, n = qs.filter(answered).length;
+    $("count").textContent = qs.length + "つのうち " + n + "つ 答えました";
+    $("barFill").style.width = Math.round(n * 100 / qs.length) + "%";
+    qs.forEach((q) => { const d = document.querySelector('[data-done="' + q.id + '"]'); if (d) d.hidden = !answered(q); });
+  }
+  let rendered = false;
+  function render() {
+    const c = P.choices; if (!c) return;
+    $("title").textContent = c.title || "選んでください";
+    document.title = c.title || "選んでください";
+    const due = /^\d{4}-(\d{2})-(\d{2})/.exec(c.due || "");  // 端末の時間帯に左右されないよう字のまま読む
+    $("due").textContent = due ? Number(due[1]) + "/" + Number(due[2]) + " までに" : "";
+    const m = $("main"); m.textContent = "";
+    if (c.intro) m.appendChild(el("p", "intro", c.intro));
+    c.questions.forEach((q, i) => m.appendChild(card(q, i + 1)));
+    m.appendChild(voiceCard());
+    progress();
+    if (!rendered) { rendered = true; loadAssets(); }
+    else P.assets.forEach((url, id) => showAsset(id, url));
+  }
+  function head(q, n) {
+    const h = el("h2"); h.appendChild(el("span", "n", n + "."));
+    h.appendChild(el("span", "", q.title));
+    const d = el("span", "done", "答えました"); d.dataset.done = q.id; d.hidden = true; h.appendChild(d);
+    return h;
+  }
+  function card(q, n) {
+    const box = el("section", "card"); box.id = "q_" + q.id;
+    box.appendChild(head(q, n));
+    if (q.hint) box.appendChild(el("p", "hint", q.hint));
+    if (q.kind === "image") imageQ(box, q);
+    else if (q.kind === "audio") audioQ(box, q);
+    else sceneQ(box, q);
+    return box;
+  }
+
+  async function pick(q, key) {
+    const note = (document.querySelector("#q_" + q.id + " textarea") || {}).value || "";
+    try {
+      const body = await gas("savePick", P.pack, q.id, key, note, who());
+      P.picks[q.id + ":" + who()] = body;
+      markPicked(q); progress();
+      toast(key ? "「" + body.optionLabel + "」にしました" : "書いたことを残しました");
+    } catch (e) { fail(e); }
+  }
+  function markPicked(q) {
+    const cur = myPick(q);
+    document.querySelectorAll('#q_' + q.id + ' [data-key]').forEach((b) => {
+      const on = !!cur && cur.option === b.dataset.key;
+      b.classList.toggle("on", on); b.setAttribute("aria-pressed", on ? "true" : "false");
+    });
+    const mine = document.querySelector("#q_" + q.id + " .mine");
+    if (mine) mine.textContent = cur ? "いまの答え: " + cur.optionLabel + (cur.note ? "（" + cur.note + "）" : "") : "";
+  }
+  function noteBox(q) {
+    const w = el("div", "note");
+    const ta = el("textarea"); ta.maxLength = 2000; ta.placeholder = "ひとこと（なくても大丈夫です。どれも違うときは、ここに書いてください）";
+    ta.setAttribute("aria-label", q.title + " へのひとこと");
+    const cur = myPick(q); if (cur && cur.note) ta.value = cur.note;
+    const row = el("div", "row"); const b = el("button", "", "書いたことを残す"); b.type = "button";
+    b.addEventListener("click", () => { const c = myPick(q); if (!c && !ta.value.trim()) { toast("ひとことを書いてから押してください", true); return; } pick(q, c ? c.option : ""); });
+    row.appendChild(b); w.appendChild(ta); w.appendChild(row);
+    w.appendChild(el("div", "mine"));
+    return w;
+  }
+  function imageQ(box, q) {
+    const g = el("div", "grid");
+    q.options.forEach((o) => {
+      const b = el("button", "opt"); b.type = "button"; b.dataset.key = o.key; b.setAttribute("aria-pressed", "false");
+      const im = el("span", "img", "絵を読み込んでいます"); im.dataset.asset = o.id || "";
+      b.appendChild(im); b.appendChild(el("span", "lab", o.label)); b.appendChild(el("span", "tick", "これにする"));
+      b.addEventListener("click", () => pick(q, o.key));
+      g.appendChild(b);
+    });
+    box.appendChild(g); box.appendChild(noteBox(q)); setTimeout(() => markPicked(q), 0);
+  }
+  let playing = null;
+  function audioQ(box, q) {
+    q.options.forEach((o) => {
+      const row = el("div", "song"); row.dataset.key = o.key;
+      const play = el("button", "play", "▶"); play.type = "button"; play.setAttribute("aria-label", o.label + " を聞く");
+      const lab = el("div", "lab", o.label); if (o.note) lab.appendChild(el("small", "", o.note));
+      const take = el("button", "", "これにする"); take.type = "button";
+      play.addEventListener("click", () => togglePlay(o, play));
+      take.addEventListener("click", () => pick(q, o.key));
+      row.appendChild(play); row.appendChild(lab); row.appendChild(take); box.appendChild(row);
+    });
+    box.appendChild(noteBox(q)); setTimeout(() => markPicked(q), 0);
+  }
+  async function togglePlay(o, btn) {
+    if (playing && playing.o === o) { playing.a.pause(); btn.textContent = "▶"; playing = null; return; }
+    if (playing) { playing.a.pause(); playing.btn.textContent = "▶"; playing = null; }
+    if (P.video) P.video.pause();
+    btn.textContent = "…";
+    try {
+      const url = await asset(o.id);
+      const a = new Audio(url); playing = { o, a, btn };
+      a.addEventListener("ended", () => { btn.textContent = "▶"; if (playing && playing.a === a) playing = null; });
+      await a.play(); btn.textContent = "■";
+    } catch (e) { btn.textContent = "▶"; toast("曲を流せませんでした（" + (e && e.message || e) + "）", true); }
+  }
+
+  // ── 絵と音（Drive から 1 つずつ。読んだ物は覚える）──
+  async function asset(id) {
+    if (P.assets.has(id)) return P.assets.get(id);
+    const r = await gas("getAsset", P.pack, id);
+    const bin = atob(r.b64), u = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+    const url = URL.createObjectURL(new Blob([u], { type: r.mime }));
+    P.assets.set(id, url);
+    return url;
+  }
+  function showAsset(id, url) {
+    document.querySelectorAll('[data-asset="' + id + '"]').forEach((s) => {
+      s.textContent = ""; const img = el("img"); img.src = url; img.alt = ""; s.appendChild(img);
+    });
+  }
+  async function loadAssets() {
+    const ids = [];
+    P.choices.questions.forEach((q) => { if (q.kind === "image") q.options.forEach((o) => o.id && ids.push(o.id)); });
+    for (const id of ids) {
+      for (let k = 0; k < 3; k++) {
+        try { showAsset(id, await asset(id)); break; }
+        catch (_) { if (k === 2) document.querySelectorAll('[data-asset="' + id + '"]').forEach((s) => { s.textContent = "絵を読めませんでした"; }); else await sleep(800); }
+      }
+    }
+  }
+
+  // ── 直したい場面（字幕の確認用の動画を見ながら）──
+  function sceneQ(box, q) {
+    if (!P.sheet) { box.appendChild(el("p", "hint", "この回の動画がまだ置かれていません。下の欄に、何分ごろの、どこを直したいか書いてください。")); box.appendChild(noteBox(q)); setTimeout(() => markPicked(q), 0); return; }
+    const v = el("div", "vid"); const video = el("video"); video.playsInline = true; video.controls = true; video.preload = "auto";
+    const wait = el("div", "wait", "動画の準備をしています"); v.appendChild(video); v.appendChild(wait); box.appendChild(v);
+    const cap = el("div", "cap"); box.appendChild(cap);
+    const row = el("div", "vrow"); const mark = el("button", "main", "この場面を直したい"); mark.type = "button"; mark.disabled = true;
+    row.appendChild(mark); box.appendChild(row);
+    const form = el("div", "form"); form.hidden = true; box.appendChild(form);
+    const list = el("ul", "scenes"); box.appendChild(list);
+    P.video = video;
+    video.addEventListener("timeupdate", () => showCap(cap, video.currentTime));
+    video.addEventListener("play", () => { if (playing) { playing.a.pause(); playing.btn.textContent = "▶"; playing = null; } });
+    mark.addEventListener("click", () => { video.pause(); openForm(form, list, { t: video.currentTime }); });
+    drawScenes(list, form);
+    startVideo(video).then(() => { wait.remove(); mark.disabled = false; }, (e) => { wait.textContent = "動画を流せませんでした（" + (e && e.message || e) + "）。何分ごろか書いて残してください。"; mark.disabled = false; });
+  }
+  function capAt(t) {
+    const cs = (P.sheet && P.sheet.captions) || [];
+    let best = null; for (const c of cs) { if (c.s <= t + 0.2) best = c; else break; }
+    return best && t <= best.e + 1.5 ? best : null;
+  }
+  function showCap(box, t) {
+    const c = capAt(t); box.textContent = "";
+    box.appendChild(el("span", "t", clock(t))); box.appendChild(document.createTextNode(c ? c.t : ""));
+  }
+  function openForm(form, list, sc) {
+    form.hidden = false; form.textContent = "";
+    const c = sc.cap != null ? { i: sc.cap, t: sc.text } : capAt(sc.t);
+    form.appendChild(el("p", "", clock(sc.t) + " ごろ" + (c && c.t ? "「" + c.t + "」のあたり" : "")));
+    const ta = el("textarea"); ta.maxLength = 2000; ta.placeholder = "どう直したいか（例: 顔を明るく、ここは切りたい、字を大きく）";
+    ta.style.width = "100%"; ta.style.minHeight = "72px"; ta.value = sc.note || ""; ta.setAttribute("aria-label", "どう直したいか");
+    form.appendChild(ta);
+    const row = el("div", "vrow"); row.style.marginTop = "6px";
+    const cancel = el("button", "", "やめる"); cancel.type = "button";
+    const save = el("button", "main", "残す"); save.type = "button";
+    row.appendChild(cancel); row.appendChild(save); form.appendChild(row);
+    cancel.addEventListener("click", () => { form.hidden = true; });
+    save.addEventListener("click", async () => {
+      const note = ta.value.trim(); if (!note) { toast("どう直したいか書いてください", true); return; }
+      const id = sc.id || ("s" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6));
+      const body = { t: Math.round(sc.t * 10) / 10, cap: c ? c.i : null, text: c ? c.t : "", note };
+      save.disabled = true;
+      try { P.scenes[id] = await gas("saveScene", P.pack, id, "set", JSON.stringify(body), who()); form.hidden = true; drawScenes(list, form); progress(); toast("直したい場面を残しました"); }
+      catch (e) { fail(e); } finally { save.disabled = false; }
+    });
+    ta.focus();
+  }
+  function drawScenes(list, form) {
+    list.textContent = "";
+    const ids = Object.keys(P.scenes).sort((a, b) => (P.scenes[a].t || 0) - (P.scenes[b].t || 0));
+    ids.forEach((id) => {
+      const sc = P.scenes[id]; const li = el("li");
+      li.appendChild(el("span", "t", clock(sc.t)));
+      const body = el("div", "body", sc.note); body.appendChild(el("small", "", (sc.text ? "「" + sc.text + "」 " : "") + (sc.by || "")));
+      li.appendChild(body);
+      const see = el("button", "", "見る"); see.type = "button";
+      see.addEventListener("click", () => { if (P.video) { P.video.currentTime = Math.max(0, sc.t - 2); P.video.play().catch(() => {}); } });
+      const edit = el("button", "", "直す"); edit.type = "button";
+      edit.addEventListener("click", () => openForm(form, list, Object.assign({ id }, sc)));
+      const del = el("button", "", "消す"); del.type = "button";
+      del.addEventListener("click", async () => {
+        if (!confirm(clock(sc.t) + " の「" + sc.note + "」を消しますか")) return;
+        try { await gas("saveScene", P.pack, id, "delete", "", who()); delete P.scenes[id]; drawScenes(list, form); progress(); toast("消しました"); }
+        catch (e) { fail(e); }
+      });
+      li.appendChild(see); li.appendChild(edit); li.appendChild(del); list.appendChild(li);
+    });
+  }
+  function loadScript(src) {
+    return new Promise((ok, ng) => { const t = document.createElement("script"); t.src = src; t.onload = ok; t.onerror = () => ng(new Error("読み込めませんでした")); document.head.appendChild(t); });
+  }
+  // 字幕の画面と同じ小分けの流し方（Drive の小分けを要る所だけ取る）。先読みは見ている所の先だけの簡単な物
+  async function startVideo(video) {
+    if (!window.Hls) await loadScript("https://cdnjs.cloudflare.com/ajax/libs/hls.js/1.5.20/hls.min.js");
+    if (!Hls.isSupported()) throw new Error("この端末のブラウザでは流せません。iPhone は iOS 17.1 以降が要ります");
+    const segs = P.sheet.segments || [];
+    const top = Math.ceil(Math.max(...segs.map((x) => x.dur || 6)));
+    const m3u8 = "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:" + top + "\n#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-PLAYLIST-TYPE:VOD\n"
+      + segs.map((x) => "#EXTINF:" + x.dur + ",\nhttps://gas.invalid/" + x.id).join("\n") + "\n#EXT-X-ENDLIST\n";
+    const ids = segs.map((x) => x.id), mem = new Map(), wait = new Map();
+    const b64 = (s) => { const bin = atob(s), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u.buffer; };
+    function fetchFrom(k) {
+      const batch = ids.slice(k, k + 4).filter((id) => !mem.has(id) && !wait.has(id)); if (!batch.length) return;
+      const p = (async () => { for (let n = 0; ; n++) { try { const arr = await gas("getSegs", P.pack, batch); arr.forEach((x, i) => mem.set(batch[i], b64(x))); return; } catch (e) { if (n >= 2) throw e; await sleep(800 * (n + 1)); } } })();
+      batch.forEach((id) => wait.set(id, p)); p.catch(() => {}).finally(() => batch.forEach((id) => wait.delete(id)));
+    }
+    async function get(id) {
+      const k = ids.indexOf(id);
+      if (!mem.has(id)) { fetchFrom(k); try { await wait.get(id); } catch (_) {} }
+      fetchFrom(k + 4);
+      if (mem.has(id)) return mem.get(id);
+      throw new Error("動画の一部を読めませんでした");
+    }
+    class Loader {
+      constructor() { this.stats = { aborted: false, loaded: 0, retry: 0, total: 0, chunkCount: 0, bwEstimate: 0, loading: { start: 0, first: 0, end: 0 }, parsing: { start: 0, end: 0 }, buffering: { start: 0, first: 0, end: 0 } }; this.gone = false; }
+      destroy() { this.gone = true; } abort() { this.gone = true; this.stats.aborted = true; }
+      load(context, config, cb) {
+        const st = this.stats; st.loading.start = performance.now();
+        const done = (data) => { if (this.gone) return; st.loading.first = st.loading.end = performance.now(); st.loaded = st.total = (data.byteLength != null ? data.byteLength : data.length); cb.onSuccess({ url: context.url, data }, st, context, null); };
+        const ng = (e) => { if (!this.gone) cb.onError({ code: 0, text: String(e && e.message || e) }, context, null, st); };
+        if (/\.m3u8$/.test(context.url)) { setTimeout(() => done(m3u8), 0); return; }
+        get(context.url.split("/").pop()).then(done, ng);
+      }
+    }
+    const hls = new Hls({ loader: Loader, maxBufferLength: 20, maxMaxBufferLength: 40, fragLoadingMaxRetry: 4, manifestLoadingMaxRetry: 1 });
+    hls.on(Hls.Events.ERROR, (_, d) => { if (d.fatal) { if (d.type === Hls.ErrorTypes.MEDIA_ERROR) hls.recoverMediaError(); else hls.startLoad(); } });
+    const parsed = new Promise((ok) => hls.once(Hls.Events.MANIFEST_PARSED, ok));
+    hls.attachMedia(video); hls.loadSource("https://gas.invalid/index.m3u8");
+    await parsed;
+  }
+
+  // ── この画面へのひとこと（生の声）──
+  function voiceCard() {
+    const d = el("details", "card voice");
+    d.appendChild(el("summary", "", "この画面へのひとこと（使いにくい所・ほしいものなど）"));
+    const ta = el("textarea"); ta.maxLength = 2000; ta.style.width = "100%"; ta.style.minHeight = "72px"; ta.setAttribute("aria-label", "この画面へのひとこと");
+    const row = el("div", "vrow"); row.style.marginTop = "6px"; const b = el("button", "main", "送る"); b.type = "button"; row.appendChild(b);
+    b.addEventListener("click", async () => {
+      const t = ta.value.trim(); if (!t) { toast("ひとことを書いてから押してください", true); return; }
+      b.disabled = true;
+      try { await gas("saveVoice", P.pack, t, who(), "選ぶ画面"); ta.value = ""; d.open = false; toast("ありがとうございます。ひとことを残しました"); }
+      catch (e) { fail(e); } finally { b.disabled = false; }
+    });
+    d.appendChild(ta); d.appendChild(row);
+    return d;
+  }
+
+  if (!(window.google && google.script && google.script.run)) { $("loader").textContent = "この画面はウェブアプリで開いてください。"; return; }
+  start().catch((e) => { $("main").textContent = ""; $("main").appendChild(el("div", "loader", "読み込めませんでした（" + (e && e.message || e) + "）。もう一度開いてください。")); });
+})();
+</script>
+</body>
+</html>
