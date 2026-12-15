@@ -97,6 +97,28 @@ python -m backend.soul.voice_ledger summary --root /mnt/project-files/soul/voice
 - 記録は `<root>/<お客様>/<人>.jsonl`。形B（お客様の Workspace に入れる）を見すえ、最初から分けて持つ
 - `Code.js` を直したら、北原さんの PC で `clasp push` → `clasp update-deployment` で同じ URL に出す（手順 3b の 2）
 
+## 美麗さんが選ぶ画面（サムネ・曲・直したい場面・2026-12-16 上野さんの回から）
+
+段1の案の2番目。字幕の確認用と同じ日に美麗さんへ頼む「サムネ・曲・部分の直し」（interview-episode-flow の D）を、
+LINE の往復でなくスマホの画面で受ける。字幕の画面と同じウェブアプリで、URL に `&ui=pick` を付けて開く。
+
+- 問いの控え `choices.json` を、字幕の確認用と**同じ小分けのフォルダ**に置く。問いは3種類:
+  `image`（サムネの候補の絵）・`audio`（曲の候補。頭から45秒、`start`・`seconds` で変える）・`scenes`（同じフォルダの動画を見て、直したい所で止めて書く）
+- 押したらすぐ保存（送るボタンは無い）。答えはシートの **「選んだもの」**（問いごと・人ごとに最新の1行）と
+  **「直したい場面」**（1場面1行。直す・消すができる）タブ。どの操作も「生の声」タブに1行足す（種類「選んだ」「直したい場面」「取り消し」）
+- どれも違うときは、問いの下のひとことに書く（「ほかの案」として残る）。画面の一番下の「この画面へのひとこと」も「生の声」に入る
+- 絵と音は `choices.json` に書いた物だけを渡す（`getAsset` が他のファイルを断る）。1つ 5MB まで
+- 問いの書き方と置き方は `backend/subtitle_engine/choice_pack.py` の先頭。候補の元（サムネの絵・曲）はリポジトリの外に置く
+
+```
+PYTHONPATH=./backend python -m backend.subtitle_engine.choice_pack make spec.json OUTDIR
+PYTHONPATH=./backend python -m backend.subtitle_engine.choice_pack upload OUTDIR --pack <小分けのフォルダ id>
+# 美麗さんに送る URL: <ウェブアプリの URL>?pack=<フォルダ id>&ui=pick
+```
+
+- 答えを受けたら、「選んだもの」「直したい場面」タブを Sheets で読んで仕上げに使い、「生の声」タブは `voice_ledger add` で記録に足す
+- `pick.html` を直したら `webapp/build.sh` で `Pick.html` に写し、北原さんの PC で `clasp push` → `clasp update-deployment`
+
 ## 部品
 
 | 部品 | 場所 | 役目 |
@@ -112,6 +134,7 @@ python -m backend.soul.voice_ledger summary --root /mnt/project-files/soul/voice
 | 印を台帳へ | `review_sheet.py import` | 画面の印を、違う字だけの短い直しにして台帳に足す |
 | 作り直しの確かめ | `review_sheet.py compare` | 承認した書き出しと作り直しの字幕の違いを出す |
 | 編集の固定 | `backend/subtitle_engine/edit_lock.py` | 承認した書き出しの区間と字幕を素材に結び付けて残し、AI を呼ばずにそのまま作り直す |
+| 選ぶ画面 | `pick.html`（このフォルダ）・`backend/subtitle_engine/choice_pack.py` | 美麗さんがスマホでサムネ・曲・直したい場面を選ぶ（ウェブアプリの `?ui=pick`）。問いと絵・音を小分けのフォルダに置く |
 | 生の声の記録 | `backend/soul/voice_ledger.py` | 画面の操作とひとことを、人ごと・お客様ごとに消さずに足す。人ごとのまとめを出す |
 
 `review_sheet.py` は `backend/subtitle_engine/` にある。どれも `python -m backend.subtitle_engine.<名前>` で動く。

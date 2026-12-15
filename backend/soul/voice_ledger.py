@@ -18,6 +18,7 @@
 声の出どころ:
 - ウェブアプリのシート「生の声」タブ（Code.js が1操作1行で足す。``rows_to_events``）
 - 前からあるシート「朱入れの印」（第1回・上野さんの回の分を後から入れる。``marks_to_events``）
+- 選ぶ画面（サムネ・曲・直したい場面）も同じ「生の声」タブに足す（種類「選んだ」「直したい場面」）
 
 使い方（リポジトリ直下で）::
 
@@ -48,6 +49,9 @@ KINDS = {
     "undo": "取り消し",
     "mark": "印だけ",
     "comment": "ひとこと",
+    # 選ぶ画面（pick.html・2026-12-16〜）: サムネ・曲などの問いに答えた／直したい場面を足した
+    "pick": "選んだ",
+    "scene": "直したい場面",
 }
 LABEL_TO_KIND = {v: k for k, v in KINDS.items()}
 # シート「生の声」の列（Code.js の VOICE_HEAD と同じ順）
@@ -121,6 +125,8 @@ def _event_from_payload(p: dict, *, fallback_id: str = "", fallback_at: str = ""
 
     印の操作: ``{type: "mark", id, at, by, customer, episode, op, mark: {...}}``
     ひとこと: ``{type: "comment", id, at, by, customer, episode, text, about}``
+    選んだ: ``{type: "pick", ..., q, qTitle, option, optionLabel, note}``
+    直したい場面: ``{type: "scene", ..., op, sceneId, scene: {t, cap, text, note}}``（op が delete なら取り消し）
     """
     kind_type = p.get("type") or ("comment" if "comment" in p else "mark")
     common = {
@@ -130,6 +136,18 @@ def _event_from_payload(p: dict, *, fallback_id: str = "", fallback_at: str = ""
         "customer": str(p.get("customer") or fallback_customer or DEFAULT_CUSTOMER),
         "episode": str(p.get("episode") or fallback_episode),
     }
+    if kind_type == "pick":
+        extra = {k: p[k] for k in ("q", "option") if p.get(k) not in (None, "")}
+        return Event(kind="pick", text=str(p.get("qTitle") or p.get("q") or ""),
+                     fix=str(p.get("optionLabel") or p.get("option") or ""), note=str(p.get("note") or ""),
+                     about=str(p.get("q") or ""), extra=extra, **common)
+    if kind_type == "scene":
+        sc = p.get("scene") or {}
+        cap = sc.get("cap")
+        extra = {k: v for k, v in (("sceneId", p.get("sceneId")), ("t", sc.get("t"))) if v not in (None, "")}
+        return Event(kind="undo" if p.get("op") == "delete" else "scene", cap=int(cap) if cap not in (None, "") else None,
+                     text=str(sc.get("text") or ""), note=str(sc.get("note") or ""), about="場面", extra=extra,
+                     **common)
     if kind_type == "comment":
         return Event(kind="comment", note=str(p.get("text") or p.get("comment") or ""), about=str(p.get("about") or ""),
                      **common)
@@ -287,6 +305,26 @@ def append(root: str | Path, events: Iterable[Event]) -> dict:
     return {"added": sum(files.values()), "known": known, "files": files}
 
 
+def _last_picks(evs: list[Event]) -> list[dict]:
+    last: dict[tuple[str, str], Event] = {}
+    for e in evs:
+        if e.kind == "pick":
+            last[(e.episode, e.about or e.text)] = e
+    return [{"episode": e.episode, "question": e.text, "choice": e.fix, "note": e.note} for e in last.values()]
+
+
+def _live_scenes(evs: list[Event]) -> list[dict]:
+    """直したい場面のうち、取り消されていない物（同じ場面を書き直したら最後の言葉）。"""
+    live: dict[str, Event] = {}
+    for e in evs:
+        sid = str(e.extra.get("sceneId") or "")
+        if e.kind == "scene":
+            live[sid or e.id] = e
+        elif e.kind == "undo" and sid:
+            live.pop(sid, None)
+    return [{"episode": e.episode, "t": e.extra.get("t"), "text": e.text, "note": e.note} for e in live.values()]
+
+
 def summarize(events: Iterable[Event], recent: int = 5) -> dict:
     """人ごと（お客様ごと）のまとめ。次の部品（好みカルテ・月1回の分析）がここから始める。"""
     by_person: dict[tuple[str, str], list[Event]] = {}
@@ -314,6 +352,9 @@ def summarize(events: Iterable[Event], recent: int = 5) -> dict:
                              for e in [e for e in evs if e.kind == "fix"][-recent:]],
             "comments": [{"at": e.at, "episode": e.episode, "about": e.about, "text": e.note}
                          for e in evs if e.kind == "comment"],
+            # 選ぶ画面の答え（問いごとに最後の答えだけ）と、直したい場面
+            "picks": _last_picks(evs),
+            "scenes": _live_scenes(evs),
         })
     return {"people": people, "count": sum(p["count"] for p in people)}
 
@@ -331,6 +372,11 @@ def _format(summary: dict) -> str:
             lines.append(f"  カットの候補を切った割合 {p['cut_rate']:.0%}")
         for f in p["recent_fixes"]:
             lines.append(f"  直し: 「{f['from']}」→「{f['to']}」（{f['episode']} #{f['cap']}）")
+        for c in p.get("picks", []):
+            note = f"（{c['note']}）" if c["note"] else ""
+            lines.append(f"  選んだ: {c['question']} → {c['choice']}{note}（{c['episode']}）")
+        for c in p.get("scenes", []):
+            lines.append(f"  直したい場面: {c['note'] or c['text']}（{c['episode']}）")
         for c in p["comments"]:
             about = f"［{c['about']}］" if c["about"] else ""
             lines.append(f"  ひとこと{about}: {c['text']}")

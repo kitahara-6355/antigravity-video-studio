@@ -117,3 +117,31 @@ def test_cli_add_and_summary(tmp_path, capsys):
     assert vl.main(["add", str(rows), "--root", str(root)]) == 0
     assert vl.main(["summary", "--root", str(root)]) == 0
     assert "字幕の画面は見やすい" in capsys.readouterr().out
+
+
+def test_pick_and_scene_payloads(tmp_path):
+    rows = [vl.VOICE_HEAD,
+            ["p1", "", "美麗", "美麗書院", "上野さんの回", "選んだ", "", "", "", "",
+             json.dumps({"type": "pick", "id": "p1", "at": "2026-12-17T08:00:00Z", "by": "美麗", "q": "thumb",
+                         "qTitle": "サムネはどれにしますか", "option": "a", "optionLabel": "笑顔", "note": ""})],
+            ["p2", "", "美麗", "美麗書院", "上野さんの回", "選んだ", "", "", "", "",
+             json.dumps({"type": "pick", "id": "p2", "at": "2026-12-17T08:01:00Z", "by": "美麗", "q": "thumb",
+                         "qTitle": "サムネはどれにしますか", "option": "b", "optionLabel": "書く手", "note": "手がいい"})],
+            ["s1", "", "美麗", "美麗書院", "上野さんの回", "直したい場面", "", "", "", "",
+             json.dumps({"type": "scene", "id": "s1", "at": "2026-12-17T08:02:00Z", "by": "美麗", "op": "set",
+                         "sceneId": "sabc12", "scene": {"t": 12.5, "cap": 3, "text": "こんにちは", "note": "顔を明るく"}})],
+            ["s2", "", "美麗", "美麗書院", "上野さんの回", "直したい場面", "", "", "", "",
+             json.dumps({"type": "scene", "id": "s2", "at": "2026-12-17T08:03:00Z", "by": "美麗", "op": "set",
+                         "sceneId": "sdef34", "scene": {"t": 80, "note": "ここは切りたい"}})],
+            ["s3", "", "美麗", "美麗書院", "上野さんの回", "取り消し", "", "", "", "",
+             json.dumps({"type": "scene", "id": "s3", "at": "2026-12-17T08:04:00Z", "by": "美麗", "op": "delete",
+                         "sceneId": "sdef34", "scene": {"t": 80, "note": "ここは切りたい"}})]]
+    evs = vl.rows_to_events(rows)
+    assert [e.kind for e in evs] == ["pick", "pick", "scene", "scene", "undo"]
+    assert evs[1].fix == "書く手" and evs[1].text == "サムネはどれにしますか" and evs[1].about == "thumb"
+    assert evs[2].cap == 3 and evs[2].extra["t"] == 12.5
+    vl.append(tmp_path, evs)
+    p = vl.summarize(vl.read_all(tmp_path))["people"][0]
+    assert p["picks"] == [{"episode": "上野さんの回", "question": "サムネはどれにしますか", "choice": "書く手", "note": "手がいい"}]
+    assert [s["note"] for s in p["scenes"]] == ["顔を明るく"]  # 取り消した場面は出ない
+    assert "選んだ: サムネはどれにしますか → 書く手" in vl._format(vl.summarize(evs))
