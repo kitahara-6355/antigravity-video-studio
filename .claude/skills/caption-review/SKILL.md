@@ -72,6 +72,31 @@ PYTHONPATH=./backend:. python -m backend.subtitle_engine.prereview --sidecar <�
   本番と見た目が違い、本番のチェックにならない（北原さん 12/9）。直した字は一覧で緑になる
 - 確かめ: `node read_check.js <控え> <動画.webm>`（読んで直す画面）、`layout_check.js`（前の画面・`?ui=old`）
 
+## 生の声を貯める（2026-12-16 上野さんの回から・既定）
+
+北原さん「ソウルベースの利用者の生の声を蓄積する仕組みを、2本目の動画編集から」（段1の案のコメント）。
+画面での操作と感想を、人ごと・お客様ごとに**消さずに足す**。好みカルテや月1回の分析は、この記録から作る。
+
+- ウェブアプリは、印を付ける・直す・「このまま」・カットを切る／残す・取り消すたびに、同じシートの
+  **「生の声」タブ**に1行足す（`Code.js` の `addVoice_`）。「朱入れの印」タブは今の答えなので上書き・削除するが、
+  「生の声」は書き換えも削除もしない。声が足せなくても印の保存は止めない
+- 画面右上の **「ひとこと」** で、気づいたこと・してほしいことをそのまま送れる（字幕・カット・音楽・サムネ・この画面・そのほか）。
+  ウェブアプリは「生の声」タブ、Artifact は db の `runs/<run>/voice` に入る
+- お客様の名前は `review_pack.json` の `customer`（無ければスクリプトのプロパティ `customer`、それも無ければ美麗書院）。
+  回の名前は `label`。画面の見出しは `title`（無ければ「美麗チャンネル 対談」）
+- Claude は「生の声」タブを Sheets で読み（見出しつきの values をそのまま JSON に保存）、記録に足す。
+  同じ行を何度足しても増えない。置き場は**リポジトリの外**（公開のため。`/mnt/project-files/soul/voice/` と Drive）
+
+```
+python -m backend.soul.voice_ledger add voice_rows.json --root /mnt/project-files/soul/voice
+python -m backend.soul.voice_ledger add-marks marks.json --root /mnt/project-files/soul/voice \
+    --by 北原 --episode "上野さんの回 v1" --day 2026-12-08        # 前からある「朱入れの印」を後から入れる
+python -m backend.soul.voice_ledger summary --root /mnt/project-files/soul/voice [--person 美麗]
+```
+
+- 記録は `<root>/<お客様>/<人>.jsonl`。形B（お客様の Workspace に入れる）を見すえ、最初から分けて持つ
+- `Code.js` を直したら、北原さんの PC で `clasp push` → `clasp update-deployment` で同じ URL に出す（手順 3b の 2）
+
 ## 部品
 
 | 部品 | 場所 | 役目 |
@@ -87,6 +112,7 @@ PYTHONPATH=./backend:. python -m backend.subtitle_engine.prereview --sidecar <�
 | 印を台帳へ | `review_sheet.py import` | 画面の印を、違う字だけの短い直しにして台帳に足す |
 | 作り直しの確かめ | `review_sheet.py compare` | 承認した書き出しと作り直しの字幕の違いを出す |
 | 編集の固定 | `backend/subtitle_engine/edit_lock.py` | 承認した書き出しの区間と字幕を素材に結び付けて残し、AI を呼ばずにそのまま作り直す |
+| 生の声の記録 | `backend/soul/voice_ledger.py` | 画面の操作とひとことを、人ごと・お客様ごとに消さずに足す。人ごとのまとめを出す |
 
 `review_sheet.py` は `backend/subtitle_engine/` にある。どれも `python -m backend.subtitle_engine.<名前>` で動く。
 
