@@ -289,3 +289,17 @@ def test_choice_pack_keeps_features_for_the_karte(tmp_path):
     doc = json.loads(cp.make(spec, tmp_path / "out", base=tmp_path, run=fake).read_text(encoding="utf-8"))
     a, b = doc["questions"][0]["options"]
     assert a["features"] == {"表情": "笑顔"} and a["tags"] == ["明るい"] and "features" not in b
+
+
+def test_text_options_match_by_id_and_slider_answers_are_not_counted_as_picks():
+    titles = [{"id": "t1", "text": "書は人なり", "tags": ["格言"]}, {"id": "t2", "text": "字が変わると人生が変わる"}]
+    spec = {"episode": "第2回", "questions": [{"id": "title", "kind": "text", "title": "タイトル", "options": titles}]}
+    text_pick = vl.Event(id="美麗-t1", at="2026-12-17T10:00:00+09:00", by="美麗", kind="pick", episode="第2回",
+                         text="タイトルはどれにしますか", fix="書は人なり", about="title",
+                         extra={"q": "title", "option": "t1", "answer": {"pick": "t1"}})
+    slider = vl.Event(id="美麗-s1", at="2026-12-17T10:01:00+09:00", by="美麗", kind="pick", episode="第2回",
+                      text="切る強さ", fix="60", about="cut_level", extra={"q": "cut_level", "answer": {"value": 60}})
+    k = tk.build([text_pick, slider], person="美麗", today=TODAY, choices=[spec])
+    assert k["picks"]["title"]["evidence"][0]["id"] == "美麗-t1"
+    assert "格言" in json.dumps(k["picks"]["title"], ensure_ascii=False)
+    assert "cut_level" not in k["picks"]
