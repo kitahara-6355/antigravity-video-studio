@@ -263,6 +263,18 @@ def test_自分で書いたタイトルは_ひとことの欄に入っていて�
     assert ap.read_slider(vl.Event(id="n3", at="", by="美麗", kind="pick", fix="65%")) == 65.0
 
 
+def test_選ぶ画面の答えの欄_answer_を先に読む():
+    titles = {"t1": {"text": "案の文", "scene": "a"}, "t2": {"text": "二つ目", "scene": "a"}}
+    picked = vl.Event(id="a1", at="2026-12-18", by="美麗", kind="pick", about="s1_title", fix="二つ目",
+                      extra={"q": "s1_title", "option": "t2", "answer": {"pick": "t2"}})
+    assert ap.read_text(picked, titles) == {"text": "二つ目", "from": "pick", "option": "t2"}
+    free = vl.Event(id="a2", at="2026-12-18", by="美麗", kind="pick", about="s1_title",
+                    extra={"q": "s1_title", "answer": {"free": "自分の題"}})
+    assert ap.read_text(free, titles) == {"text": "自分の題", "from": "free"}
+    slid = vl.Event(id="a3", at="", by="美麗", kind="pick", fix="", extra={"answer": {"value": 70}})
+    assert ap.read_slider(slid) == 70.0
+
+
 def test_回のフォルダはリポジトリの中に置けない():
     with pytest.raises(fd.SoloError, match="リポジトリの中"):
         pl.build(fd.REPO / "backend")

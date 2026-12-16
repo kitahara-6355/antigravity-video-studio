@@ -8,6 +8,8 @@
 - image（場面・サムネ）: ``option`` が選んだものの key
 - text（タイトル）: ``option`` が案の id（t1 など）なら案、空か "free" なら ``fix``（無ければ ``note``）を自分で書いた文として読む
 - slider（切る強さ）: ``option`` の数（無ければ ``fix`` の頭の数）
+
+選ぶ画面が ``answer``（``{pick}``・``{free}``・``{value}``、#131 の形）を付けて送った答えは、そちらを先に読む。
 """
 from __future__ import annotations
 
@@ -31,7 +33,16 @@ def last_picks(events: list, episode: str, person: str) -> dict[str, object]:
     return last
 
 
+def _answer(e) -> dict:
+    """選ぶ画面が付けた答え（``extra.answer``）。無ければ空。"""
+    a = e.extra.get("answer")
+    return a if isinstance(a, dict) else {}
+
+
 def _option(e) -> str:
+    a = _answer(e)
+    if a.get("pick"):
+        return str(a["pick"]).strip()
     return str(e.extra.get("option") or "").strip()
 
 
@@ -43,6 +54,11 @@ def read_image(e, known: dict) -> str | None:
 
 
 def read_text(e, titles: dict) -> dict | None:
+    a = _answer(e)
+    if str(a.get("free") or "").strip():
+        free = str(a["free"]).strip()
+        same = next((tid for tid, t in titles.items() if t["text"] == free), None)
+        return {"text": free, "from": "pick" if same else "free", **({"option": same} if same else {})}
     k = _option(e)
     if k in titles:
         return {"text": titles[k]["text"], "from": "pick", "option": k}
@@ -54,6 +70,9 @@ def read_text(e, titles: dict) -> dict | None:
 
 
 def read_slider(e) -> float | None:
+    v = _answer(e).get("value")
+    if isinstance(v, (int, float)) and not isinstance(v, bool):
+        return max(0.0, min(100.0, float(v)))
     for raw in (_option(e), str(e.fix or "")):
         m = _NUM.search(raw)
         if m:
