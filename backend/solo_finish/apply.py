@@ -46,6 +46,11 @@ def _option(e) -> str:
     return str(e.extra.get("option") or "").strip()
 
 
+def _wants_other(e) -> bool:
+    """絵の問いで、候補を選ばずにひとことだけ書いた答え（選ぶ画面の「ほかの案」）。"""
+    return not _option(e) and not _answer(e) and bool(str(e.note or "").strip())
+
+
 def read_image(e, known: dict) -> str | None:
     k = _option(e)
     if k in known:
@@ -89,21 +94,26 @@ def collect(folder: Path, events: list) -> dict:
     spec = fd.read_json(fd.out_dir(folder) / fd.SPEC)
     titles_of = {q["id"]: q.get("title", q["id"]) for q in spec.get("questions") or []}
     answers = last_picks(events, plan["episode"], plan["person"])
-    shorts, missing = [], []
+    shorts, missing, others = [], [], []
     for s in plan["shorts"]:
         ids = s["questions"]
         got: dict[str, object] = {}
         evidence: dict[str, str] = {}
 
-        def need(part: str, ids=ids, key=s["key"]) -> None:
-            missing.append({"short": key, "question": ids[part], "title": titles_of.get(ids[part], ids[part])})
+        def need(part: str, e=None, ids=ids, key=s["key"]) -> None:
+            row = {"short": key, "question": ids[part], "title": titles_of.get(ids[part], ids[part])}
+            if e is not None and _wants_other(e):
+                # 候補から選ばず「どれも違う」とひとことを書いた: 選び直しを頼まず、Claude が候補を出し直す
+                others.append({**row, "note": str(e.note).strip(), "evidence": e.id})
+            else:
+                missing.append(row)
 
         e = answers.get(ids["scene"])
         scene = read_image(e, s["scenes"]) if e else None
         if scene:
             got["scene"], evidence["scene"] = scene, e.id
         else:
-            need("scene")
+            need("scene", e)
         thumb = {}
         for side in ("left", "right"):
             qid = ids.get(f"thumb_{side}")
@@ -115,7 +125,7 @@ def collect(folder: Path, events: list) -> dict:
                 thumb[side] = {"key": k, **s["thumbs"][side][k]}
                 evidence[f"thumb_{side}"] = e.id
             else:
-                need(f"thumb_{side}")
+                need(f"thumb_{side}", e)
         e = answers.get(ids["title"])
         title = read_text(e, s["titles"]) if e else None
         if title:
@@ -150,7 +160,7 @@ def collect(folder: Path, events: list) -> dict:
         shorts.append(item)
     return {"version": 1, "kind": "avs.solo_finish.instructions", "made_at": fd.now_iso(),
             "episode": plan["episode"], "recording": plan["recording"], "person": plan["person"],
-            "shorts": shorts, "missing": missing,
+            "shorts": shorts, "missing": missing, "others": others,
             "note": "答えは生の声の記録（pick）から読んだ。evidence はもとの記録の id"}
 
 

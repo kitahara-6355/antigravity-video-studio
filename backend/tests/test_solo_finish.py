@@ -286,3 +286,30 @@ def test_CLI_は止める理由を日本語で返し_status_を1から3行で出
     assert cli.main(["status", str(episode)]) == 0
     lines = capsys.readouterr().out.strip().splitlines()
     assert 1 <= len(lines) <= 3 and "準備中" in lines[0]
+
+
+def test_どれも違うとひとことだけ書いた答えは_選び直しを頼まず_候補の出し直しに回す(episode, tmp_path):
+    pl.build(episode, run=_no_ffmpeg)
+    spec = json.loads((episode / "solo" / fd.SPEC).read_text(encoding="utf-8"))
+    first = {q["id"]: q["options"][0].get("key") or q["options"][0].get("id") for q in spec["questions"]
+             if q.get("options")}
+    voice = tmp_path / "voice"
+    other = _pick(1, "s1_scene", "", "ほかの案")
+    other.note = "もっと笑っている場面がいい"
+    asks = ["s1_thumb_left", "s1_thumb_right", "s1_title", "s2_scene", "s2_thumb_left", "s2_thumb_right", "s2_title"]
+    rest = [_pick(n, q, first[q]) for n, q in enumerate(asks, 2)]
+    rest += [_pick(10, "s1_cut", "50"), _pick(11, "s2_cut", "50")]
+    vl.append(voice, [other] + rest)
+    events = vl.read_all(voice)
+    doc = ap.build(episode, events)
+    assert doc["missing"] == []
+    assert doc["others"] == [{"short": "S1", "question": "s1_scene", "title": doc["others"][0]["title"],
+                              "note": "もっと笑っている場面がいい", "evidence": "v1"}]
+    assert not doc["shorts"][0]["ready"] and doc["shorts"][1]["ready"]
+    s = st.status(episode, events)
+    assert s["stage"] == "plan" and "どれも違う" in s["lines"][0] and len(s["lines"]) <= 3
+    assert "選んでください" not in "".join(s["lines"])
+    # 後から候補を選べば、その答えで仕上げに進む
+    vl.append(voice, [_pick(20, "s1_scene", first["s1_scene"], at="2026-12-18T12:00:00+09:00")])
+    doc = ap.build(episode, vl.read_all(voice))
+    assert doc["others"] == [] and doc["shorts"][0]["ready"]

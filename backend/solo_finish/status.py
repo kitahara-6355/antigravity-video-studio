@@ -26,6 +26,7 @@ def status(folder: str | Path, events: list) -> dict:
                 "lines": ["いまは準備中です。Claude が選ぶ画面を作っています。", "美麗さんの操作はまだありません。"]}
     now = ap.collect(folder, events)
     missing = now["missing"]
+    others = now.get("others") or []
     problems = [(it["key"], p) for it in now["shorts"] for p in it["problems"]]
     if missing or problems:
         lines = []
@@ -35,7 +36,13 @@ def status(folder: str | Path, events: list) -> dict:
         if problems:
             k, p = problems[0]
             lines.append(f"{k} は{p}")
-        return {"stage": "answer", "missing": missing, "lines": lines[:3]}
+        if others and len(lines) < 3:
+            lines.append(f"「{others[0]['title']}」は、書いてもらったことをもとに Claude が候補を出し直します。")
+        return {"stage": "answer", "missing": missing, "others": others, "lines": lines[:3]}
+    if others:
+        return {"stage": "plan", "missing": [], "others": others,
+                "lines": [f"「{others[0]['title']}」は、どれも違うと書いてもらいました。ありがとうございます。",
+                          "書いてもらったことをもとに、Claude が候補を出し直します（美麗さんの操作はありません）。"]}
     written = fd.read_json(out / fd.INSTRUCTIONS) if (out / fd.INSTRUCTIONS).exists() else None
     if not written or _picked(written) != _picked(now):
         return {"stage": "apply", "missing": [],
