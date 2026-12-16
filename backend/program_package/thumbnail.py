@@ -79,6 +79,35 @@ def wall_mask(im: Image.Image) -> Image.Image:
     return m.filter(ImageFilter.MedianFilter(7)).filter(ImageFilter.MinFilter(5))
 
 
+def keep_faces(mask: Image.Image, faces: list) -> Image.Image:
+    """測った顔（[左, 上, 右, 下]）の周りは、壁の色でも人として残す。
+
+    顔の端の肌やメガネのレンズは壁と同じ赤みになり、wall_mask で抜けて薄く溶けていた
+    （2026-12-17 第2回の上野先生）。髪・メガネのつる・耳まで入るよう顔より広い楕円にし、縁はぼかして背景になじませる。
+    """
+    if not faces:
+        return mask
+    oval = Image.new("L", mask.size, 0)
+    d = ImageDraw.Draw(oval)
+    for x0, y0, x1, y1 in faces:
+        w, h = x1 - x0, y1 - y0
+        cx, cy = (x0 + x1) / 2, (y0 + y1) / 2 - 0.15 * h
+        d.ellipse([cx - 0.7 * w, cy - 0.75 * h, cx + 0.7 * w, cy + 0.75 * h], fill=255)
+    oval = oval.filter(ImageFilter.GaussianBlur(4))
+    return ImageChops.lighter(mask, oval.point(lambda v: 255 if v > 200 else v))
+
+
+def faces_in(im: Image.Image) -> list:
+    """切り抜いたコマの顔の四角（その絵の座標）。顔の検出（vision の YuNet）が使えなければ空。"""
+    try:
+        from backend.program_package import vision
+        eye = vision.Eye()
+    except Exception:  # opencv が無い所では、これまでどおり壁の色だけで抜く
+        return []
+    k = im.width / vision.W
+    return [[v * k for v in f["box"]] for f in eye.faces(np.asarray(im.convert("RGB"))[:, :, ::-1].copy())]
+
+
 def head_of(mask: np.ndarray) -> tuple[int, float]:
     """白黒の人の形から、頭の上端の行と頭の中心の列を返す。"""
     rows = np.where(mask.sum(axis=1) > 12)[0]
@@ -89,7 +118,7 @@ def head_of(mask: np.ndarray) -> tuple[int, float]:
 
 def cutout(im: Image.Image, k: float = 2.0):
     """人物を抜いて k 倍にし、(絵, 透明度, 頭の上端, 頭の中心) を返す。下端は背景に溶かす。"""
-    m = wall_mask(im)
+    m = keep_faces(wall_mask(im), faces_in(im))
     top, cx = head_of(np.asarray(m) > 128)
     fade = Image.linear_gradient("L").resize(m.size).point(lambda v: 255 if v < 190 else int(255 * (255 - v) / 65))
     m = ImageChops.multiply(m.filter(ImageFilter.GaussianBlur(1.2)), fade)

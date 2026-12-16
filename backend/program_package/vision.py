@@ -455,6 +455,8 @@ def _bbox(im) -> list[int] | None:
 
 def check(spec: dict, m: dict, body: list[tuple[float, str]]) -> list[dict]:
     """飾りが頭に掛かる所（level「掛かる」）と、掛からないが頭のすぐそばの所（「近い」）の一覧。"""
+    from backend.program_package import episode as ep
+    ep.use_frame(spec)
     out = []
     for o in overlay_times(spec, body):
         alpha = np.asarray(o["card"]())[..., 3]
@@ -473,6 +475,8 @@ def place(spec: dict, m: dict, body: list[tuple[float, str]]) -> dict:
     - 章の見出し: 左上で頭に掛かるなら右上へ（chapters_right）
     変えた所は changes に残す。置けなかったものは unplaced に残す（人が見て決める）。
     """
+    from backend.program_package import episode as ep
+    ep.use_frame(spec)
     new = json.loads(json.dumps(spec))
     changes, unplaced = [], []
     overlays = overlay_times(new, body)

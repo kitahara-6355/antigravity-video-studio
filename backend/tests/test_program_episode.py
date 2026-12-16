@@ -3,6 +3,7 @@ import json
 from itertools import pairwise
 from pathlib import Path
 
+import numpy as np
 import pytest
 from PIL import ImageFont
 
@@ -116,3 +117,18 @@ def test_gift_deadline_is_two_weeks_after_publishing():
     assert any("{deadline}" in s for s in e["gift_lines"])
     assert "【未定】" in " ".join(ep.gift_lines({**e, "publish_date": None}))
     assert "締切 11月14日（土）まで" in ep.gift_lines({**e, "publish_date": "2026-10-31"})
+
+
+def test_the_picture_frame_can_differ_per_episode(monkeypatch, fonts):
+    """第2回は絵の外の黒い縁が第1回と違い、章の見出しが黒い縁に掛かった（2026-12-17 北原さん）。
+    指定の frame（絵のある所）があれば、見出しはその中に収める。"""
+    monkeypatch.setattr(ep.th, "FRAME", ep.th.FRAME)
+    monkeypatch.setattr(ep, "CHAPTER_Y", ep.CHAPTER_Y)
+    frame = [100, 74, 1165, 645]
+    ep.use_frame({"frame": frame})
+    for right in (False, True):
+        a = np.asarray(ep.chapter_card(10, "揮毫「一生懸命」", right))[..., 3]
+        ys, xs = np.where(a)
+        assert xs.min() >= frame[0] and xs.max() < frame[2] and ys.min() >= frame[1] and ys.max() < frame[3]
+    ep.use_frame({})  # 指定が無ければ変えない
+    assert list(ep.th.FRAME) == frame

@@ -21,6 +21,19 @@ def test_the_wall_colour_is_keyed_out_and_people_are_kept():
     assert m[20, 30] == 255 and m[7, 30] == 255
 
 
+def test_a_face_the_colour_of_the_wall_is_kept_whole():
+    """顔の端（壁と同じ赤みの肌・メガネのレンズ）が壁として抜かれ、薄く溶けていた（2026-12-17 第2回 北原さん）。
+    測った顔の周り（髪・メガネのつるまで）は壁の色でも残す。"""
+    m = Image.new("L", (200, 200), 0)
+    m.paste(255, (110, 60, 150, 140))  # 顔の右半分だけ人と見えている
+    kept = np.asarray(th.keep_faces(m, [[80, 60, 140, 140]]))
+    assert kept[100, 85] == 255  # 顔の左端
+    assert kept[100, 74] == 255  # メガネのつる・耳のあたり（顔の外側）
+    assert kept[45, 110] == 255  # 頭の上（髪）
+    assert kept[100, 10] == 0 and kept[190, 110] == 0  # 離れた壁は抜いたまま
+    assert np.asarray(th.keep_faces(m, [])).tolist() == np.asarray(m).tolist()
+
+
 def test_the_head_is_found_from_the_top_of_the_mask():
     m = np.zeros((100, 80), dtype=bool)
     m[30:, 20:61] = True
