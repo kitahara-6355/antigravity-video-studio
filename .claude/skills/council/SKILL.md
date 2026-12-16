@@ -38,3 +38,21 @@ python -m backend.council rank candidates.json [--karte karte.json] [--metrics p
 - `--record` は `council_log.jsonl` に1行足す（消さずに足す。同じ結果は2回足さない。リポジトリの中には置けない）
 - `--spec` は、残した3つを choice_pack の問いにして `<spec>_council.json` に書く。あとは `choice_pack make` → `upload`（スキル `caption-review` の選ぶ画面）
 - タイトルのように**字だけの候補は選ぶ画面にまだ出せない**（画面が絵と音だけ）。チャットで3つを見せる
+
+## 攻めと守り（憲法 第5条の7・第6条の5・2026-12-16）
+
+- **守り**: 好みカルテと生の声は人ごと。全体の平均で上書きしない。全体の好みは記録の少ない人の初めの値にだけ使う
+- **攻め（試し枠）**: 月1の分析の全体の案から作った候補には `"trial": "<案の id>"` を付ける。点で残れなくても、
+  残す3つのいちばん下と入れ替えて1つだけ見せる（いちばん上は入れ替えない。`--trial-slots 0` で入れない）。
+  結果の `trial` に、見せた試しの候補が入る
+- **歯止め**: 全体を変える前に、一人ひとりの過去の選び方に当てる。1人でも選んだ物が見せる候補から落ちるなら「崩れる」
+
+```
+python -m backend.soul.guard trials --soul-root <記録の根> --customer <お客様> --spec <問いの控え>
+python -m backend.soul.guard backtest --soul-root <記録の根> --customer <お客様> --spec <問いの控え> \
+    --after after.json [--before before.json] [--md 表.md]
+```
+
+- `after.json` の形: `{"weights": {"reach": 1.5}, "karte": {全体の初めの値}, "karte_by_person": {"美麗": {…}}}`
+- 表を北原さんに見せる。採るかどうかは北原さんが決める（道具は決めない）
+- 場面が3件より少ない人は判断に使わない（「記録が少ない」と出る）

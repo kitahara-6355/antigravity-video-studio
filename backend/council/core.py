@@ -11,6 +11,9 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 JST = timezone(timedelta(hours=9))
 DEFAULT_KEEP = 3
+# 試し枠（憲法 第6条の5・2026-12-16）。全体の案から作った候補（meta の trial に案の id）を、
+# 残す数のうち1つまで、点で負けていても入れる。選ばれたかを記録してから、全体の案を採るか決める
+DEFAULT_TRIAL_SLOTS = 1
 NEUTRAL = 5.0  # 材料が無いときの点（0〜10 のまん中）
 MIN_POINTS, MAX_POINTS = 0.0, 10.0
 LOG_NAME = "council_log.jsonl"
@@ -27,7 +30,8 @@ class Candidate:
     ``meta`` に係が使う材料を入れる（無ければその係は中立）:
     ``seconds``（ショートの長さ）・``hook``（山の種類: 実績・失敗談・格言・意外な事実）・``catch``（キャッチの行）・
     ``starts_on_caption`` / ``ends_on_caption``・``subtitles``（字幕の控えの場所か中身）・
-    ``smile``（表情の数値 0〜1。vision scan の値）・``both_smiling``・``names``（絵の中の名前）・``tags``（数字係の目印）
+    ``smile``（表情の数値 0〜1。vision scan の値）・``both_smiling``・``names``（絵の中の名前）・``tags``（数字係の目印）・
+    ``trial``（全体の案から作った候補なら、その案の id。例 ``"2027-01:P3"``。試し枠に入る）
     """
 
     key: str
@@ -106,16 +110,23 @@ def load_candidates(data: dict | list) -> tuple[list[Candidate], dict]:
 
 
 def rank(candidates: list[Candidate], members: list[Member] | None = None, *, keep: int = DEFAULT_KEEP,
-         context: dict | None = None, karte=None, metrics: list | None = None) -> dict:
+         context: dict | None = None, karte=None, metrics: list | None = None,
+         trial_slots: int = DEFAULT_TRIAL_SLOTS) -> dict:
     """係ごとに点を付け、重みをかけて合計し、上から ``keep`` 個を残す（同点は出した順）。
 
     決まりに合わない候補（``block``）は点が高くても残さない。足りなくても決まりに合わない物で埋めない。
     捨てた候補も、点と理由ごと返す（記録に残して後で見返せる）。
+
+    試し枠: 全体の案から作った候補（``meta["trial"]``）が点で残れなかったときは、残す物のいちばん下と
+    入れ替えて ``trial_slots`` 個まで入れる（攻め）。いちばん上は入れ替えない（守り）ので、``keep`` が
+    1 のときは入れない。決まりに合わない試しの候補は入れない。
     """
     from .members import default_members  # 循環を避ける
 
     if keep < 1:
         raise ValueError("残す数は1以上にしてください")
+    if trial_slots < 0:
+        raise ValueError("試し枠の数は0以上にしてください")
     context = dict(context or {})
     members = members if members is not None else default_members(karte=karte, metrics=metrics)
     rows = []
@@ -126,6 +137,7 @@ def rank(candidates: list[Candidate], members: list[Member] | None = None, *, ke
         blocks = [s.block for s in scores if s.block]
         rows.append({"key": c.key, "kind": c.kind, "label": c.label, "text": c.text, "path": c.path,
                      "order": order, "total": total, "blocked": "・".join(blocks),
+                     "trial": str(c.meta["trial"]) if c.meta.get("trial") else "", "trial_slot": False, "meta": c.meta,
                      "scores": [asdict(s) for s in scores]})
     ordered = sorted(rows, key=lambda r: (bool(r["blocked"]), -r["total"], r["order"]))
     kept = 0
@@ -133,6 +145,8 @@ def rank(candidates: list[Candidate], members: list[Member] | None = None, *, ke
         r["rank"] = n
         r["kept"] = not r["blocked"] and kept < keep
         kept += r["kept"]
+    _fill_trial_slots(ordered, keep, trial_slots)
+    for r in ordered:
         r["why"] = _why(r, keep)
     return {
         "kind": candidates[0].kind if candidates else "",
@@ -140,12 +154,37 @@ def rank(candidates: list[Candidate], members: list[Member] | None = None, *, ke
         "members": [{"name": m.name, "role": m.role, "weight": m.weight} for m in members],
         "kept": [r["key"] for r in ordered if r["kept"]],
         "dropped": [r["key"] for r in ordered if not r["kept"]],
+        # 見せる物のうち全体の案から作った候補（試し枠で入れた物と、点で残った物の両方）
+        "trial": [r["key"] for r in ordered if r["kept"] and r["trial"]],
         "candidates": ordered,
         "decided_by": "人（評議会は絞るだけ）",
     }
 
 
+def _fill_trial_slots(ordered: list[dict], keep: int, slots: int) -> None:
+    """点で残れなかった試しの候補を、残す物のいちばん下（試しでない物）と入れ替える。"""
+    if keep < 2 or slots < 1:
+        return
+    waiting = [r for r in ordered if r["trial"] and not r["kept"] and not r["blocked"]]
+    for t in waiting[:slots]:
+        kept = [r for r in ordered if r["kept"] and not r["trial_slot"]]
+        taken = sum(r["kept"] for r in ordered)
+        if taken < keep:  # 空きがあれば入れるだけ
+            t["kept"] = t["trial_slot"] = True
+            continue
+        if len(kept) <= 1:  # いちばん上（点で選んだ物）は入れ替えない
+            return
+        out = kept[-1]
+        out["kept"] = False
+        out["bumped_by"] = t["key"]
+        t["kept"] = t["trial_slot"] = True
+
+
 def _why(row: dict, keep: int) -> str:
+    if row.get("trial_slot"):
+        return f"試し枠（全体の案 {row['trial']} を試す）。合計 {row['total']} で {row['rank']} 番目だが、選ばれるかを見るために入れる"
+    if row.get("bumped_by"):
+        return f"合計 {row['total']} で {row['rank']} 番目。試し枠（{row['bumped_by']}）に場所をゆずった"
     if row["blocked"]:
         return f"決まりに合わないので残さない（{row['blocked']}）"
     if row["kept"]:
@@ -160,7 +199,7 @@ def format_result(result: dict) -> str:
     label = KIND_LABEL.get(result["kind"], result["kind"])
     lines = [f"■ {label}の候補 {len(result['candidates'])} 個 → 美麗さんに見せる {len(result['kept'])} つ"]
     for r in result["candidates"]:
-        mark = "残す" if r["kept"] else "外す"
+        mark = ("試し" if r.get("trial_slot") else "残す") if r["kept"] else "外す"
         name = r["label"] or r["text"] or r["key"]
         lines.append(f"{r['rank']}. [{mark}] {r['key']} {name}（合計 {r['total']}）")
         for s in r["scores"]:
