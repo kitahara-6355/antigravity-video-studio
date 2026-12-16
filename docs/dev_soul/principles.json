@@ -17,7 +17,7 @@
    "sources": ["dev-records:decisions/0019", "soul-developer:段1の案へのコメント（2026-12-15）"],
    "checks": ["owner_role"],
    "status": "draft",
-   "note": "旧版の憲法 §7.1・§7.2 の役割分担（決めるのは管理者）とどちらに合わせるかは読み合わせで決める"
+   "note": "旧版の憲法 §7.1・§7.2 の役割分担（決めるのは管理者）は、第6版の第3条で編集する人が決める形に合わせた（2026-12-16 読み合わせ）"
   },
   {
    "id": "P03-fixed-cost",
@@ -26,13 +26,13 @@
    "sources": ["dev-records:decisions/0001", "CLAUDE.md#憲法 第3条"],
    "checks": ["metered_api"],
    "status": "draft",
-   "note": "旧版の憲法 §5.2 の考え（消さずに足す・哲学を継ぐ）は残し、手段だけを置き換える"
+   "note": "旧版の憲法 §5.2 の考え（消さずに足す・哲学を継ぐ）は第6版の第5条に残し、手段を生の声の記録・好みカルテ・月1の分析に置き換えた（2026-12-16 読み合わせ）"
   },
   {
    "id": "P04-defer-not-drop",
    "summary": "理想は手放さず、後送にするときは捨てずに再開のきっかけを書いておく。",
    "kind": "守ること",
-   "sources": ["dev-records:decisions/0011", "backend/branding/PROJECT_CONSTITUTION.md#7.3.3"],
+   "sources": ["dev-records:decisions/0011", "backend/branding/PROJECT_CONSTITUTION.md#第4条"],
    "checks": ["defer_trigger"],
    "status": "draft"
   },
@@ -40,7 +40,7 @@
    "id": "P05-manual-current",
    "summary": "使う人の手引きが実物より古いと、使う人が迷い、作った意図も伝わらない。",
    "kind": "問題意識",
-   "sources": ["backend/branding/PROJECT_CONSTITUTION.md#24.2", "backend/branding/VISION_JOURNAL.md#Entry 10"],
+   "sources": ["backend/branding/PROJECT_CONSTITUTION.md#第7条", "backend/branding/VISION_JOURNAL.md#Entry 10"],
    "checks": ["manual_stale"],
    "status": "draft"
   },
@@ -48,7 +48,7 @@
    "id": "P06-one-story",
    "summary": "なぜ作るかの記録は、1本の筋として読めるように保つ。",
    "kind": "理想の形",
-   "sources": ["backend/branding/PROJECT_CONSTITUTION.md#24.1", "backend/branding/VISION_JOURNAL.md"],
+   "sources": ["backend/branding/PROJECT_CONSTITUTION.md#第7条", "backend/branding/VISION_JOURNAL.md"],
    "checks": ["journal_duplicates"],
    "status": "draft"
   }
