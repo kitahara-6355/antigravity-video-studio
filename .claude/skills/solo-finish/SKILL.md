@@ -32,7 +32,7 @@ description: 美麗さんが1人で、スマホの選ぶ画面だけで対談の
 
 | ファイル | 中身 | 作り方 |
 |---|---|---|
-| `solo_episode.json` | `recording`・`episode`（選ぶ画面と生の声で使う回の名前と同じ）・`person`（美麗）・`customer`・`names`・`subtitles`・`lock`・`raw`・`video`（完成版。静止画を出すとき）・`speaker_side`・`channels`・`voice_root`・`due`・`posts`（`footer`・`tags`・`main_url`・`pace`） | 手で書く。名前は北原さんが決めた表記のまま |
+| `solo_episode.json` | `recording`・`episode`（選ぶ画面と生の声で使う回の名前と同じ）・`person`（美麗）・`customer`・`names`・`subtitles`・`lock`・`raw`・`video`（完成版。静止画を出すとき）・`speaker_side`・`channels`・`voice_root`・`due`・`layout`（既定 `frame`＝額縁）・`trial_layout`（既定 `{"layout": "vertical", "every": 3}`＝3本に1本だけ縦。`null` で試さない）・`posts`（`footer`・`tags`・`main_url`・`pace`） | 手で書く。名前は北原さんが決めた表記のまま |
 | `shorts_candidates.json` | `{"shorts": [{"key": "S1", "candidates": [{"key": "a", "parts": [["15:02","15:53"]], "hook": "実績", "catch": ["1行目","2行目"], "titles": [...], "body": [...], "tags": [...], "post_label": "...", "still": "（任意）"}]}]}` | **Claude が字幕を全文読んで書く**（shorts-cut 手順1の基準。1本につき候補を4〜6個。60秒は詰めた長さで見る）|
 | `thumb_choices.json` | サムネの表情の候補 | `python -m backend.program_package.face_pick 完成版.mp4 --out <回のフォルダ>`（無ければサムネの問いは出ない）|
 | `<字幕>.subtitles.json` | 承認済みの字幕 | Drive `40_完成/<収録ID>/` から |
@@ -83,7 +83,7 @@ PYTHONPATH=./backend python -m backend.solo_finish apply <回のフォルダ> [-
 PYTHONPATH=./backend python -m backend.solo_finish render <回のフォルダ> [--main-at 2026-12-27T20:00 --deadline 2027-01-10] [--run]
 ```
 
-- `solo/render/shorts_spec.json`（shorts.py・shorts_kit.py の指定ファイル。`layout: vertical` で話している人を追う縦切り）と
+- `solo/render/shorts_spec.json`（shorts.py・shorts_kit.py の指定ファイル。既定は額縁、`trials` に載った1本だけ `layout: vertical` で話している人を追う縦切り）と
   `solo/render/commands.txt`（書き出しの命令）を書く
 - **既定は命令を書くだけ。** 重い書き出しは木曜8時のあとに置く決まりなので、`--run` は人が決めて付ける
 - `--main-at` と `--deadline` があれば `solo/投稿の表_下書き.md`（youtube_publish と同じ日程・表の形）を書く
@@ -93,6 +93,13 @@ PYTHONPATH=./backend python -m backend.solo_finish render <回のフォルダ> [
 書き出しの後、program_gate の提案（shorts-cut 手順4）を通し、投稿の表の下書きを北原さんに送る。
 OK が出たら、本編とあわせて `python -m backend.youtube_publish plan <回フォルダ> ...` で確かめてから予約する
 （`run --yes` は北原さんの OK の後だけ）。
+
+## 見せ方の試し（2026-12-16 北原さん「3本に1本だけ縦」）
+
+- ショートの既定は額縁（久木田回と同じ）。3本に1本（各組の最後、3本に満たない回でも1本）だけ縦長で書き出す。
+- 選ぶ画面では、その1本の場面の問いに「縦長の試し」と書いて、美麗さんに見え方の感想をひとことで頼む。
+- 投稿の表の下書きの最後に、どれが試しかを書く。美麗さんの感想（生の声）と再生の数を見て、次の回の既定を北原さんが決める（憲法 第6条の5 の試し枠・歯止めと同じ）。
+- 元の動画が720pだと縦は約3倍の引き伸ばしになる。仕上げの確認用で顔のぼやけを見る。
 
 ## 守ること
 

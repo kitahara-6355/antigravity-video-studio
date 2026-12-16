@@ -36,6 +36,10 @@ MAX_SECONDS = 60.0
 GAP_LOOSE = 1.45  # 強さ 1 のときに残す間（秒）
 GAP_TIGHT = 0.25  # 強さ 100 のときに残す間（秒）
 _PREFIX = re.compile(r"[^a-z0-9]")
+# 見せ方の試し: 既定は額縁、3本に1本だけ縦（2026-12-16 北原さんの決定）。回の控えの trial_layout で変えられる
+TRIAL_LAYOUT = {"layout": "vertical", "every": 3}
+TRIAL_NOTE = "縦長の試し（{every}本に1本）"
+TRIAL_HINT = "このショートは縦長（スマホの画面いっぱい）で書き出す試しの1本です。見え方の感想があれば、ひとことで教えてください"
 
 
 class SoloError(ValueError):
@@ -80,8 +84,38 @@ def episode(folder: Path) -> dict:
         if not str(ep.get(k) or "").strip():
             raise SoloError(f"{EPISODE} に {k} がありません")
     ep.setdefault("customer", "美麗書院")
-    ep.setdefault("layout", "vertical")
+    ep.setdefault("layout", "frame")
+    ep.setdefault("trial_layout", dict(TRIAL_LAYOUT))
     return ep
+
+
+def trial_positions(n: int, every: int) -> list[int]:
+    """n 本のうち、試しの形にする本の番号（0 から）。every 本に1本、各組の最後。
+
+    every 本に満たない回でも1本は試す（試さないと次の回の決め手が残らない）。
+    """
+    if n < 1 or every < 1:
+        return []
+    picks = [i for i in range(n) if (i + 1) % every == 0]
+    return picks if picks else [n - 1]
+
+
+def assign_layouts(shorts: list[dict], ep: dict) -> list[dict]:
+    """ショートごとの見せ方（layout）と、試しかどうか（trial）を決めて shorts に書き込む。
+
+    回の既定（ep["layout"]）が額縁のとき、trial_layout の形を every 本に1本だけ試す
+    （憲法 第6条の5 の試し枠と同じ考え。2026-12-16 北原さん「3本に1本だけ縦」）。
+    trial_layout を null にした回や、既定がもう試しの形の回では試さない。
+    """
+    base = ep["layout"]
+    trial = ep.get("trial_layout")
+    lay = str(trial.get("layout", "")) if isinstance(trial, dict) else ""
+    every = int(trial.get("every", 0)) if isinstance(trial, dict) else 0
+    picks = set(trial_positions(len(shorts), every)) if lay and lay != base else set()
+    for i, s in enumerate(shorts):
+        s["layout"] = lay if i in picks else base
+        s["trial"] = TRIAL_NOTE.format(every=every) if i in picks else ""
+    return shorts
 
 
 def resolve(folder: Path, p: str | None) -> Path | None:

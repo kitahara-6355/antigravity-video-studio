@@ -138,7 +138,8 @@ def collect(folder: Path, events: list) -> dict:
             evidence["cut"] = e.id
         else:
             need("cut")
-        item: dict = {"key": s["key"], "ready": False, "layout": ep["layout"], "evidence": evidence, "problems": []}
+        item: dict = {"key": s["key"], "ready": False, "layout": s["layout"] if s.get("layout") else ep["layout"],
+                      "trial": str(s["trial"]) if s.get("trial") else "", "evidence": evidence, "problems": []}
         if scene:
             sc = s["scenes"][scene]
             item["scene"] = {"key": scene, "label": sc["label"], "parts": sc["parts"], "seconds": sc["seconds"],
