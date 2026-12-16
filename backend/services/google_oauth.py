@@ -63,11 +63,23 @@ __all__ = [
     "DRIVE_READONLY_SCOPES",
     "DRIVE_SCOPES",
     "ORGANIZER_TOKEN_JSON_ENV",
+    "SCRIPT_SCOPES",
+    "SCRIPT_TOKEN_JSON_ENV",
     "TOKEN_JSON_ENV",
+    "YOUTUBE_CHANNEL_TOKEN_ENVS",
+    "YOUTUBE_CLIENT_ID_ENV",
+    "YOUTUBE_CLIENT_SECRET_ENV",
+    "YOUTUBE_COMMENTS_SCOPES",
+    "YOUTUBE_COMMENTS_TOKEN_JSON_ENV",
+    "YOUTUBE_SCOPES",
+    "YOUTUBE_TOKEN_JSON_ENV",
     "SHEETS_SCOPES",
     "CredentialsNotFoundError",
     "GoogleAuthError",
     "assets_token_path",
+    "script_token_path",
+    "youtube_token_path",
+    "youtube_comments_token_path",
     "client_secret_path",
     "load_credentials",
     "read_token_info",
@@ -116,6 +128,46 @@ ASSETS_TOKEN_NAME = "token_assets_file.json"
 ORGANIZER_TOKEN_JSON_ENV = "AVS_DRIVE_ORGANIZER_TOKEN_JSON"
 ORGANIZER_TOKEN_NAME = "token_drive_organizer.json"
 
+# Apps Script をクラウドから送り込む（コードの書き換え・版・公開）トークン
+# （2026-11-13 北原さん決定 dev-records 0012「クラウド優先」）。PC の clasp の代わり。
+# cloud-platform を求めないので、clasp が切れる原因の「Google Cloud セッション管理」の
+# 再認証には当たらない見込み（仮説・実測で確かめる）。使うのは backend/gas_deploy.py だけ。
+SCRIPT_SCOPES: tuple[str, ...] = (
+    "https://www.googleapis.com/auth/script.projects",
+    "https://www.googleapis.com/auth/script.deployments",
+)
+SCRIPT_TOKEN_JSON_ENV = "AVS_SCRIPT_TOKEN_JSON"
+SCRIPT_TOKEN_NAME = "token_apps_script.json"
+
+# 美麗チャンネルへの予約投稿（2026-11-28 北原さん決定・第2回から自動化）。
+# info@ をブランドアカウントの管理者にして info@ で1回許可する。使うのは backend/youtube_publish.py だけ。
+# `youtube` 1つでアップ・再生リスト・サムネまでできる。コメント読みはできない
+# （2026-12-10 実測: commentThreads.list が 403 insufficient authentication scopes）。
+# 2026-12-07: スマホだけで鍵を作る（機器向けの許可）ため youtube.upload を外した。
+# 機器向けの許可で使える YouTube の範囲は youtube と youtube.readonly だけ（Google 2026-11-19 更新）。
+YOUTUBE_SCOPES: tuple[str, ...] = (
+    "https://www.googleapis.com/auth/youtube",
+)
+YOUTUBE_TOKEN_JSON_ENV = "AVS_YOUTUBE_TOKEN_JSON"
+# 鍵は選んだチャンネル1つにだけ効く。チャンネルごとに環境の秘密の設定を分ける（2026-12-07）。
+YOUTUBE_CHANNEL_TOKEN_ENVS: dict[str, str] = {
+    "birei": YOUTUBE_TOKEN_JSON_ENV,              # 美麗チャンネル（書家 北原美麗）
+    "nyasan": "AVS_YOUTUBE_TOKEN_NYASAN_JSON",    # DX事務所のにゃーさん
+}
+YOUTUBE_CLIENT_ID_ENV = "AVS_YOUTUBE_CLIENT_ID"          # 種類「テレビと入力が限られたデバイス」
+YOUTUBE_CLIENT_SECRET_ENV = "AVS_YOUTUBE_CLIENT_SECRET"
+YOUTUBE_TOKEN_NAME = "token_youtube_publish.json"
+
+# コメントを読む口（2026-12-17・朝の報告に出す）。使うのは backend/youtube_comments.py だけで、
+# 読むだけ（返信・削除・非表示はしない）。commentThreads.list は youtube.force-ssl が要る。
+# force-ssl は機器向けの許可では取れないので、PC のブラウザで1回許可する
+# （python scripts/google_oauth_login.py --youtube-comments）。投稿の鍵とは混ぜない。
+YOUTUBE_COMMENTS_SCOPES: tuple[str, ...] = (
+    "https://www.googleapis.com/auth/youtube.force-ssl",
+)
+YOUTUBE_COMMENTS_TOKEN_JSON_ENV = "AVS_YOUTUBE_COMMENTS_TOKEN_JSON"
+YOUTUBE_COMMENTS_TOKEN_NAME = "token_youtube_comments.json"
+
 
 def _from_env(*names: str) -> Path | None:
     """環境変数を順に見て、最初の非空値を返す。空文字は未設定扱い。"""
@@ -146,6 +198,21 @@ def token_path() -> Path:
 def organizer_token_path() -> Path:
     """「動画制作」を整理するトークン（drive 全体）のローカルの保存先。"""
     return token_path().parent / ORGANIZER_TOKEN_NAME
+
+
+def script_token_path() -> Path:
+    """Apps Script を送り込むトークンのローカルの保存先。"""
+    return token_path().parent / SCRIPT_TOKEN_NAME
+
+
+def youtube_token_path() -> Path:
+    """美麗チャンネルへ予約投稿するトークンのローカルの保存先。"""
+    return token_path().parent / YOUTUBE_TOKEN_NAME
+
+
+def youtube_comments_token_path() -> Path:
+    """美麗チャンネルのコメントを読むトークンのローカルの保存先。"""
+    return token_path().parent / YOUTUBE_COMMENTS_TOKEN_NAME
 
 
 def assets_token_path() -> Path:

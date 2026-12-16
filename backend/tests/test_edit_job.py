@@ -486,3 +486,17 @@ def test_the_review_files_come_with_the_check_of_the_editing_rules(tmp_path, mon
     assert result["standards_failed"] == ["S01"]
     assert "zero/standards.txt" in result["files"]
     assert "S01" in (tmp_path / "out" / "zero" / "standards.txt").read_text(encoding="utf-8")
+
+
+def test_the_check_needs_the_local_speech_recognizer(monkeypatch):
+    """手元の音声認識が無いと「機械の要確認」が 0 枚で出る（2026-12-07 第2回）。取れなければ止める。"""
+    from subtitle_engine import aligner
+
+    monkeypatch.setattr(aligner, "available", lambda: False)
+    monkeypatch.setattr(aligner, "setup", lambda: (_ for _ in ()).throw(OSError("blocked")))
+    assert edit_job.Runner.check_aligner() is False
+
+    state = {"ok": False}
+    monkeypatch.setattr(aligner, "setup", lambda: state.update(ok=True))
+    monkeypatch.setattr(aligner, "available", lambda: state["ok"])
+    assert edit_job.Runner.check_aligner() is True

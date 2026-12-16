@@ -142,6 +142,47 @@ def card(title: list[str], names: str, theme: dict, frame: dict | None = None) -
     return im
 
 
+def title_layer(title: list[str], names: str) -> Image.Image:
+    """縦切り（layout "vertical"）のときに絵の上へ重ねる、透明な板（上を少し暗くしてキャッチと名前を置く）。"""
+    import numpy as np
+    im = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    y = np.arange(H, dtype=float)[:, None]
+    shade = np.clip(1 - y / 680, 0, 1) ** 1.5 * 170          # 上ほど暗く（文字を読みやすく）
+    a = np.zeros((H, W, 4), np.uint8)
+    a[..., :3] = (30, 8, 26)
+    a[..., 3] = np.broadcast_to(shade, (H, W)).astype(np.uint8)
+    im = Image.alpha_composite(im, Image.fromarray(a, "RGBA"))
+    d = ImageDraw.Draw(im)
+    longest = max(d.textlength(t, font=th.font("mincho", 100)) for t in title)
+    f = th.font("mincho", min(100, int(100 * (W - 120) / longest)))
+    th.gradient_text(im, (W / 2, 330), title[0], f, th.RED, anchor="ms", stroke=9)
+    th.gradient_text(im, (W / 2, 470), title[1], f, th.GOLD, anchor="ms", stroke=9)
+    d = ImageDraw.Draw(im)
+    d.text((W / 2, 560), names, font=th.font("mincho", 44), fill="white", anchor="ms", stroke_width=5,
+           stroke_fill=(40, 16, 36))
+    return im
+
+
+def layout_of(spec: dict, clip: dict) -> str:
+    """"frame"（金の額縁の中に横長の絵・既定）か "vertical"（話している人を追って縦に切る）。"""
+    lay = clip.get("layout") or spec.get("layout") or "frame"
+    if lay not in ("frame", "vertical"):
+        raise ValueError(f"layout は frame か vertical です: {lay!r}")
+    return lay
+
+
+def vertical_plan(spec: dict, raw: Path, parts, pieces, segments: list[dict]) -> dict:
+    """縦切りの計画。話している人は字幕の話者（speaker_side）と、指定があれば左右の音（channels）で見る。"""
+    from backend.program_package import vertical_reframe as vr
+    vw, vh, _ = vr.v.probe(raw)
+    k = vw / vr.v.W
+    area = tuple(round(c * k) for c in th.FRAME)  # 黒い縁を除いた絵の所だけを使う
+    speaking = vr.speaking_from_segments(parts, segments, spec.get("speaker_side"))
+    if spec.get("channels") in ("lr", "rl"):
+        speaking += vr.speaking_from_channels(vr.channel_levels(raw, pieces), spec["channels"])
+    return vr.plan(raw, pieces, area, speaking, src=(vw, vh))
+
+
 def render(spec: dict, clip: dict, raw: Path, segments: list[dict], out: Path) -> Path:
     ranges = [(float(a), float(b)) for a, b in json.loads(Path(spec["lock"]).read_text(encoding="utf-8"))["ranges"]]
     parts = [snap(p, segments) for p in clip["parts"]]
@@ -150,18 +191,27 @@ def render(spec: dict, clip: dict, raw: Path, segments: list[dict], out: Path) -
     theme = spec.get("background", LILAC)
     frame = spec.get("frame")
     px, py, pw, ph = panel(frame)
+    vertical = layout_of(spec, clip) == "vertical"
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
-        card(clip["title"], spec["names"], theme, frame).save(tmp / "card.png")
+        if vertical:  # 話している人を追って縦に切り、キャッチと名前は透明な板で上に重ねる
+            title_layer(clip["title"], spec["names"]).save(tmp / "card.png")
+        else:
+            card(clip["title"], spec["names"], theme, frame).save(tmp / "card.png")
         (tmp / "subs.ass").write_text(ass(clip_cues(parts, segments)), encoding="utf-8")
         fx, fy, fx2, fy2 = th.FRAME
         trims = "".join(
             f"[0:v]trim={a:.3f}:{b:.3f},setpts=PTS-STARTPTS[v{i}];[0:a]atrim={a:.3f}:{b:.3f},asetpts=PTS-STARTPTS[a{i}];"
             for i, (a, b) in enumerate(pieces))
         joined = "".join(f"[v{i}][a{i}]" for i in range(len(pieces)))
-        graph = (f"{trims}{joined}concat=n={len(pieces)}:v=1:a=1[cv][ca];"
-                 f"[cv]crop={fx2 - fx}:{fy2 - fy}:{fx}:{fy},scale={pw}:{ph}[sv];"
-                 f"[1:v][sv]overlay={px}:{py}:shortest=1[bg];"
+        if vertical:
+            from backend.program_package import vertical_reframe as vr
+            picture = (f"[cv]{vr.crop_filter(vertical_plan(spec, raw, parts, pieces, segments))}[sv];"
+                       f"[sv][1:v]overlay=0:0:shortest=1[bg];")
+        else:
+            picture = (f"[cv]crop={fx2 - fx}:{fy2 - fy}:{fx}:{fy},scale={pw}:{ph}[sv];"
+                       f"[1:v][sv]overlay={px}:{py}:shortest=1[bg];")
+        graph = (f"{trims}{joined}concat=n={len(pieces)}:v=1:a=1[cv][ca];{picture}"
                  f"[bg]ass={tmp / 'subs.ass'}:fontsdir={th.FONT_DIR}[out]")
         dst = out / f"{spec['recording']}_{clip['key']}.mp4"
         start = max(0.0, pieces[0][0] - 1)
