@@ -8,7 +8,9 @@
   北原さんの生の言葉はリポジトリに入れない（公開のため）。原文はリポジトリの外
   （``/mnt/project-files/soul/developer/``・非公開の dev-records）に置き、ここには場所の名前だけを書く
 - 点検: ``CHECKS`` に登録した関数。どれもリポジトリのファイルを読むだけで、外に接続しない。AI も呼ばない（0円）
-- 憲法 ``backend/branding/PROJECT_CONSTITUTION.md`` は読むだけ。この道具は文書を書き換えない
+- 憲法 ``backend/branding/PROJECT_CONSTITUTION.md`` は読むだけ。この道具は文書を書き換えない。
+  第6版（2026-12-16）の「第N条」を先に探し、無ければ旧版（v5.0）の節の番号を探す。旧版は
+  ``backend/branding/archives/PROJECT_CONSTITUTION_v5.0.md`` に保管
 
 使い方（リポジトリ直下で）::
 
@@ -131,6 +133,25 @@ def section(text: str, number: str) -> tuple[int, list[str]] | None:
     return None
 
 
+# 憲法の節の目印。第6版の条を先に、旧版（v5.0）の番号を後に探す
+ROLE_SECTIONS = ("第3条", "7.1")
+SOUL_SECTIONS = ("第5条", "5.2")
+DEFER_SECTIONS = ("第4条", "7.3.3")
+
+
+def find_section(text: str, names: tuple[str, ...]) -> tuple[str, int, list[str]] | None:
+    """``names`` の順に節を探し、最初に見つかった (目印, 見出しの行番号, 節の中の行) を返す。"""
+    for name in names:
+        sec = section(text, name)
+        if sec is not None:
+            return name, sec[0], sec[1]
+    return None
+
+
+def _label(name: str) -> str:
+    return name if name.startswith("第") else f"§{name}"
+
+
 def _missing_marker(check_id: str, doc: str, what: str) -> Finding:
     """点検の目印が見つからない。黙って通さず、人が見る項目として出す。"""
     return Finding(check_id, doc, "（見つからない）", what, level="要確認",
@@ -182,33 +203,33 @@ def _gas_projects(root: Path) -> list[dict]:
     return [p for p in projects if isinstance(p, dict) and p.get("name")]
 
 
-# ---------------------------------------------------------------- b. 美麗さんが1人で編集できる と 憲法 §7.1
+# ---------------------------------------------------------------- b. 美麗さんが1人で編集できる と 憲法 第3条（旧版 §7.1）
 
 
-@check("owner_role", "編集する人が1人で決められることと、憲法 §7.1 の役割分担")
+@check("owner_role", "編集する人が1人で決められることと、憲法の役割（第3条、旧版 §7.1）")
 def check_owner_role(root: Path) -> list[Finding]:
     text = _read(root, CONSTITUTION)
     if text is None:
         return [_missing_marker("owner_role", CONSTITUTION, "憲法のファイルが見つからない")]
-    sec = section(text, "7.1")
-    if sec is None:
-        return [_missing_marker("owner_role", CONSTITUTION, "憲法に §7.1（役割分担）が見つからない")]
-    start, body = sec
+    found = find_section(text, ROLE_SECTIONS)
+    if found is None:
+        return [_missing_marker("owner_role", CONSTITUTION, "憲法に 第3条（役割）も §7.1（役割分担）も見つからない")]
+    name, start, body = found
     admin = [(start + i, ln) for i, ln in enumerate(body, 1) if "決定権" in ln]
     owner = [(start + i, ln) for i, ln in enumerate(body, 1) if "好き" in ln and "嫌い" in ln]
     if not (admin and owner):
         return []
     ev = [f"{no}行目: {_short(ln)}" for no, ln in admin + owner]
-    sec2 = section(text, "7.2")
+    sec2 = section(text, "7.2") if name == "7.1" else None
     if sec2:
         s2, b2 = sec2
         ev += [f"{s2 + i}行目: {_short(ln)}" for i, ln in enumerate(b2, 1) if "管理者が行う" in ln]
     return [Finding(
-        "owner_role", CONSTITUTION, "§7.1 役割分担（と §7.2）",
+        "owner_role", CONSTITUTION, "§7.1 役割分担（と §7.2）" if name == "7.1" else f"{_label(name)} 役割",
         "編集する人（チャンネル主）は好き嫌いを評価するだけで、決めるのは管理者、という書き方のまま。"
         "部分の編集・サムネ・曲は編集する人が担当し、1人で編集できる形をめざす方針と食い違う",
         evidence=ev,
-        fix="読み合わせで、§7.1 の役割の書き方を今の担当に合わせるか、方針のほうを見直すかを決める（憲法は北原さんと協働）")]
+        fix=f"読み合わせで、{_label(name)} の役割の書き方を今の担当に合わせるか、方針のほうを見直すかを決める（憲法は北原さんと協働）")]
 
 
 # ---------------------------------------------------------------- c. 課金の API を使わない と 本番の経路
@@ -255,20 +276,21 @@ def metered_imports(root: Path) -> list[str]:
 def check_metered_api(root: Path) -> list[Finding]:
     out = []
     text = _read(root, CONSTITUTION)
-    sec = section(text, "5.2") if text else None
-    if sec is None:
-        out.append(_missing_marker("metered_api", CONSTITUTION, "憲法に §5.2（魂の継承）が見つからない"))
+    found = find_section(text, SOUL_SECTIONS) if text else None
+    if found is None:
+        out.append(_missing_marker("metered_api", CONSTITUTION, "憲法に 第5条（記録と学び）も §5.2（魂の継承）も見つからない"))
     else:
-        start, body = sec
+        name, start, body = found
         hits = [f"{start + i}行目: {_short(ln)}" for i, ln in enumerate(body, 1)
                 if re.search(r"Gemini|Vertex|google\.genai", ln)]
         if hits:
             out.append(Finding(
-                "metered_api", CONSTITUTION, "§5.2 魂の継承（Soul Narrative）",
+                "metered_api", CONSTITUTION,
+                "§5.2 魂の継承（Soul Narrative）" if name == "5.2" else f"{_label(name)} 記録と学び",
                 "魂の継承（哲学の抽出と統合）を Gemini で行う書き方のまま。定額と無料の範囲だけで作る決まりでは、"
                 "新しい仕組みに Gemini API を前提にしない。消さずに足す・哲学を継ぐという考えは残し、手段を置き換える必要がある",
                 evidence=hits,
-                fix="読み合わせで §5.2 の手段の書き方を決める（生の声の記録・好みカルテ・月1の分析は AI の API を呼ばない）"))
+                fix=f"読み合わせで {_label(name)} の手段の書き方を決める（生の声の記録・好みカルテ・月1の分析は AI の API を呼ばない）"))
     imports = metered_imports(root)
     if imports:
         out.append(Finding(
@@ -280,19 +302,20 @@ def check_metered_api(root: Path) -> list[Finding]:
     return out
 
 
-# ---------------------------------------------------------------- d. 後送にしても捨てない と 憲法 §7.3.3
+# ---------------------------------------------------------------- d. 後送にしても捨てない と 憲法 第4条（旧版 §7.3.3）
 
 
 _TRIGGER = re.compile(r"再開|再判定|きっかけ|resume", re.IGNORECASE)
 
 
-@check("defer_trigger", "後送にしても捨てない決まりと、憲法 §7.3.3 の後送の項目の再開のきっかけ")
+@check("defer_trigger", "後送にしても捨てない決まりと、憲法の後送の項目の再開のきっかけ（第4条、旧版 §7.3.3）")
 def check_defer_trigger(root: Path) -> list[Finding]:
     text = _read(root, CONSTITUTION)
-    sec = section(text, "7.3.3") if text else None
-    if sec is None:
-        return [_missing_marker("defer_trigger", CONSTITUTION, "憲法に §7.3.3（遵守義務）が見つからない")]
-    start, body = sec
+    found = find_section(text, DEFER_SECTIONS) if text else None
+    if found is None:
+        return [_missing_marker("defer_trigger", CONSTITUTION, "憲法に 第4条（使う人への約束）も §7.3.3（遵守義務）も見つからない")]
+    name, start, body = found
+    where = "§7.3.3 遵守義務" if name == "7.3.3" else f"{_label(name)} 使う人への約束"
     out = []
     gates = _gate_ids(root)
     for i, ln in enumerate(body, 1):
@@ -316,7 +339,7 @@ def check_defer_trigger(root: Path) -> list[Finding]:
             problems.append("「いまは作らない」とあり、後送の機能も含めて前倒しで作る今の方針と合っているか確かめる必要がある")
         if problems:
             out.append(Finding(
-                "defer_trigger", CONSTITUTION, f"§7.3.3 遵守義務（{no}行目）", "。".join(problems),
+                "defer_trigger", CONSTITUTION, f"{where}（{no}行目）", "。".join(problems),
                 level=level, evidence=ev,
                 fix="項目ごとに「何が起きたら再開するか」を1行ずつ書く案を作り、読み合わせに出す"))
     return out
@@ -395,7 +418,7 @@ def _git_commits_since(root: Path, since: str, path: str) -> int | None:
     return len([x for x in r.stdout.splitlines() if x.strip()])
 
 
-@check("manual_stale", "文書の体系（憲法 §24）と、ユーザーマニュアルの古さ")
+@check("manual_stale", "文書の体系（憲法 第7条、旧版 §24）と、ユーザーマニュアルの古さ")
 def check_manual_stale(root: Path) -> list[Finding]:
     rel = find_user_manual(root)
     if rel is None:

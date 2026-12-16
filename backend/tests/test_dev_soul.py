@@ -374,3 +374,54 @@ def test_cli_validate(clean_repo, capsys):
     _w(clean_repo, ds.PRINCIPLES_PATH, json.dumps({"principles": [_p(kind="x")]}, ensure_ascii=False))
     assert ds.main(["--root", str(clean_repo), "validate"]) == 1
     assert "NG" in capsys.readouterr().out
+
+
+# ---------------------------------------------------------------- 第6版（第N条）の形
+
+
+CONSTITUTION_V6 = """# 憲法（第6版）
+
+## 第3条 役割（旧 §7.1・§7.2）
+
+| 役割 | 人 | 受け持つこと |
+| --- | --- | --- |
+| 編集する人 | 美麗さん | 部分の直し、サムネ、曲を自分で決めて仕上げる |
+
+編集する人の「好き・嫌い」を先に学ぶ。
+
+## 第4条 使う人への約束（旧 §7.3・§15）
+
+| 状態 | 項目 |
+| --- | --- |
+| 後送 | O-12 外の基準との比べ（再開: 月1の分析が3回分たまったら） |
+| 後送 | A-1 起動の速さ（再開: 形B で問題になったら） |
+
+## 第5条 記録と学び（旧 §5.2）
+
+1. 消さずに足す。手段は生の声の記録、好みカルテ、月1の分析。
+
+## 第30条 ほか
+"""
+
+
+def test_v6_articles_are_found_and_clean(clean_repo):
+    _w(clean_repo, ds.CONSTITUTION, CONSTITUTION_V6)
+    for cid in ("owner_role", "metered_api", "defer_trigger"):
+        assert _run(clean_repo, cid) == [], cid
+
+
+def test_v6_finds_drift_under_article_names(clean_repo):
+    text = (CONSTITUTION_V6
+            .replace("手段は生の声の記録", "手段は Gemini による抽出")
+            .replace("| 後送 | A-1 起動の速さ（再開: 形B で問題になったら） |", "| 後送 | A-1 起動の速さ、A-5 の版 |"))
+    _w(clean_repo, ds.CONSTITUTION, text)
+    meter = _run(clean_repo, "metered_api")
+    assert [f.where for f in meter] == ["第5条 記録と学び"]
+    defer = _run(clean_repo, "defer_trigger")
+    assert len(defer) == 1 and defer[0].level == "ズレ" and defer[0].where.startswith("第4条 使う人への約束")
+
+
+def test_find_section_prefers_article_then_old_number():
+    assert ds.find_section("## 第3条 役割\nx\n### 7.1 旧\ny\n", ds.ROLE_SECTIONS)[0] == "第3条"
+    assert ds.find_section("### 7.1 旧\ny\n", ds.ROLE_SECTIONS)[0] == "7.1"
+    assert ds.find_section("## 第30条 ほか\n", ("第3条",)) is None
