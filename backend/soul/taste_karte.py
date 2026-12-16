@@ -225,8 +225,9 @@ def features(option: dict) -> tuple[dict[str, float], set[str]]:
         elif v not in (None, ""):
             tags.add(f"{k}={v}")
     tags |= {str(t) for t in option.get("tags") or [] if str(t).strip()}
-    if not nums and not tags and option.get("label"):
-        tags.add(f"label={option['label']}")
+    name = option.get("label") or option.get("text")
+    if not nums and not tags and name:
+        tags.add(f"label={name}")
     return nums, tags
 
 
@@ -316,13 +317,18 @@ def build(events: Iterable, *, person: str, customer: str = vl.DEFAULT_CUSTOMER,
             last_pick[(e.episode, e.about or e.text)] = e
     picks: dict[str, dict] = {}
     for (ep, qid), e in last_pick.items():
+        ans = e.extra.get("answer") if isinstance(e.extra.get("answer"), dict) else {}
+        if "value" in ans:  # スライダーの答えは候補の中から選んだものではないので、ここでは数えない
+            continue
         q = idx["ep"].get((ep, qid)) or (idx["q"][qid][0] if len(idx["q"].get(qid, [])) == 1 else None)
         sec = picks.setdefault(qid, {"title": e.text, "n": 0, "w": 0.0, "numeric": {}, "tags": {}, "evidence": []})
-        key = str(e.extra.get("option") or "")
+        key = str(ans.get("pick") or e.extra.get("option") or "")
         options = list((q or {}).get("options") or [])
-        chosen = next((i for i, o in enumerate(options) if key and str(o.get("key")) == key), None)
+        # 絵・曲の候補は key と label、文字の案（kind text）は id と text で持つ
+        chosen = next((i for i, o in enumerate(options) if key and str(o.get("key") or o.get("id") or "") == key), None)
         if chosen is None:
-            chosen = next((i for i, o in enumerate(options) if e.fix and o.get("label") == e.fix), None)
+            chosen = next((i for i, o in enumerate(options)
+                           if e.fix and (o.get("label") or o.get("text")) == e.fix), None)
         if chosen is None:  # 問いの控えが無い・合わない: 選んだ言葉だけを印にする
             if not e.fix:
                 continue
