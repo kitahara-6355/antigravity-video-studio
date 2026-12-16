@@ -193,6 +193,25 @@ def test_every_call_is_written_to_the_ledger(tmp_path):
     assert all(json.loads(line)["budget_id"] == "test" for line in lines)
 
 
+def test_the_model_that_answered_is_kept_when_it_is_not_the_one_asked_for(tmp_path):
+    """**頼んだ名前と答えた中身を分けて残す**（2026-10-19: `gemini-3.7-flash` を頼むと
+    `gemini-3.8-flash` が答えた。台帳には頼んだ名前しか無く、替わったことが記録から見えなかった）。"""
+    guard = _guard(tmp_path)
+    answered = _Response(_Usage(prompt=10))
+    answered.model_version = "gemini-3.8-flash"
+    same = _Response(_Usage(prompt=10))
+    same.model_version = "gemini-3.7-flash"
+
+    guard.after_call("gemini-3.7-flash", answered)
+    guard.after_call("gemini-3.7-flash", same)
+    guard.after_call("gemini-3.7-flash", _Response(_Usage(prompt=10)))
+
+    rows = [json.loads(line) for line in
+            (tmp_path / "ledger.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert rows[0]["model"] == "gemini-3.7-flash" and rows[0]["served"] == "gemini-3.8-flash"
+    assert "served" not in rows[1] and "served" not in rows[2]
+
+
 def test_the_budget_file_is_updated_with_the_actual_spend(tmp_path):
     """`spent_jpy` を実績で書き戻す（憲法第3条の「使ったら更新する」）。"""
     path = tmp_path / "budget.json"
@@ -666,6 +685,48 @@ def test_要約は再計算でも二重計上されない(tmp_path, monkeypatch)
     assert total == pytest.approx(0.3), f"要約を足している: {total}"
 
 
+def test_同じ実走を二度数えない(tmp_path):
+    """**R2 で1本の実走が台帳に2行書く**（提案で閉じ、書き出しで閉じ直す）。
+
+    後の行は前の分（所要時間・原価・呼び出し回数）を足し込んだ**総計**なので、
+    2行を別の実走として数えると本数が倍になり、1本あたりの見積もりが狂う。
+    R1-C2 が要求しているのは「1本あたり」なので、実走 ID で最後の行だけを見る。
+    """
+    lines = cost_guard._format_per_run([
+        {"run_id": "A", "status": "awaiting_approval", "duration_sec": 47.5,
+         "cost_jpy": 4.0, "calls": 2},
+        {"run_id": "A", "status": "degraded", "duration_sec": 57.5,
+         "cost_jpy": 4.0, "calls": 2},   # 承認の後に書き出して閉じ直した総計
+        {"run_id": "B", "status": "completed", "duration_sec": 100.0,
+         "cost_jpy": 2.0, "calls": 1},
+    ])
+    text = "\n".join(lines)
+
+    assert "1本あたり: 2 本" in text, text
+    assert text.count("A  ") == 1, "同じ実走が2回出ています"
+    assert "57.5 秒" in text and "47.5 秒" not in text, "提案までの途中の行を出しています"
+    assert "動画が出た 2 本の平均" in text
+    assert "78.8 秒" in text and "3.0000 円" in text
+
+
+def test_承認待ちのまま終わった実走は平均から外す():
+    """**まだ動画が出ていない。** 承認を待っている実走を平均に入れると、
+
+    「1本あたり」の所要時間と原価が、書き出し前の値で薄まる。
+    """
+    lines = cost_guard._format_per_run([
+        {"run_id": "A", "status": "awaiting_approval", "duration_sec": 47.5,
+         "cost_jpy": 4.0, "calls": 2},
+        {"run_id": "B", "status": "completed", "duration_sec": 100.0,
+         "cost_jpy": 2.0, "calls": 1},
+    ])
+    text = "\n".join(lines)
+
+    assert "動画が出た 1 本の平均" in text, text
+    assert "100.0 秒" in text and "2.0000 円" in text
+    assert "⏸" in text, "承認待ちだと分かる印が無い"
+
+
 def test_一部の工程が落ちた実行も1本あたりに数える():
     """**うまくいった回だけの平均は嘘になる。**
 
@@ -687,3 +748,81 @@ def test_一部の工程が落ちた実行も1本あたりに数える():
     assert "うち一部失敗 1 本" in text
     assert "150.0 秒" in text and "2.0000 円" in text
     assert "⚠（一部失敗）" in text, "degraded と completed を見た目で区別すること"
+
+
+# --- 台帳の置き場は毎回モジュール変数を見る（2026-08-27）----------------------
+
+
+def test_台帳の置き場を既定引数に焼き込まない(tmp_path, monkeypatch):
+    """**import 時に確定させると、テストの差し替えが効かない。**
+
+    `flush_to_budget` では同じ罠を直してあったが、`__init__` の
+    `ledger_path` に残っていた。実害が出た — CI run 33079706782 で
+    `test_shared/test_model_governance.py` の統治プロキシ系5件が
+    **本番の `.claude/cost_ledger.jsonl` に追記していた**。実費の記録に
+    テストの数字が混ざると「いくら使ったか」が分からなくなる。
+    """
+    退避先 = tmp_path / "cost_ledger.jsonl"
+    monkeypatch.setattr(cost_guard, "LEDGER_PATH", 退避先)
+
+    guard = cost_guard.CostGuard(limit_jpy=100.0)
+
+    assert guard.ledger_path == 退避先
+
+
+def test_明示した置き場は尊重する(tmp_path, monkeypatch):
+    monkeypatch.setattr(cost_guard, "LEDGER_PATH", tmp_path / "使われない.jsonl")
+    指定 = tmp_path / "こっち.jsonl"
+
+    guard = cost_guard.CostGuard(limit_jpy=100.0, ledger_path=指定)
+
+    assert guard.ledger_path == 指定
+
+
+# --- 降格の理由を台帳に残す（D-39・R2-C5・2026-09-26） -----------------------------
+
+
+def test_a_fallback_is_written_to_the_ledger_as_a_non_billing_row(tmp_path, monkeypatch):
+    """**なぜそのモデルになったか**は台帳に載る。課金の行ではないので `kind` で区別する。"""
+    guard = _guard(tmp_path)
+    monkeypatch.setattr(cost_guard, "_guard", guard)
+    monkeypatch.setenv("GOOGLE_API_KEY", "AIza-real-looking")   # ダミーキーでは台帳に触らない
+
+    cost_guard.record_fallback("gemini-3.6-flash", "gemini-3.5-flash-lite",
+                               reason="503:サーバー混雑", attempts=3, caller="proofread")
+
+    rows = [json.loads(line) for line in guard.ledger_path.read_text(encoding="utf-8").splitlines()]
+    assert len(rows) == 1
+    row = rows[0]
+    assert row["kind"] == "fallback"
+    assert row["requested"] == "gemini-3.6-flash" and row["model"] == "gemini-3.5-flash-lite"
+    assert row["reason"] == "503:サーバー混雑" and row["attempts"] == 3
+    assert row["caller"] == "proofread" and row["at"]
+    assert "jpy" not in row, "降格の行は課金の行ではない"
+
+
+def test_a_fallback_without_a_guard_is_not_written(tmp_path, monkeypatch):
+    """ダミーキー（ガード無し）では外部に出ないので、台帳にも触らない。"""
+    monkeypatch.setenv("GOOGLE_API_KEY", "dummy_key_for_ci")
+    monkeypatch.setattr(cost_guard, "_guard", None)
+    monkeypatch.setattr(cost_guard, "load_active_budget", lambda *a, **k: None)
+    monkeypatch.setattr(cost_guard, "LEDGER_PATH", tmp_path / "ledger.jsonl")
+
+    cost_guard.record_fallback("a", "b", reason="503", attempts=1, caller="t")
+
+    assert not (tmp_path / "ledger.jsonl").exists()
+
+
+def test_fallback_rows_are_not_counted_as_spend(tmp_path, monkeypatch):
+    guard = _guard(tmp_path)
+    guard.budget_id = "B"
+    monkeypatch.setattr(cost_guard, "_guard", guard)
+    monkeypatch.setenv("GOOGLE_API_KEY", "AIza-real-looking")
+    monkeypatch.setattr(cost_guard, "LEDGER_PATH", guard.ledger_path)
+    monkeypatch.setattr(cost_guard, "BUDGET_PATH", tmp_path / "budget.json")   # 本番の台帳に触らない
+    monkeypatch.setattr(cost_guard, "load_active_budget", lambda *a, **k: {"id": "B", "limit_jpy": 100})
+    cost_guard.record_fallback("a", "b", reason="429:枠枯渇", attempts=2, caller="t")
+
+    row = json.loads(guard.ledger_path.read_text(encoding="utf-8").splitlines()[0])
+    assert row["budget_id"] == "B"
+    assert cost_guard.reconcile_ledger() == 0.0

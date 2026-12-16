@@ -15,6 +15,9 @@ from agents.pipeline_types import PipelineStageWorker, PipelineContext, StageRes
 
 logger = logging.getLogger(__name__)
 
+# 合格させない欠陥（字幕の欠落など）があるときの上限。合格点 90 の下・ランク C
+BLOCKING_SCORE_CAP = 79
+
 
 class QualityGateWorker(PipelineStageWorker):
     """
@@ -45,6 +48,16 @@ class QualityGateWorker(PipelineStageWorker):
         start = time.time()
         score = 100  # 満点から減点方式
         feedback = []
+
+        # **台帳に載っている「まだ無い機能」を先に知る**（R1.5・2026-08-27）。
+        # 既に入っていれば尊重する（テストが差し替えられるように）。
+        if not hasattr(ctx, "declared_gaps"):
+            try:
+                from feature_gaps import declared_capabilities
+                ctx.declared_gaps = declared_capabilities()
+            except Exception as e:  # noqa: BLE001 — 台帳が読めなくても実行は止めない
+                logger.warning(f"⚠️ 実装不足項目の台帳を読めませんでした: {e}")
+                ctx.declared_gaps = set()
 
         # ━━━ META-01修正: FFprobe実測チェック (QualityGate v2) ━━━
         # プラグインチェックの前に、出力動画の物理的整合性を検証
@@ -143,6 +156,12 @@ class QualityGateWorker(PipelineStageWorker):
                 result = run_all_plugins(ctx, _tc)
                 score -= result["total_deductions"]
                 feedback.extend(result["feedback"])
+                # **欠陥は点数で薄めない**（2026-10-06 ユーザー指摘）。字幕の欠落が
+                # あっても他の項目が満点なら 90 点に届いてしまう。合格点の下に抑える
+                if result.get("blocking"):
+                    score = min(score, BLOCKING_SCORE_CAP)
+                    feedback.append(f"⛔ 合格させない欠陥があります: {', '.join(result['blocking'])}"
+                                    f"（{BLOCKING_SCORE_CAP}点以下に抑えました）")
             except ImportError:
                 # W6-C4-41仕様: ImportErrorはそのまま上流に伝播させる
                 raise
@@ -177,21 +196,53 @@ class QualityGateWorker(PipelineStageWorker):
             result = {"total_deductions": 100 - score, "feedback": feedback,
                       "category_report": [], "category_scores": {}}
 
+        # **0で床打ちすると「どれくらい悪いか」が消える**（R1.5・2026-08-27）。
+        # 実測では減点合計 -134（素点 -34）でも表示は 0 点で、改善しても数字が
+        # 動かなかった（品質改善ループ3周がまったく動かなかった原因の1つ）。
+        # `ctx.quality_score` の 0〜100 は消費側が多いので変えない。
+        # **素点は捨てずに記録と出力へ回す。**
+        raw_score = score
         score = max(0, min(100, score))
         rank = "S" if score >= 95 else "A" if score >= 90 else "B" if score >= 80 else "C"
         ctx.quality_score = score
+        # **ここでしか立たない**（R1.5-C4）。0.0 は実際に取りうる点なので、
+        # 「測った」を値ではなくこの旗で表す
+        ctx.quality_scored = True
         ctx.quality_feedback = feedback
+        # **落ちた検査を実行記録に残す**（R1.5-C4・19周目）。
+        # `run_all_plugins` の中でプラグインが落ちると、その項目の減点が
+        # 消えて**壊れているほど点が上がる**。`quality_scored` は
+        # 「採点しようとしたか」の旗なので、「**全項目を検査できたか**」は
+        # 別に持つ。ここが無いと「22項目を検査した 95点」と
+        # 「3項目が壊れていて残りだけで出た 95点」が区別できない。
+        落ちた検査 = result.get("failed_plugins", []) or []
+        ctx.quality_gate_report = {
+            "raw_score": raw_score,
+            "clamped": raw_score != score,
+            "deductions": 100 - raw_score,
+            "all_plugins_ran": result.get("all_plugins_ran", True),
+            "failed_plugins": 落ちた検査,
+        }
         # カテゴリ情報を直接ctxに保存（_build_resultで確実に取得するため）
         ctx.quality_category_report = result.get("category_report", [])
         ctx.quality_category_scores = result.get("category_scores", {})
 
         return StageResult(
             stage_name=self.name, success=score >= 90,
-            detail=f"スコア: {score}点 (ランク{rank})",
+            detail=(f"スコア: {score}点（素点 {raw_score}）(ランク{rank})"
+                    if raw_score != score else f"スコア: {score}点 (ランク{rank})"),
             data={
-                "score": score, "rank": rank, "feedback": feedback,
+                # **出所を名乗る**（R1.5-C4b・26周目）。この data は進捗通知を経て
+                # `GET /api/pipeline/status` の `stages[].data` にそのまま出る。
+                # ここまで来たら実際に採点している（`ctx.quality_scored` と同じ意味）
+                "scored": True,
+                "score": score, "raw_score": raw_score,
+                "rank": rank, "feedback": feedback,
                 "category_report": ctx.quality_category_report,
                 "category_scores": ctx.quality_category_scores,
+                # 画面まで届かせる（R1.5-C4・19周目）
+                "all_plugins_ran": result.get("all_plugins_ran", True),
+                "failed_plugins": 落ちた検査,
             },
             duration_seconds=round(time.time() - start, 1),
         )
@@ -265,15 +316,24 @@ class QualityGateWorker(PipelineStageWorker):
             target_minutes = 0
         target_sec = target_minutes * 60
 
+        # **目標尺が素材の尺から決まったときは、SmartCut の計画尺と照らす。**
+        # 素材の尺は「出来上がりの長さ」ではない — 無音を詰めれば必ず短くなる。
+        # 43分の素材から発話 37分を残した実走で、正しく詰めたのに -50 点だった（2026-10-05）
+        expected_label = f"目標{target_minutes}分"
+        planned = getattr(ctx, "planned_output_sec", None)
+        if getattr(ctx, "target_auto", False) and planned:
+            target_sec = planned
+            expected_label = f"計画{planned/60:.1f}分（目標は素材から自動）"
+
         if target_sec > 0 and actual_duration > 0:
             diff_min = abs(actual_duration - target_sec) / 60
             if diff_min > 5:
                 failures.append({
-                    "message": f"出力尺異常: {actual_duration/60:.1f}分 (目標{target_minutes}分, 差{diff_min:.1f}分)",
+                    "message": f"出力尺異常: {actual_duration/60:.1f}分 ({expected_label}, 差{diff_min:.1f}分)",
                     "deduction": 50
                 })
             elif diff_min > 3:
-                warnings.append(f"出力尺やや乖離: {actual_duration/60:.1f}分 (目標{target_minutes}分)")
+                warnings.append(f"出力尺やや乖離: {actual_duration/60:.1f}分 ({expected_label})")
 
         # QV-02: 出力尺がRAW合計尺を超えていないか
         # (SmartCutで短くなるべきなのに長くなっていたら明らかなバグ)
@@ -323,6 +383,17 @@ class QualityGateWorker(PipelineStageWorker):
         Returns:
             {"failures": [{"message": str, "deduction": int}], "warnings": [str]}
         """
+        # **本線に無い機能を減点しない**（R1.5・2026-08-27 ユーザー決定）。
+        # 本線にサムネイル工程は無いので、減点し続けると品質ゲートは
+        # **原理的に閾値へ到達できない**。台帳に載っている間は「やっていない」
+        # として `skipped_features` に出す。実装したら台帳から消え、
+        # **その瞬間からゲートが本気で見はじめる。**
+        if "thumbnail" in getattr(ctx, "declared_gaps", set()):
+            未実装 = "サムネイル（未実装）"
+            if 未実装 not in ctx.skipped_features:
+                ctx.skipped_features.append(未実装)
+            return {"failures": [], "warnings": [f"⬜ {未実装}。台帳に載っています"]}
+
         try:
             from PIL import Image, UnidentifiedImageError
         except ImportError as ie:

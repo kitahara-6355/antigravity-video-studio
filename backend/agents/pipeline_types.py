@@ -111,6 +111,28 @@ class PipelineContext:
     """パイプライン全体で共有するコンテキスト"""
     video_path: str
     target_minutes: int = 20
+    # **目標尺が素材の尺から決まったか**（CLI の既定）。そのとき目標尺は「素材の長さ」で
+    # あって「出来上がりの長さ」ではない — 無音を詰めれば必ず短くなる
+    target_auto: bool = False
+    # SmartCut が残すと決めた区間の合計（秒）。レンダリングと同じ規則で結合した値
+    planned_output_sec: Optional[float] = None
+    # SmartCut が残すと決めた区間（素材の秒・`cut_plan`）。切る所は声の切れ目に寄せてあり、
+    # 冒頭のあいさつ・紹介はつないである。プレビューはこの区間で切る（空なら字幕の区間から決める）
+    cut_ranges: list = field(default_factory=list)
+    # 文字起こしで「音はあるが発話ではない」と確認した区間（素材の秒）。品質ゲートの欠落検知が除外する
+    verified_quiet: list = field(default_factory=list)
+    # 文字起こしの段階で測った欠落（coverage.CoverageReport.to_dict()）。文字の薄さはここでだけ測る
+    transcript_coverage: Optional[dict] = None
+    # 校閲（AI）が分けて再実行しても失敗した字幕の範囲 [開始, 終了)。品質ゲートが合格させない
+    proofread_failed_ranges: list = field(default_factory=list)
+    # 文字起こしで3回目でも決まらなかった食い違い（`transcript_fusion.heard_hints`）。校閲（AI）に
+    # 「別の音声認識の聞き取り」として渡し、前後の流れで決めさせる
+    heard_hints: list = field(default_factory=list)
+    # 文字起こしの2回目（いまの区切り方・前の区切り方）の行。校閲の後に、2回目が別の字を書いた所を
+    # 本文と並べて選び直す（`transcript_fusion.split_spots`）
+    second_readings: list = field(default_factory=list)
+    # 人が通しで見て直した字幕の台帳（`subtitle_engine.review_ledger`）のパス。校閲の後・整形の前に当てる
+    review_ledger: str = ""
     session_id: str = ""
     started_at: str = ""
     segments: List[Segment] = field(default_factory=list)
@@ -118,6 +140,17 @@ class PipelineContext:
     preview_path: Optional[str] = None
     final_path: Optional[str] = None
     quality_score: int = 0
+    # **`quality_score` の 0 は「未計測」ではない**（R1.5-C4・9周目の指摘）。
+    # 既定が 0 なので、品質ゲートが一度も走らなくても「0点」がそのまま
+    # `_build_result` を通り、`GET /api/pipeline/report` の「総合スコア: 0.0点」や
+    # UI の「0点・❌不合格」になっていた。**条件文が名指しする
+    # 「常に 0.0 になる quality_score」そのもの。**
+    #
+    # 0 は実際に取りうる点なので、値の側で「無い」を表そうとすると必ず
+    # 取り違える（8周目に入れた `None` 判定は、生産側が 0 を出すので
+    # **本番から到達できなかった**）。**「測ったかどうか」を別に持つ。**
+    # 立てるのは `QualityGateWorker` だけ。
+    quality_scored: bool = False
     quality_feedback: List[str] = field(default_factory=list)
     metadata: Dict = field(default_factory=dict)
     stage_results: List[StageResult] = field(default_factory=list)
@@ -129,7 +162,18 @@ class PipelineContext:
     warnings: List[str] = field(default_factory=list)
     # T-031: 品質ゲート実効化 — レンダリングモード制御
     render_mode: str = "production"  # production / safe / force
+    # D-47: 書き出しで**実際に使った**エンコードの設定（mode・encode・args・fallback）。
+    # 立てるのは RenderWorker だけ。書き出しの記録（export.json）に載る
+    render_encode: Optional[Dict] = None
+    # 書き出しで**実際に敷いた** BGM（どこから・ファイル名・曲名・出どころ・仮の曲か）。敷いていなければ None。
+    # 立てるのは RenderWorker だけ。書き出しの記録（export.json）に載る
+    render_bgm: Optional[Dict] = None
+    # D-04: 品質改善ループを回した結果（回数・点の推移・効いたか・止めた理由）。提案に載る
+    quality_loop: Optional[Dict] = None
     quality_gate_report: Optional[Dict] = None
+    # R2-C1: この実行の記録の置き場（承認はここにある）。**書き出す worker が門を引くのに使う。**
+    # 指せないときは承認を確かめられないので書き出さない（fail-closed）
+    run_dir: Optional[str] = None
 
 
 # ============================================================

@@ -66,7 +66,17 @@ from agents.workers import (  # noqa: F401 — re-export
     YouTubeOptWorker,
 )
 
-from backend.revenue.run_record import RunRecorder
+from backend.revenue.approval_gate import (
+    APPROVAL,
+    EXPORT,
+    PROPOSAL,
+    STATUS_AWAITING_APPROVAL,
+    disclosure_output_problem,
+    export_allowed,
+    write_export,
+    write_proposal,
+)
+from backend.revenue.run_record import RUNS_DIR, RunRecorder
 
 
 # ============================================================
@@ -87,6 +97,9 @@ class _StageFailed(RuntimeError):
 # 工程名（記録に残る安定した名前）と、**モデルの出どころ**。
 # 段（tier）に紐づけるのが正で、モデル名の直書きはしない — 直書きだと
 # 入替のたびに全工程を書き換えることになる。
+# 工程が AI の応答を捨てたときに `skipped_features` へ積む印（`_ai_produced` と同じ語）
+STAGE_AI_MARKS: Dict[str, str] = {"proofread": "AI校閲", "youtube_opt": "YouTube最適化"}
+
 STAGE_RECORD: Dict[str, tuple] = {
     "TranscribeWorker": ("transcribe", {"model": "local:whisper"}),
     "ProofreadWorker": ("proofread", {"task": "proofreader"}),
@@ -117,6 +130,31 @@ FATAL_STAGES = {STAGE_RECORD[w][0] for w in FATAL_WORKERS}
 # 言うのが「偽の success」そのものなので、R1.5-C1 で作り直した。
 STATUS_COMPLETED = "completed"
 STATUS_DEGRADED = "degraded"
+
+
+def _transcribe_engine_or_none() -> Optional[str]:
+    """記録の宣言に使うエンジン。値が不正なら `None`（工程側が理由つきで落とす）。"""
+    from agents.workers.transcribe_worker import transcribe_engine
+    try:
+        return transcribe_engine()
+    except ValueError:
+        return None
+
+
+def _merge_intermediates(before: list, after: list) -> list:
+    """提案まで（`before`）と書き出し（`after`）の中間成果物の使われ方を合わせる。
+
+    書き出しは提案から組み立て直した文脈で動くので、そこで数え直すと、提案までに
+    プレビューが使った字幕が「使われていない」に化ける（R1.5-C3 の門が落ちる）。
+    **作られたかは提案までの値、使われたかは「どちらかで使われた」。**
+    """
+    after_by = {r.get("name"): r for r in after}
+    merged = [{**row, "consumed": bool(row.get("consumed")
+                                       or after_by.get(row.get("name"), {}).get("consumed"))}
+              for row in before]
+    names = {r.get("name") for r in before}
+    merged += [r for r in after if r.get("name") not in names]
+    return merged
 
 
 # ============================================================
@@ -155,8 +193,15 @@ class PipelineCoordinator:
         self.runs_dir: Optional[Path] = None
         self.ledger_path: Optional[Path] = None
         self._recorder: Optional[RunRecorder] = None
+        # AI が作ったメタデータの置き場（R1.5-C3）
+        self._sidecar_path: Optional[str] = None
+        self._quality_sidecar_path: Optional[str] = None
         # 工程名 → 最後の試行が通ったか。**リトライで通ったものは失敗にしない**
         self._outcomes: Dict[str, bool] = {}
+        # 書き出し（承認の後）で記録を閉じ直すとき、提案までの中間成果物の使われ方と
+        # 提案までに落ちた工程。閉じ直しで消さない（R1.5-C1b・C3 を割らない）
+        self._intermediates_before: Optional[list] = None
+        self._failed_before: Optional[list] = None
 
     # --- 実行記録 -----------------------------------------------------------
 
@@ -165,6 +210,10 @@ class PipelineCoordinator:
         """記録に残す工程名と、モデルの出どころ、再開に要る入力。"""
         name, source = STAGE_RECORD.get(
             type(worker).__name__, (type(worker).__name__, {}))
+        if isinstance(worker, TranscribeWorker) and _transcribe_engine_or_none() == "gemini":
+            # **Gemini 音声入力の実走は段から引く**（R2.5-C4）。Whisper に切り替わったら
+            # 台帳に Gemini の呼び出しが残らず、記録の実測との食い違いで見える
+            source = {"task": "transcription"}
         return name, {
             **source,
             "stage_input": {
@@ -262,8 +311,46 @@ class PipelineCoordinator:
         name, kwargs = self._stage_args(worker, ctx)
         result: Optional[StageResult] = None
         try:
-            with self._recorder.stage(name, **kwargs):
+            with self._recorder.stage(name, **kwargs) as entry:
+                before = list(ctx.skipped_features)
+                warn_before = list(getattr(ctx, "warnings", None) or [])
                 result = await worker.execute(ctx)
+                # **AI の応答を捨ててスタブに替えた工程を記録に残す**（R2-C5 検証2周目の R1）。
+                # worker は `skipped_features` に印（「AI校閲(Gemini)」など）を積むだけで、
+                # 記録は「宣言どおり」のままだった — 提案はそのモデルが出したものではない
+                印 = STAGE_AI_MARKS.get(name)
+                # **採用した AI の出力の件数**（2026-09-26 ユーザー決定: 宣言どおりは証拠で決める）
+                採用 = (getattr(ctx, "ai_accepted", None) or {}).get(印) if 印 else None
+                if 採用 is not None:
+                    entry["ai_accepted"] = int(採用)
+                # 控えから使った直し（校閲・2026-10-08）はこの回に呼んでいないので台帳に出ない。
+                # どのモデルの直しかを記録で追えるよう、行数とモデルを残す
+                data = getattr(result, "data", None) or {}
+                if isinstance(data, dict) and int(data.get("memo_hits") or 0) > 0:
+                    entry["memo"] = {"rows": int(data["memo_hits"]),
+                                     "models": list(data.get("memo_models") or [])}
+                # 別の聞き取り（2026-10-15）: 文字起こしで決まらなかった所を本文と並べてどう選び、
+                # 校閲がいくつ採ったか。どの直しが認識の字から来たかを記録で追えるようにする
+                if isinstance(data, dict) and isinstance(data.get("heard"), dict) and data["heard"].get("given"):
+                    entry["heard"] = data["heard"]
+                # 2回目の起こしが割れた所（2026-10-15）: 校閲の後の文と並べてどう選び、いくつ字を置いたか
+                if isinstance(data, dict) and isinstance(data.get("split"), dict) and data["split"].get("given"):
+                    entry["split"] = data["split"]
+                # 人の直し（校正台帳・2026-10-17）: どの台帳のどの直しが当たり、どれが当たらなかったか。
+                # キャッシュ無しで作り直したとき、人が見直す所を記録から引けるようにする
+                if isinstance(data, dict) and isinstance(data.get("review"), dict) and data["review"].get("ledger"):
+                    entry["review"] = data["review"]
+                # 品質の点数と講評（2026-10-18）: 承認待ちで止まった回は、動画の隣に講評が残らない
+                # （書き出した後だけ）。なぜその点数なのかを工程の記録から引けるようにする
+                if isinstance(data, dict) and data.get("scored") and isinstance(data.get("feedback"), list):
+                    entry["quality"] = {k: data[k] for k in
+                                        ("score", "raw_score", "rank", "feedback", "category_scores")
+                                        if k in data}
+                if 印 and any(印 in s for s in ctx.skipped_features if s not in before):
+                    entry["ai_skipped"] = True
+                elif 印 and any(印 in w for w in (getattr(ctx, "warnings", None) or []) if w not in warn_before):
+                    # 一部のバッチだけ捨てた（警告に印）— モデルの出力と元の字幕が混ざっている（3周目の m1）
+                    entry["ai_partial"] = True
                 if result is None or not result.success:
                     raise _StageFailed(
                         f"{name}: "
@@ -330,6 +417,52 @@ class PipelineCoordinator:
             if data:
                 msg["data"] = data
             await self._ws_broadcast(msg)
+
+    async def _notify_retry(self, worker: PipelineStageWorker, qi: int, ctx) -> None:
+        """品質改善ループの「やり直し」を知らせる（R1.5-C4b・27周目）。
+
+        **見出しに前回の点数が載るので、data で出所を名乗る。** 未採点の実走では
+        `quality_score` は既定値の 0 のまま（測った 0点ではない）なので、
+        `scored` が無いと「0点だった」と読めてしまう。C4b の門もここを呼ぶ。
+        """
+        await self._notify(
+            worker, "retrying",
+            f"品質改善 {qi}/{self.MAX_QUALITY_RETRIES} (前回:{ctx.quality_score}点)", -1,
+            {"scored": bool(getattr(ctx, "quality_scored", False)), "score": ctx.quality_score})
+
+    async def _notify_quality_blocked(self, ctx) -> None:
+        """品質不合格を WebSocket で知らせる（T-033）。
+
+        **出所を名乗る**（R1.5-C4b・27周目）。この経路は GET には出ないので
+        C4b の門は測れない（台帳の `excluded_transports` に理由を書いてある）。
+        未採点の実走でも `quality_score` の 0 がそのまま流れるため、`scored` を添える。
+        """
+        if not self._ws_broadcast:
+            return
+        await self._ws_broadcast({
+            "type": "quality_gate_blocked",
+            "scored": bool(getattr(ctx, "quality_scored", False)),
+            "score": ctx.quality_score,
+            "threshold": 90,
+            "feedback": ctx.quality_feedback[:5],
+            "render_mode": "safe",
+            # **強制書き出しは廃止した**（R2-C1）。出すなら承認を通す
+            "force_render_available": False,
+        })
+
+    async def _notify_result(self, worker: PipelineStageWorker, result: StageResult):
+        """工程の結果を通知する（直列・並列の両方がここを通る）。
+
+        **失敗でも data を渡す**（R1.5-C4b・26周目）。品質ゲートは 90 点未満だと
+        失敗として返るが、`detail` には「スコア: 85点」が載る。以前は失敗のときだけ
+        data を落としていたので、`GET /api/pipeline/status` の工程には点数だけが
+        出所の印（data の `scored`）なしで残っていた。data を持たない失敗は従来どおり。
+        C4b の門もこの関数を呼んで工程の進み方を再現する。
+        """
+        if result.success:
+            await self._notify(worker, "completed", result.detail, 100, result.data)
+        else:
+            await self._notify(worker, "error", result.detail, -1, result.data or None)
 
     # ============================================================
     # Harness ヘルパー（グレースフル初期化）
@@ -582,15 +715,15 @@ class PipelineCoordinator:
         # 並列ステージ (S4 || S5 || S6)
         await self._execute_parallel_stages(ctx, harness, perf_manager)
 
-        # 最終ステージ (品質ゲート連動 T-031)
-        await self._execute_final_rendering_stage(ctx, harness, perf_manager)
-
         # 品質ゲート: Evaluator-Optimizer (並列実行結果から取得)
+        # **書き出しの前に回す**（D-41・R2-C1）。以前は書き出しの後に回っていて、
+        # ループで合格しても書き出しは不合格のときの safe モードのまま残っていた。
+        # 承認の対象は、ループを終えた後の動画。
         await self._optimize_quality(ctx, harness, perf_manager)
 
         # ━━━ 4.5 失敗を握り潰さない（R1.5-C1）━━━
         # **落ちた工程があるのに "completed" を返さない。** 直列で中断するのは
-        # 文字起こしだけで、校閲・スマートカット・メタデータ・品質・レンダリングの
+        # 文字起こしだけで、校閲・スマートカット・メタデータ・品質の
         # 失敗はここまで素通りしていた。宣言済みの例外（プレビュー）は除く。
         致命, 劣化 = self._settle_outcomes(ctx)
         if 致命:
@@ -600,29 +733,204 @@ class PipelineCoordinator:
                 ctx, "error", total_start,
                 f"工程が失敗しました: {'、'.join(致命)}")
 
-        # 落ちた工程はあるが動画は作れた場合。**完走とは呼ばない。**
-        final_status = STATUS_DEGRADED if 劣化 else STATUS_COMPLETED
-
-        # ━━━ 5. パイプライン後処理 ━━━
+        # ━━━ 5. 視聴維持のリスクは**承認の前**に出す ━━━
+        # 人が見て決める材料なので提案に載せる。書き出しの文脈は提案から組み立て直す
+        # ので、ここで回さないと区間（segments）を持たないまま分析することになる。
         retention_report = await self._run_retention_analysis(ctx)
         if retention_report:
             ctx.stage_results.append(retention_report)
 
-        # DreamEngine 学習フック
-        await self._trigger_dream_learning(ctx)
+        # ━━━ 6. 書き出さずに提案で止まる（R2-C1）━━━
+        # **承認していない動画は書き出せない。** 人がプレビューを見て承認し、
+        # `python -m backend.revenue.approval_gate --export <run_id>` で書き出す。
+        # 書き出しと学習（完成した動画から学ぶ）は承認の後（`export`）で行う。
+        proposal_path = self._write_proposal(ctx, 劣化)
+        if proposal_path is None:
+            # 残せなかった提案は承認も書き出しもできない。**承認待ちのまま
+            # 放置される実走を作らない。**
+            self._finalize_harness(harness, ctx, "error")
+            self._close_recorder(ctx, "failed")
+            return self._build_result(
+                ctx, "error", total_start,
+                "提案を残せませんでした（承認も書き出しもできません）")
 
-        # ━━━ 6. Harness 完了処理 ━━━
+        # ━━━ 7. Harness 完了処理 ━━━
         self._finalize_harness(harness, ctx, "ok")
 
-        # ━━━ 7. パフォーマンスバジェットレポート保存 (PB-01) ━━━
+        # ━━━ 8. パフォーマンスバジェットレポート保存 (PB-01) ━━━
         perf_report_data = self._save_performance_report(ctx, perf_manager)
 
-        self._close_recorder(ctx, final_status)
+        run_id = self._recorder.run_id if self._recorder else None
+        self._close_recorder(ctx, STATUS_AWAITING_APPROVAL)
 
-        result = self._build_result(ctx, final_status, total_start)
+        result = self._build_result(ctx, STATUS_AWAITING_APPROVAL, total_start)
+        result["run_id"] = run_id
+        result["proposal_path"] = proposal_path
         if perf_report_data:
             result["performance_budget"] = perf_report_data
         return result
+
+    def _write_proposal(self, ctx: PipelineContext, degraded=()) -> Optional[str]:
+        """提案を実行記録の隣に残す（R2-C1）。残せなかったら `None`（呼び出し側が失敗にする）。"""
+        recorder = self._recorder
+        if recorder is None:
+            return None
+        try:
+            write_proposal(
+                recorder.dir, ctx, run_id=recorder.run_id,
+                models_used=recorder.models_so_far(),
+                degraded_stages=list(degraded),
+                quality_detail={
+                    "feedback": list(getattr(ctx, "quality_feedback", None) or []),
+                    "category_scores": getattr(ctx, "quality_category_scores", None) or {},
+                    "raw_score": (ctx.quality_gate_report or {}).get("raw_score"),
+                })
+            return str(recorder.dir / PROPOSAL)
+        except Exception as e:  # noqa: BLE001 — 記録の失敗で実行を落とさない
+            logger.warning(f"⚠️ 提案を残せませんでした: {e}")
+            return None
+
+    # --- 書き出し（承認の後・R2-C1） ----------------------------------------------
+
+    async def export(self, run_id: str) -> Dict:
+        """**承認された提案を書き出す**（R2-C1）。承認が無ければ書き出さない。
+
+        本線（`execute`）は提案で止まる。人がプレビューを見て承認した後にこれを呼ぶ
+        （`python -m backend.revenue.approval_gate --export <run_id>`）。同じ実行の記録に
+        書き出しの工程を足し、completed / degraded で閉じ直す。
+        **断ったときは記録に触らない** — 実走は承認待ちのまま残る。
+        """
+        total_start = time.time()
+        runs_dir = Path(self.runs_dir or os.getenv("AVS_RUNS_DIR") or RUNS_DIR)
+        run_dir = runs_dir / run_id
+
+        def _断る(why: str) -> Dict:
+            logger.warning(f"🚫 書き出しません: {why}")
+            return {"status": "error", "error": why, "run_id": run_id, "final_path": None}
+
+        if (run_dir / EXPORT).exists():
+            return _断る(f"書き出し済みです: {run_dir / EXPORT}")
+        # **同じ実走を重ねて書き出さない**（2026-09-26・gate-verifier 7周目の F2）。
+        # 書き出し中の印を排他的に作る。落ちて印が残ったら、確かめてから消す
+        lock = run_dir / ".export.lock"
+        try:
+            fd = os.open(str(lock), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        except FileExistsError:
+            return _断る(f"書き出し中です（{lock} がある。前の書き出しが落ちたなら、確かめてから消す）")
+        except FileNotFoundError:
+            return _断る(f"実行記録がありません: {run_dir}")
+        os.write(fd, str(os.getpid()).encode())
+        os.close(fd)
+        try:
+            return await self._export_locked(run_id, run_dir, total_start, _断る)
+        finally:
+            lock.unlink(missing_ok=True)
+
+    async def _export_locked(self, run_id: str, run_dir: Path, total_start: float, _断る) -> Dict:
+        """書き出しの本体（`export` が書き出し中の印を持っている間だけ呼ぶ）。"""
+        runs_dir = run_dir.parent
+        # **印の中でも書き出し済みかを確かめ直す**（2026-09-26・gate-verifier 8周目）。
+        # 印の外の確認と印を取る間に先の書き出しが終わる（`export.json` を書いて印を消す）と、
+        # 同じ実走をもう一度書き出していた。外の確認は早く断るためだけに残す
+        if (run_dir / EXPORT).exists():
+            return _断る(f"書き出し済みです: {run_dir / EXPORT}")
+        ok, why = export_allowed(run_dir)
+        if not ok:
+            return _断る(why)
+
+        proposal = json.loads((run_dir / PROPOSAL).read_text(encoding="utf-8"))
+        approval = json.loads((run_dir / APPROVAL).read_text(encoding="utf-8"))
+        ctx = self._context_from_proposal(proposal, approval, run_dir)
+        # **worker も自分で門を引く**（R2-C1）。どの実行の承認を見ればよいかを渡す
+        ctx.run_dir = str(run_dir)
+
+        self._outcomes = {}
+        self._sidecar_path = None
+        self._quality_sidecar_path = None
+        try:
+            kwargs: Dict[str, Any] = {"runs_dir": runs_dir}
+            if self.ledger_path is not None:
+                kwargs["ledger_path"] = Path(self.ledger_path)
+            self._recorder = RunRecorder.reopen(run_id, **kwargs)
+        except Exception as e:  # noqa: BLE001 — 開き直せない記録には書き出さない
+            return _断る(f"実行記録を開き直せませんでした: {e}")
+        before = self._recorder.record
+        self._intermediates_before = list(before.get("intermediates") or [])
+        self._failed_before = list((before.get("health") or {}).get("failed_stages") or [])
+
+        try:
+            # 最終ステージ (品質ゲート連動 T-031)。モードは提案の品質（ループの後）で決まる
+            await self._execute_final_rendering_stage(ctx, None, None)
+            致命, 劣化 = self._settle_outcomes(ctx)
+            if 致命:
+                self._close_recorder(ctx, "failed")
+                return self._build_result(
+                    ctx, "error", total_start, f"工程が失敗しました: {'、'.join(致命)}")
+
+            # **開示が出力に載らなければ書き出しを止める**（R2-C3・2026-09-26・9周目の C3-1）。
+            # サイドカーは「書けなくても実行は止めない」作りなので、I/O（容量不足・権限・パス長）で
+            # 落ちると開示の無い完成品が completed で置き場に残っていた。書いた後に確かめ、
+            # 欠けていたら完成品ごと捨てて失敗で閉じる（`export.json` は書かない）
+            self._sidecar_path = self._write_metadata_sidecar(ctx)
+            # 完成品が無ければ置き場に出るものも無い（`--gate` が「書き出した動画が無い」で落とす）
+            欠け = (disclosure_output_problem(Path(ctx.final_path), self._sidecar_path)
+                    if ctx.final_path else None)
+            if 欠け:
+                for 捨てる in (ctx.final_path, self._sidecar_path):
+                    if 捨てる:
+                        Path(捨てる).unlink(missing_ok=True)
+                ctx.final_path = None
+                self._sidecar_path = None
+                self._close_recorder(ctx, "failed")
+                return self._build_result(
+                    ctx, "error", total_start,
+                    f"開示を載せるサイドカーを出力できなかったので書き出しを止めました（完成品は捨てた）: {欠け}")
+
+            # 学習は**完成した動画から**学ぶので書き出しの後（retention 分析は提案の段）
+            await self._trigger_dream_learning(ctx)
+
+            # 前半で落ちた工程があれば、書き出しても完走とは呼ばない（R1.5-C1b）
+            final_status = (STATUS_DEGRADED if (劣化 or proposal.get("degraded_stages"))
+                            else STATUS_COMPLETED)
+            self._close_recorder(ctx, final_status)
+            write_export(run_dir, final_path=ctx.final_path,
+                         metadata_sidecar=self._sidecar_path,
+                         quality_sidecar=self._quality_sidecar_path,
+                         render_mode=ctx.render_mode,
+                         encode=ctx.render_encode,
+                         bgm=ctx.render_bgm)
+        finally:
+            self._intermediates_before = None
+            self._failed_before = None
+
+        result = self._build_result(ctx, final_status, total_start)
+        result["run_id"] = run_id
+        return result
+
+    def _context_from_proposal(self, proposal: dict, approval: dict,
+                               run_dir: Path) -> PipelineContext:
+        """提案から書き出しの文脈を組み立てる。**メタデータは人が承認した現物**を使う。"""
+        ctx = PipelineContext(video_path=proposal["video_path"],
+                              session_id=proposal.get("session_id") or "")
+        ctx.preview_path = (proposal.get("preview") or {}).get("path")
+        quality = proposal.get("quality") or {}
+        ctx.quality_score = quality.get("score", 0)
+        ctx.quality_scored = bool(quality.get("scored"))
+        detail = proposal.get("quality_detail") or {}
+        ctx.quality_feedback = list(detail.get("feedback") or [])
+        ctx.quality_category_scores = dict(detail.get("category_scores") or {})
+        if detail.get("raw_score") is not None:
+            ctx.quality_gate_report = {"raw_score": detail["raw_score"]}
+        ctx.skipped_features = list(proposal.get("skipped_features") or [])
+        ctx.warnings = list(proposal.get("warnings") or [])
+        metadata: Dict[str, Any] = {}
+        for out in proposal.get("ai_outputs") or []:
+            if out.get("name") == "youtube_metadata":
+                metadata = json.loads((run_dir / out["working"]).read_text(encoding="utf-8"))
+        # 開示（R2-C3）: 承認のときに人が決めた判断を、手動投稿用のメタデータに入れる
+        metadata["ai_disclosure"] = approval["ai_disclosure"]
+        ctx.metadata = metadata
+        return ctx
 
     # --- 実行記録の開閉 -----------------------------------------------------
 
@@ -630,6 +938,8 @@ class PipelineCoordinator:
         """記録を開く。**開けなくても実行は続ける**（記録は実行を止めない）。"""
         self._recorder = None
         self._outcomes = {}
+        self._sidecar_path = None
+        self._quality_sidecar_path = None
         try:
             kwargs = {"inputs": {
                 "video_path": ctx.video_path,
@@ -651,13 +961,130 @@ class PipelineCoordinator:
         except Exception as e:  # noqa: BLE001 — 記録の失敗で実行を落とさない
             logger.warning(f"⚠️ 実行記録を開けませんでした: {e}")
 
+    def _write_sidecar(self, ctx: PipelineContext, 拡張子: str,
+                       中身: dict | None) -> Optional[str]:
+        """**AI が作ったものを捨てない**（R1.5-C3）。最終動画の隣に置く。
+
+        空のときは作らない（**空のファイルを置いて「使った」と言わない**）。
+        """
+        if not 中身 or not ctx.final_path:
+            return None
+        try:
+            横 = Path(ctx.final_path).with_suffix(拡張子)
+            横.write_text(json.dumps(中身, ensure_ascii=False, indent=2),
+                          encoding="utf-8")
+            logger.info(f"📝 {横}")
+            return str(横)
+        except Exception as e:  # noqa: BLE001 — 書けなくても実行は止めない
+            logger.warning(f"⚠️ {拡張子} を書き出せませんでした: {e}")
+            return None
+
+    def _ai_produced(self, ctx: PipelineContext, stage: str, 印: str) -> bool:
+        """**その工程の AI が実際に何かを出したか**（R1.5-C3）。
+
+        `bool(ctx.segments)` のような「下流に何か入っているか」では測れない。
+        文字起こし（`local:whisper`）が入れたものを校閲（AI）の成果と
+        取り違える（2026-08-27・gate-verifier の指摘 N-2）。
+        **工程が通り、かつ AI がスキップされていないこと**を見る。
+        中身があることは呼び出し側で併せて確かめる（AI は動いたが空だった、
+        という場合を「生まれた」に数えない）。
+        """
+        if not self._outcomes.get(stage):
+            return False
+        return not any(印 in s for s in ctx.skipped_features)
+
+    def _write_metadata_sidecar(self, ctx: PipelineContext) -> Optional[str]:
+        """**AI が作ったメタデータを捨てない**（R1.5-C3・2026-08-27 ユーザー決定）。
+
+        `youtube_opt` の titles / tags / description は `ctx.metadata` に入るだけで、
+        CLI 実行では戻り値ごと消えていた。**消費者の YouTube 投稿が未実装**
+        （`backend/config/feature_gaps.json` の `youtube_upload`）だから。
+
+        投稿が未実装な以上、**いまの現実は手動投稿**。そのまま貼れる形で
+        最終動画の隣に置く。空のときは作らない（**空のファイルを置いて
+        「使った」と言わない**）。
+        """
+        return self._write_sidecar(ctx, ".youtube.json", ctx.metadata)
+
+    def _write_quality_sidecar(self, ctx: PipelineContext) -> Optional[str]:
+        """**なぜその点数なのかを残す**（R1.5-C3）。
+
+        `quality_feedback` は API の戻り値に入るだけで、CLI 実行では
+        `youtube_metadata` とまったく同じように消えていた。**消費者として
+        宣言していた render は `quality_score`（数値）しか読んでおらず、
+        講評そのものは誰も読んでいなかった**（gate-verifier の指摘 N-1）。
+        """
+        if not ctx.quality_feedback:
+            return None
+        # **書き出す数字も出所を名乗る**（R1.5-C4b・2026-09-13 ユーザー承認）。
+        # 以前は `score` だけを書いていた。サイドカーは動画の隣に残り、
+        # `render.py` と人間が後から読む**成果物**なので、応答本文と同じ規則が要る。
+        # 採点できたかは `quality_scored` が持っている（0.0 は実際に取りうる点なので
+        # 値では判断しない — R1.5-C4・9周目の指摘）。
+        採点した = bool(getattr(ctx, "quality_scored", False))
+        return self._write_sidecar(ctx, ".quality.json", {
+            "score": ctx.quality_score if 採点した else None,
+            "raw_score": (ctx.quality_gate_report or {}).get("raw_score"),
+            "feedback": list(ctx.quality_feedback),
+            "category_scores": getattr(ctx, "quality_category_scores", {}),
+            "scored": 採点した,
+            "is_real": 採点した,
+            "data_source": "measured" if 採点した else "unavailable",
+            "note": ("ローカルの品質ゲートで採点した点数です"
+                     if 採点した else
+                     "**採点されていません。** この動画に品質ゲートは通っていません"),
+        })
+
+    def _intermediates(self, ctx: PipelineContext) -> list:
+        """**AI が生み出したものが下流で使われたか**（R1.5-C3）。
+
+        AI は金を使って中間成果物を作る。作ったものが誰にも読まれずに消えるなら、
+        **その呼び出しは成果物に何も足していない。**
+
+        - `subtitles`（校閲したテキスト）→ プレビューが焼き込む。
+          実際に届いていることは SHA256 の比較で別途確かめている
+          （`artifact_gate --ai-effect`）
+        - `youtube_metadata` → **消費者は YouTube 投稿で、本線に工程が無い**
+          （`backend/config/feature_gaps.json` の `youtube_upload`）。
+          いまは必ず「使われていない」になる
+        - `quality_feedback` → レンダリングモードの決定と改善ループが読む
+        """
+        使った工程 = {n for n, ok in self._outcomes.items() if ok}
+        return [
+            {"name": "subtitles", "produced_by": "proofread",
+             "produced": bool(ctx.segments) and self._ai_produced(
+                 ctx, "proofread", "AI校閲"),
+             "consumed_by": "preview",
+             "consumed": "preview" in 使った工程},
+            # **投稿が未実装なので、消費者は「手動投稿用のサイドカー」。**
+            # 自動投稿そのものは台帳の `youtube_upload` に残っている
+            {"name": "youtube_metadata", "produced_by": "youtube_opt",
+             "produced": bool(ctx.metadata) and self._ai_produced(
+                 ctx, "youtube_opt", "YouTube最適化"),
+             "consumed_by": "metadata サイドカー（手動投稿用）",
+             "consumed": bool(self._sidecar_path)},
+            # **恒真の判定式は測定ではない。** `render_mode` の既定は
+            # `"production"` で `"force"` はどこからも設定されないので、
+            # 以前の式は何も実行していなくても True になっていた。
+            # 宣言していた消費者（render）も `quality_score`（数値）しか
+            # 読んでおらず、講評そのものは誰も読んでいなかった。
+            {"name": "quality_feedback", "produced_by": "quality_gate",
+             "produced": bool(ctx.quality_feedback),
+             "consumed_by": "quality サイドカー（なぜその点数か）",
+             "consumed": bool(self._quality_sidecar_path)},
+        ]
+
     def _close_recorder(self, ctx: PipelineContext, status: str) -> None:
         """記録を閉じる。成果物のパスも残す。"""
         recorder = self._recorder
         if recorder is None:
             return
         try:
-            for path in (ctx.final_path, ctx.preview_path):
+            if self._sidecar_path is None:   # 書き出しは開示を確かめるために先に書いている
+                self._sidecar_path = self._write_metadata_sidecar(ctx)
+            self._quality_sidecar_path = self._write_quality_sidecar(ctx)
+            for path in (ctx.final_path, ctx.preview_path,
+                         self._sidecar_path, self._quality_sidecar_path):
                 if path:
                     recorder.artifact(path)
             # **記録だけを見て「何が落ちたか」が分かること**（R1.5-C1b）。
@@ -668,6 +1095,16 @@ class PipelineCoordinator:
             # 通らないので空のまま閉じていた。`_outcomes` なら着手した工程が
             # 全部入っている。
             落ちた = [n for n, ok in self._outcomes.items() if not ok]
+            if self._failed_before:
+                # 書き出し（承認の後）: 提案までに落ちた工程を先に並べて残す
+                落ちた = list(self._failed_before) + [
+                    n for n in 落ちた if n not in self._failed_before]
+            rows = self._intermediates(ctx)
+            if self._intermediates_before is not None:
+                # 書き出し（承認の後）: 作られたかは提案までの値、使われたかは
+                # 「提案までか書き出しのどちらかで使われた」（R1.5-C3 を割らない）
+                rows = _merge_intermediates(self._intermediates_before, rows)
+            recorder.intermediates(rows)
             recorder.finish(status, health={
                 "skipped_features": list(ctx.skipped_features),
                 "failed_stages": 落ちた,
@@ -763,13 +1200,10 @@ class PipelineCoordinator:
             ctx.stage_results.append(result)
             await self._fire_post_hook(harness, worker, result, ctx)
 
-            if result.success:
-                await self._notify(worker, "completed", result.detail, 100, result.data)
-            else:
-                await self._notify(worker, "error", result.detail)
-                if type(worker).__name__ in FATAL_WORKERS:
-                    logger.error(f"❌ 致命的エラー: {worker.name} — 中断")
-                    return result.detail
+            await self._notify_result(worker, result)
+            if not result.success and type(worker).__name__ in FATAL_WORKERS:
+                logger.error(f"❌ 致命的エラー: {worker.name} — 中断")
+                return result.detail
         return None
 
     async def _execute_parallel_stages(self, ctx: PipelineContext, harness: Optional[Dict],
@@ -821,12 +1255,9 @@ class PipelineCoordinator:
             ctx.stage_results.append(result)
             await self._fire_post_hook(harness, worker, result, ctx)
 
-            if result.success:
-                await self._notify(worker, "completed", result.detail, 100, result.data)
-            else:
-                await self._notify(worker, "error", result.detail)
-                if isinstance(worker, PreviewWorker):
-                    logger.error(f"❌ 致命的エラー: {worker.name} (並列)")
+            await self._notify_result(worker, result)
+            if not result.success and isinstance(worker, PreviewWorker):
+                logger.error(f"❌ 致命的エラー: {worker.name} (並列)")
             return result
 
         if parallel_workers:
@@ -854,6 +1285,20 @@ class PipelineCoordinator:
         if render_worker:
             # **着手した工程は、結果を返すまで「落ちた」扱い**（R1.5-C1b）
             self._record_outcome(render_worker, False)
+            # **承認していない動画は書き出せない**（R2-C1）。`export` の入口でも確かめるが、
+            # 書き出しの工程の直前でもう一度確かめる — 入口を通らない経路（画面の強制
+            # 書き出しなど）もここを通る。承認は実行記録の置き場にあるので、記録が無ければ通さない。
+            run_dir = self._recorder.dir if self._recorder else None
+            allowed, why = (export_allowed(run_dir) if run_dir is not None
+                            else (False, "実行記録が無いので承認を確かめられません"))
+            if not allowed:
+                reason = f"承認の門: {why}"
+                logger.warning(f"🚫 {reason}")
+                self._record_dead_stage(render_worker, ctx, reason)
+                ctx.stage_results.append(StageResult(
+                    stage_name=render_worker.name, success=False, detail=reason))
+                await self._notify(render_worker, "error", reason)
+                return
             # T-031: 品質ゲート結果に基づくレンダリングモード判定
             quality_passed = ctx.quality_score >= 90
             if not quality_passed:
@@ -862,15 +1307,7 @@ class PipelineCoordinator:
                     f"⚠️ [T-031] 品質スコア{ctx.quality_score}点 < 90 — safe_modeレンダリング"
                 )
                 # T-033: WebSocket で品質不合格通知
-                if self._ws_broadcast:
-                    await self._ws_broadcast({
-                        "type": "quality_gate_blocked",
-                        "score": ctx.quality_score,
-                        "threshold": 90,
-                        "feedback": ctx.quality_feedback[:5],
-                        "render_mode": "safe",
-                        "force_render_available": True,
-                    })
+                await self._notify_quality_blocked(ctx)
             else:
                 ctx.render_mode = "production"
 
@@ -958,7 +1395,18 @@ class PipelineCoordinator:
             logger.error("品質改善ループ: PreviewWorker/QualityGateWorker が見つかりません")
             return False
 
+        # **回した結果を残す**（D-04）。このループはプレビューを作り直して採点し直すだけで、
+        # 動画を直す操作を持たない。2026-09-19 の実走では 3 回回って 89 点のままだった。
+        # 何も変わらなかった回で止め、「効いたか」を提案に載せる（画面の +4 点のような見せかけを作らない）
+        report = {"ran": True, "scores": [ctx.quality_score], "iterations": 0,
+                  "improved": False, "stopped": ""}
+        ctx.quality_loop = report
+
         for qi in range(1, self.MAX_QUALITY_RETRIES + 1):
+            前の採点 = next((r for r in reversed(ctx.stage_results)
+                            if r.stage_name == quality_worker.name), None)
+            前の点, 前の講評 = ctx.quality_score, list(
+                (前の採点.data.get("feedback") or []) if 前の採点 else [])
             # 前回の品質フィードバックを記録
             last_result = ctx.stage_results[-1] if ctx.stage_results else None
             if last_result and last_result.data.get("feedback"):
@@ -969,10 +1417,7 @@ class PipelineCoordinator:
                 f"前回スコア={ctx.quality_score}点, "
                 f"フィードバック={len(ctx.quality_feedback)}件"
             )
-            await self._notify(
-                quality_worker, "retrying",
-                f"品質改善 {qi}/{self.MAX_QUALITY_RETRIES} (前回:{ctx.quality_score}点)"
-            )
+            await self._notify_retry(quality_worker, qi, ctx)
 
             # Preview 再生成 (BUG-02修正: 計測フック追加)
             await self._notify(preview_worker, "running", "品質改善のため再生成中...")
@@ -986,6 +1431,7 @@ class PipelineCoordinator:
                 perf_manager.record_worker_time(preview_worker.name, _ql_preview_dur)
             if not preview_result.success:
                 logger.warning(f"品質改善ループ: Preview再生成失敗 — {preview_result.detail}")
+                report["iterations"] = qi
                 continue
 
             # QualityGate 再チェック (BUG-02修正: 計測フック追加)
@@ -998,8 +1444,12 @@ class PipelineCoordinator:
             if perf_manager:
                 perf_manager.record_worker_time(quality_worker.name, _ql_quality_dur)
             ctx.stage_results.append(quality_result)
+            report["iterations"] = qi
+            report["scores"].append(ctx.quality_score)
 
             if quality_worker.verify(quality_result):
+                report["improved"] = True
+                report["stopped"] = "合格"
                 logger.info(
                     f"✅ 品質改善成功: {ctx.quality_score}点 "
                     f"({qi}回目のリトライ)"
@@ -1014,6 +1464,14 @@ class PipelineCoordinator:
                 f"品質改善ループ {qi}: まだ不合格 "
                 f"({ctx.quality_score}点)"
             )
+            if (ctx.quality_score == 前の点
+                    and list(quality_result.data.get("feedback") or []) == 前の講評):
+                # 点も講評も同じ = 作り直しても何も変わっていない。同じことを繰り返さない
+                report["stopped"] = "作り直しても点も講評も変わらない（このループは動画を直す操作を持たない）"
+                logger.warning(f"品質改善ループ: {report['stopped']} — {qi} 回で止めます")
+                break
+        else:
+            report["stopped"] = "上限まで回した"
 
         return False
 
@@ -1023,14 +1481,25 @@ class PipelineCoordinator:
         # ctxから直接取得（StageResult.dataの伝達に依存しない）
         quality_details = {
             "score": ctx.quality_score,
+            # **採点したかどうかを持ち回す**（R1.5-C4・9周目の指摘）。
+            # 読み手（`GET /api/pipeline/report` / UI）が 0.0 を
+            # 「未計測」と取り違えないようにする
+            "scored": getattr(ctx, "quality_scored", False),
             "feedback": getattr(ctx, 'quality_feedback', []),
             "category_report": getattr(ctx, 'quality_category_report', []),
             "category_scores": getattr(ctx, 'quality_category_scores', {}),
         }
 
         # T-032: 品質不合格レポートの構築
+        #
+        # **番兵値で「測ったか」を決めない**（R1.5-C4・12周目が記録した残り）。
+        # `> 0` だと**採点して 0 点**の実走が「レポート無し」になり、
+        # `POST /api/pipeline/force-render` が
+        # 「品質ゲート不合格レポートが存在しません（**品質合格済みの可能性**）」
+        # と返す——**最悪の点なのに「合格したかも」と言う**。
+        # 9周目に本線で根治したのと同じ型なので、旗で判断する。
         quality_gate_report = None
-        if ctx.quality_score < 90 and ctx.quality_score > 0:
+        if getattr(ctx, "quality_scored", False) and ctx.quality_score < 90:
             quality_gate_report = {
                 "status": "blocked",
                 "score": ctx.quality_score,
@@ -1039,7 +1508,8 @@ class PipelineCoordinator:
                 "feedback": getattr(ctx, 'quality_feedback', []),
                 "category_scores": getattr(ctx, 'quality_category_scores', {}),
                 "improvement_suggestions": self._generate_improvement_suggestions(ctx),
-                "force_render_available": True,
+                # **強制書き出しは廃止した**（R2-C1）。出すなら承認を通す
+                "force_render_available": False,
                 "force_render_endpoint": "/api/pipeline/force-render",
             }
         ctx.quality_gate_report = quality_gate_report
@@ -1052,6 +1522,7 @@ class PipelineCoordinator:
             "preview_path": ctx.preview_path,
             "metadata": ctx.metadata,
             "quality_score": ctx.quality_score,
+            "quality_scored": getattr(ctx, "quality_scored", False),
             "quality_details": quality_details,
             "quality_gate_report": quality_gate_report,  # T-032
             "segments_count": len(ctx.segments) if ctx.segments else 0,
@@ -1095,6 +1566,21 @@ class PipelineCoordinator:
         """
         try:
             from plugins.retention_map_plugin import retention_map_plugin
+
+            # **未実装のものを「分析した」と言わない**（R1.5-C4）。
+            # 中身は `random.random()` で組み立てたモックで、それが
+            # `ctx.metadata["retention_analysis"]` 経由でサイドカー
+            # （成果物）にまで載っていた。
+            if not getattr(retention_map_plugin, "IMPLEMENTED", True):
+                印 = "retention分析（未実装）"
+                if 印 not in ctx.skipped_features:
+                    ctx.skipped_features.append(印)
+                logger.info("📊 retention 分析は未実装なので飛ばします"
+                            "（成果物には混ぜません）")
+                # **`stage_results` には積まない。** あれは「走った工程」の
+                # 並びで、未実装は工程の失敗ではない。宣言の置き場は
+                # `skipped_features`（C1b で決めた形）。
+                return None
 
             video_id = Path(ctx.video_path).stem
             # 動画の総尺（セグメントから推定）
@@ -1171,7 +1657,15 @@ class PipelineCoordinator:
                 "video": Path(ctx.video_path).name,
                 "segments_total": len(ctx.segments),
                 "segments_selected": len(ctx.selected_segments),
-                "quality_score": ctx.quality_score,
+                # **未計測を 0 点として記録しない**（R1.5-C4・12周目の指摘）。
+                # `QualityGateWorker` は `FATAL_WORKERS` に入っていないので、
+                # 品質ゲートが結果を返さなくても実走は `degraded` で続き、
+                # **ここは必ず走る**。そのとき `ctx.quality_score` は既定の 0 で、
+                # 既存の記録（`run_20260826_060153.json` の `"quality_score": 50`）と
+                # 同じ形になり、**読み手に実測 0 点と未計測が区別できない**。
+                # 値ではなく旗で表す（9周目に本線で根治したのと同じ形）。
+                "quality_score": ctx.quality_score if getattr(ctx, "quality_scored", False) else None,
+                "quality_scored": bool(getattr(ctx, "quality_scored", False)),
                 "stage_durations": {
                     r.stage_name: r.duration_seconds
                     for r in ctx.stage_results
@@ -1281,6 +1775,42 @@ async def resolve_pipeline_coordinator_thumbnail_task(task_id: str) -> str:
 # **これは課金経路。** 校閲・メタデータ・品質ゲートが Gemini を呼ぶ。
 # `cost_guard` が呼び出しごとに計上し、予算が尽きれば例外で止まる。
 
+def _probe_duration_sec(video: Path) -> Optional[float]:
+    """素材の尺を秒で返す。**読めなければ `None`。**
+
+    既存の `aligned_preview_generator.get_video_duration()` は失敗を 15.0 秒に
+    握り潰す。同じ形にすると、誤った目標尺が黙って入って品質ゲートが
+    -50 点を打つ（2026-08-27 に実際にそうなった）。**読めなかったことは
+    読めなかったと言う。**
+    """
+    import subprocess
+    try:
+        out = subprocess.run(
+            ["ffprobe", "-v", "error", "-show_entries", "format=duration",
+             "-of", "default=noprint_wrappers=1:nokey=1", str(video)],
+            capture_output=True, text=True, check=True, timeout=30).stdout
+        return float(out.strip())
+    except Exception as e:  # noqa: BLE001 — 読めないことを 0 や既定値にしない
+        logger.warning(f"⚠️ 素材の尺を読めませんでした: {e}")
+        return None
+
+
+def _auto_target_minutes(duration_sec: Optional[float]) -> Optional[int]:
+    """**目標尺は素材から決める**（2026-08-27 ユーザー決定）。
+
+    `--target-minutes` の既定は20分だった。30秒の素材に対して品質ゲートの
+    QV-01 が「出力尺異常（目標20分, 差19.6分）」で満額 -50 を打ち、
+    スコアが 2/100 に張り付いていた。**目標尺を素材に合わせるだけで 52点。**
+
+    このとき `target_minutes` は**素材の長さ**であって出来上がりの長さではない
+    （`ctx.target_auto`）。SmartCut は中身を削らず間だけを切り（2026-10-13）、品質ゲートは
+    SmartCut の計画尺と照らす。
+    """
+    if duration_sec is None or duration_sec <= 0:
+        return None
+    return max(1, round(duration_sec / 60))
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     import argparse
     import uuid
@@ -1288,17 +1818,44 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(
         description="本線（agents）で動画を1本作る。**課金経路**")
     parser.add_argument("video", help="入力動画のパス")
-    parser.add_argument("--target-minutes", type=int, default=20)
+    parser.add_argument("--target-minutes", type=int, default=None,
+                        help="出来上がりの目安（分）。既定は素材の尺から決める")
     parser.add_argument("--runs-dir", default=None,
                         help="実行記録の置き場（既定 output/runs）")
     parser.add_argument("--no-ledger", action="store_true",
                         help="台帳に1本ぶんの要約を書かない（試し撃ち用）")
+    parser.add_argument("--transcriber", choices=("whisper", "gemini"), default=None,
+                        help="文字起こしのエンジン（既定は環境変数 AVS_TRANSCRIBE_ENGINE、無ければ whisper）。"
+                             "gemini は課金経路（無料枠の段）")
+    parser.add_argument("--review", default="", metavar="FILE",
+                        help="校正台帳（人が通しで見て直した字幕。backend/config/reviews/）。"
+                             "校閲の後に毎回同じ直しを当てる")
     args = parser.parse_args(argv)
+    if args.transcriber:
+        os.environ["AVS_TRANSCRIBE_ENGINE"] = args.transcriber
 
     video = Path(args.video)
     if not video.is_file():
         print(f"🚫 入力がありません: {video}")
         return 1
+    if args.review:
+        # 壊れた台帳で 30分走らせない（API を呼ぶ前に読んでみる）
+        from subtitle_engine import review_ledger
+        try:
+            ledger = review_ledger.load(args.review)
+        except (OSError, ValueError) as e:
+            print(f"🚫 校正台帳を読めません: {e}")
+            return 1
+        print(f"📝 校正台帳: {args.review}（直し{len(ledger['corrections'])}件・用語{len(ledger['glossary'])}語）")
+
+    target_minutes = args.target_minutes
+    if target_minutes is None:
+        target_minutes = _auto_target_minutes(_probe_duration_sec(video))
+        if target_minutes is None:
+            print("🚫 素材の尺を読めないので目標尺を決められません。"
+                  "`--target-minutes <分>` で明示してください")
+            return 1
+        print(f"📏 目標尺を素材から決めました: {target_minutes} 分")
 
     from backend import cost_guard as _cg
     _cg.load_env()
@@ -1310,7 +1867,9 @@ def main(argv: Optional[List[str]] = None) -> int:
         coordinator.ledger_path = Path(_cg.LEDGER_PATH)
 
     ctx = PipelineContext(video_path=str(video),
-                          target_minutes=args.target_minutes,
+                          target_minutes=target_minutes,
+                          target_auto=args.target_minutes is None,
+                          review_ledger=args.review,
                           session_id=f"cli-{uuid.uuid4().hex[:8]}")
 
     result = asyncio.run(coordinator.execute(ctx))
@@ -1327,7 +1886,16 @@ def main(argv: Optional[List[str]] = None) -> int:
         print(f"  ⚠ {w}")
     if result.get("error"):
         print(f"  🚫 {result['error']}")
-    return 0 if result["status"] in (STATUS_COMPLETED, STATUS_DEGRADED) else 1
+    if result["status"] == STATUS_AWAITING_APPROVAL:
+        # **承認していない動画は書き出せない**（R2-C1）。次の手順を出す
+        run_id = result.get("run_id")
+        print()
+        print(f"  ⏸ 承認待ち: 提案 {result.get('proposal_path')}")
+        print("    プレビューを見て、直すなら working/youtube_metadata.json を直してから:")
+        print(f"    python -m backend.revenue.approval_gate --approve {run_id} --synthetic no|yes")
+        print(f"    python -m backend.revenue.approval_gate --export {run_id}")
+    return 0 if result["status"] in (
+        STATUS_COMPLETED, STATUS_DEGRADED, STATUS_AWAITING_APPROVAL) else 1
 
 
 if __name__ == "__main__":

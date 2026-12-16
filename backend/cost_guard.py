@@ -117,11 +117,18 @@ class CostGuard:
     """使う前に止める。使ったら記録する。"""
 
     def __init__(self, limit_jpy: float, spent_jpy: float = 0.0,
-                 ledger_path: Path = LEDGER_PATH,
+                 ledger_path: Path | None = None,
                  budget_id: str = "", reserve_jpy: float = DEFAULT_RESERVE_JPY):
         self.limit_jpy = float(limit_jpy)
         self.spent_jpy = float(spent_jpy)
-        self.ledger_path = Path(ledger_path)
+        # **既定値を束縛せずに毎回モジュール変数を見る。**（2026-08-27）
+        # 既定引数に `LEDGER_PATH` を焼き込むと import 時に確定してしまい、
+        # テストの monkeypatch が効かない。`flush_to_budget` では同じ罠を
+        # 直してあったが、こちらは残っていた。実害が出た — CI run 33079706782 で
+        # `test_shared/test_model_governance.py` の統治プロキシ系5件が
+        # **本番の `.claude/cost_ledger.jsonl` に追記していた**（実費の記録に
+        # テストの数字が混ざると「いくら使ったか」が分からなくなる）。
+        self.ledger_path = Path(LEDGER_PATH if ledger_path is None else ledger_path)
         self.budget_id = budget_id
         self.reserve_jpy = float(reserve_jpy)
         self.calls = 0
@@ -191,9 +198,13 @@ class CostGuard:
             self.spent_jpy += jpy
             self.calls += 1
             spent = self.spent_jpy
+        # 頼んだ名前と違うモデルが答えたら、答えた方も残す（名前が残ったまま中身が替わる。
+        # 2026-10-19: gemini-3.7-flash を頼むと gemini-3.8-flash が答えた）
+        served = getattr(response, "model_version", None)
         self._append({
             "at": datetime.now(timezone.utc).isoformat(),
             "model": model,
+            **({"served": served} if isinstance(served, str) and served and served != model else {}),
             "caller": caller,
             "prompt_tokens": prompt,
             "output_tokens": out,
@@ -323,6 +334,31 @@ def guard_after(guard: CostGuard | None, model: str, response,
     guard.flush_to_budget()
 
 
+def record_fallback(requested: str, to: str, *, reason: str, attempts: int,
+                    caller: str = "") -> None:
+    """**降格の理由を台帳に残す**（D-39・R2-C5・2026-09-26）。
+
+    以前は `model_governance._record_event`（メモリ上・200件で切れる）とコンソールにしか
+    出なかったので、実走の後に「なぜ standard が batch に落ちたのか」が記録から追えなかった。
+    課金の行と同じ台帳に `kind: "fallback"` で載せ、`RunRecorder._close_stage` が工程に結ぶ。
+    **課金の行ではない**（`jpy` を持たない。`reconcile_ledger` と `_calls_since` は除外する）。
+    ガードが無い（ダミーキー）ときは外部に出ていないので台帳にも触らない。
+    """
+    guard = get_guard() if not is_dummy_key() else None
+    if guard is None:
+        return
+    guard._append({
+        "kind": "fallback",
+        "at": datetime.now(timezone.utc).isoformat(),
+        "requested": requested,
+        "model": to,
+        "reason": reason,
+        "attempts": int(attempts),
+        "caller": caller,
+        "budget_id": guard.budget_id,
+    })
+
+
 # --- 台帳から予算を復元する ---------------------------------------------------
 
 
@@ -353,7 +389,7 @@ def reconcile_ledger() -> float:
     # 一緒に足すと二重計上になり、budget.json に倍の額を書く。
     total = sum(float(row.get("jpy", 0)) for row in _ledger_rows()
                 if row.get("budget_id") == budget_id
-                and row.get("kind") != "run_summary")
+                and row.get("kind") not in ("run_summary", "fallback"))
 
     path = Path(BUDGET_PATH)
     if not path.is_file():
@@ -469,10 +505,22 @@ def _format_per_run(summaries: list[dict]) -> list[str]:
                 "（上の実績は期間全体の合計です）。実行記録が台帳に要約を"
                 "書いていないので、1本の原価と所要時間は切り出せません"]
 
+    # **同じ実走を二度数えない**（R2-C1）。承認工程が入って、1本の実走が
+    # 台帳に2行書くようになった — 提案で閉じ（awaiting_approval）、承認の後に
+    # 書き出して閉じ直す（completed / degraded）。後の行は前の分を足し込んだ
+    # **総計**なので、実走 ID ごとに最後の行だけを見る。2行を別の実走として
+    # 数えると本数が倍になり、「1本あたり」（R1-C2）が狂う。
+    最後の行: dict[str, dict] = {}
+    for row in summaries:
+        最後の行[str(row.get("run_id") or id(row))] = row
+    summaries = list(最後の行.values())
+
     lines = [f"  1本あたり: {len(summaries)} 本"]
     for row in summaries:
         mark = {"completed": "✅", "degraded": "⚠（一部失敗）",
-                "failed": "🚫（失敗）"}.get(row.get("status", ""), "…")
+                "failed": "🚫（失敗）",
+                # まだ動画が出ていない（人の承認を待っている）
+                "awaiting_approval": "⏸（承認待ち）"}.get(row.get("status", ""), "…")
         lines.append(
             f"      {mark} {row.get('run_id', '(id なし)')}  "
             f"{float(row.get('duration_sec') or 0):.1f} 秒 / "

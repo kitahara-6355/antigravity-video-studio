@@ -15,7 +15,7 @@ Model Governance — ハーネス統合型モデルガバナンス
   - 新モデル未反映                    → model_config.json 再読込で動的対応
 
 Fallback Chain (model_config.json から自動読込):
-  gemini-3-flash-preview → gemini-2.5-flash → gemini-2.5-flash-lite → None(エラー)
+  gemini-3-flash-preview → gemini-3.6-flash → gemini-3.6-flash-lite → None(エラー)
 """
 
 import json
@@ -34,7 +34,7 @@ from google.api_core.exceptions import GoogleAPICallError
 # 従量課金のキルスイッチ（憲法第3条）。**全呼び出しがここを通る。**
 # 本番の 40 モジュールはすべて gemini_client_factory 経由で、直接 genai を
 # 叩く本番モジュールは実測 0 件。だから絞り口はここ1つでよい。
-from cost_guard import guard_after, guard_before
+from cost_guard import guard_after, guard_before, record_fallback
 
 logger = logging.getLogger(__name__)
 
@@ -90,7 +90,9 @@ class ModelGovernanceEngine:
     # 同一モデルで再試行する対象。**404 は入れない。**
     # 存在しないモデルは待っても現れない。降格だけが正しい対処で、
     # 叩き直すのは無駄な負荷にしかならない。
-    RETRYABLE_ERROR_CODES = {429, 503}
+    # 500/502/504 はサーバー側・経路上の一時エラー（2026-10-06 の実走で
+    # 校閲のバッチの多くが 502 で落ち、同じ時間帯に数秒で通る呼び出しもあった）。
+    RETRYABLE_ERROR_CODES = {429, 500, 502, 503, 504}
     RETRYABLE_ERROR_KEYWORDS = ("RESOURCE_EXHAUSTED", "UNAVAILABLE")
 
     # リトライ設定
@@ -118,8 +120,10 @@ class ModelGovernanceEngine:
         self._deprecation_map: Dict[str, str] = {}
         self._fallback_chain: Dict[str, Optional[str]] = {}
         self._task_mapping: Dict[str, str] = {}
-        self._default_model: str = "gemini-2.5-flash"
+        self._default_model: str = "gemini-3.6-flash"
         self._event_log: List[Dict] = []
+        # **枠が長く戻らないモデル**（日次の枠切れなど）。model → (戻る時刻 monotonic, 最後のエラー)
+        self._exhausted: Dict[str, tuple] = {}
         self._stats = {
             "deprecation_corrections": 0,
             "fallback_activations": 0,
@@ -148,7 +152,7 @@ class ModelGovernanceEngine:
             # タスク→モデル マッピング
             self._task_mapping = config.get("task_mapping", {})
             self._default_model = text_gen.get(
-                "default_model", "gemini-2.5-flash"
+                "default_model", "gemini-3.6-flash"
             )
 
             logger.info(
@@ -308,6 +312,33 @@ class ModelGovernanceEngine:
         half = base / 2
         return half + random.uniform(0, half)
 
+    def waits_too_long(self, error) -> bool:
+        """サーバーの指定が待てる上限を超えている（日次の枠切れなど）。
+
+        2026-10-05 の実走で、`gemini-3.6-flash` の無料枠（1日20回）が尽きた後も
+        呼び出しのたびに 60秒×2回待ってから降格していた（指定は「11時間後」）。
+        待っても戻らないので、**すぐ降格し、戻るまでこのモデルを飛ばす。**
+        """
+        hint = self.retry_after_seconds(error)
+        return hint is not None and hint > self.BACKOFF_MAX_SECONDS
+
+    def mark_exhausted(self, model: str, error) -> None:
+        hint = self.retry_after_seconds(error) or self.BACKOFF_MAX_SECONDS
+        self._exhausted[model] = (time.monotonic() + hint, error)
+        logger.warning(
+            f"🛡️ ModelGovernance: '{model}' の枠は {hint / 3600:.1f} 時間戻りません → 戻るまで飛ばします")
+
+    def exhausted_error(self, model: str):
+        """枠切れで飛ばすモデルなら、その時のエラーを返す（戻っていれば `None`）。"""
+        entry = self._exhausted.get(model)
+        if entry is None:
+            return None
+        until, error = entry
+        if time.monotonic() >= until:
+            self._exhausted.pop(model, None)
+            return None
+        return error
+
     def _record_retry(self, model: str, caller: str, attempt: int,
                       delay: float, error) -> None:
         """再試行を監査ログに残す。何回粘ったかを後から読めるように。"""
@@ -339,6 +370,19 @@ class ModelGovernanceEngine:
     # ============================================================
     # Layer 3: 監査ログ
     # ============================================================
+
+    def _classify_error(self, error) -> str:
+        """エラーを簡潔に分類（降格の理由として記録に残す・D-39）。"""
+        s = str(error)
+        if "429" in s or "RESOURCE_EXHAUSTED" in s:
+            return "429:枠枯渇"
+        if "503" in s or "UNAVAILABLE" in s:
+            return "503:サーバー混雑"
+        if "404" in s or "NOT_FOUND" in s:
+            return "404:モデル不在"
+        if "limit: 0" in s or "quota" in s:
+            return "quota=0:利用不可"
+        return f"unknown:{s[:60]}"
 
     def _record_event(
         self, event_type: str, original: str,
@@ -445,6 +489,16 @@ class ModelGovernanceEngine:
                     f"'{fallback}' に降格 (task={task})"
                 )
                 resolved = fallback
+            if resolved != original:
+                # **事前の枠チェックでの降格も理由つきで台帳へ**（R2-C5 検証1周目の U1）。
+                # 本線の proofread / youtube_opt はここでモデルを決めるので、ここを落とすと
+                # 実行記録は「宣言どおり」のまま実測だけが違う
+                try:
+                    record_fallback(requested=original, to=resolved,
+                                    reason=f"quota_precheck:枠枯渇（usage={_ut.get_usage_ratio(original):.1%}）",
+                                    attempts=0, caller=f"resolve:{task}")
+                except Exception as e:  # noqa: BLE001 — 記録の失敗で実行を落とさない
+                    logger.warning(f"⚠️ 降格の理由を台帳に残せませんでした: {e}")
         except ImportError:
             pass  # usage_tracker 未導入時は枠チェックスキップ
         except (AttributeError, TypeError, ImportError, RuntimeError) as e:
@@ -501,6 +555,11 @@ class ModelGovernanceEngine:
         # 3. チェーンを順に試行
         last_error = None
         for i, try_model in enumerate(chain):
+            # 枠が長く戻らないと分かっているモデルは叩かずに飛ばす（末端は試す）
+            skipped = self.exhausted_error(try_model) if i + 1 < len(chain) else None
+            if skipped is not None:
+                last_error = skipped
+                continue
             try:
                 # 非同期 API 呼び出し
                 gen_kwargs = {"model": try_model, "contents": prompt}
@@ -532,6 +591,7 @@ class ModelGovernanceEngine:
                         "fallback_success", resolved_model, try_model,
                         caller_id,
                     )
+                    _note_fallback(resolved_model, try_model, last_error, i, caller_id)
                     logger.info(
                         f"🛡️ Gateway fallback success: "
                         f"'{resolved_model}' → '{try_model}' "
@@ -628,6 +688,9 @@ def _attempt_with_backoff(call, *, model: str, caller: str):
                 raise
             if not model_governance.is_retryable_error(e):
                 raise
+            if model_governance.waits_too_long(e):
+                model_governance.mark_exhausted(model, e)
+                raise
             delay = model_governance.backoff_delay(attempt, e)
             model_governance._record_retry(
                 model, caller, attempt + 1, delay, e,
@@ -647,11 +710,32 @@ async def _attempt_with_backoff_async(call, *, model: str, caller: str):
                 raise
             if not model_governance.is_retryable_error(e):
                 raise
+            if model_governance.waits_too_long(e):
+                model_governance.mark_exhausted(model, e)
+                raise
             delay = model_governance.backoff_delay(attempt, e)
             model_governance._record_retry(
                 model, caller, attempt + 1, delay, e,
             )
             await asyncio.sleep(delay)
+
+
+def _note_fallback(requested: str, to: str, last_error, hops: int, caller: str) -> None:
+    """降格して成功したことを**理由つきで台帳に残す**（D-39・R2-C5）。
+
+    `_record_event` はメモリ上（200件で切れる）で、実走の後に追えない。
+    台帳の行は `RunRecorder._close_stage` が工程に結び、`run.json` の `fallbacks` になる。
+    `attempts` は成功するまでに失敗した呼び出しの数（再試行する種類のエラーなら段ごとに
+    上限＋1回、404 のように再試行しないなら段ごとに1回）。記録の失敗で呼び出しを落とさない。
+    """
+    try:
+        per_hop = (model_governance.MAX_RETRY_PER_MODEL + 1
+                   if last_error is not None and model_governance.is_retryable_error(last_error) else 1)
+        record_fallback(requested=requested, to=to,
+                        reason=model_governance._classify_error(last_error) if last_error else "unknown",
+                        attempts=hops * per_hop, caller=caller)
+    except Exception as e:  # noqa: BLE001 — 記録の失敗で実行を落とさない
+        logger.warning(f"⚠️ 降格の理由を台帳に残せませんでした: {e}")
 
 
 # ============================================================
@@ -681,6 +765,11 @@ class GovernedModelsProxy:
 
         last_error = None
         for i, try_model in enumerate(chain):
+            # 枠が長く戻らないと分かっているモデルは叩かずに飛ばす（末端は試す）
+            skipped = model_governance.exhausted_error(try_model) if i + 1 < len(chain) else None
+            if skipped is not None:
+                last_error = skipped
+                continue
             try:
                 def _call(try_model=try_model):
                     _guard = guard_before(try_model, self._caller)
@@ -701,6 +790,7 @@ class GovernedModelsProxy:
                         "fallback_success", model, try_model,
                         self._caller,
                     )
+                    _note_fallback(model, try_model, last_error, i, self._caller)
                     logger.info(
                         f"🛡️ ModelGovernance: fallback success "
                         f"'{model}' → '{try_model}' (caller={self._caller})"
@@ -756,6 +846,11 @@ class GovernedModelsProxy:
 
         last_error = None
         for i, try_model in enumerate(chain):
+            # 枠が長く戻らないと分かっているモデルは叩かずに飛ばす（末端は試す）
+            skipped = model_governance.exhausted_error(try_model) if i + 1 < len(chain) else None
+            if skipped is not None:
+                last_error = skipped
+                continue
             try:
                 def _call(try_model=try_model):
                     return self._real.embed_content(
@@ -773,6 +868,7 @@ class GovernedModelsProxy:
                         "fallback_success", model, try_model,
                         self._caller,
                     )
+                    _note_fallback(model, try_model, last_error, i, self._caller)
                     logger.info(
                         f"🛡️ ModelGovernance: fallback success "
                         f"'{model}' → '{try_model}' (caller={self._caller})"
@@ -851,6 +947,11 @@ class GovernedAsyncModelsProxy:
 
         last_error = None
         for i, try_model in enumerate(chain):
+            # 枠が長く戻らないと分かっているモデルは叩かずに飛ばす（末端は試す）
+            skipped = model_governance.exhausted_error(try_model) if i + 1 < len(chain) else None
+            if skipped is not None:
+                last_error = skipped
+                continue
             try:
                 async def _call(try_model=try_model):
                     _guard = guard_before(try_model, self._caller)
@@ -869,6 +970,7 @@ class GovernedAsyncModelsProxy:
                         "fallback_success", model, try_model,
                         self._caller,
                     )
+                    _note_fallback(model, try_model, last_error, i, self._caller)
                     logger.info(
                         f"🛡️ Async fallback success: "
                         f"'{model}' → '{try_model}'"
@@ -919,6 +1021,11 @@ class GovernedAsyncModelsProxy:
 
         last_error = None
         for i, try_model in enumerate(chain):
+            # 枠が長く戻らないと分かっているモデルは叩かずに飛ばす（末端は試す）
+            skipped = model_governance.exhausted_error(try_model) if i + 1 < len(chain) else None
+            if skipped is not None:
+                last_error = skipped
+                continue
             try:
                 async def _call(try_model=try_model):
                     _guard = guard_before(try_model, self._caller)
@@ -937,6 +1044,7 @@ class GovernedAsyncModelsProxy:
                         "fallback_success", model, try_model,
                         self._caller,
                     )
+                    _note_fallback(model, try_model, last_error, i, self._caller)
                     logger.info(
                         f"🛡️ Async fallback success: "
                         f"'{model}' → '{try_model}'"
