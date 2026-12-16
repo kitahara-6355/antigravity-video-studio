@@ -228,7 +228,9 @@ def trial_results(cases: list[Case]) -> dict:
             p = proposals[pid.get(k) or "（案の id なし）"]
             p["shown"] += 1
             p["chosen"] += c.chosen == k
-    rate = lambda d: dict(d, rate=round(d["chosen"] / d["shown"], 3) if d["shown"] else None)
+    def rate(d: dict) -> dict:
+        return dict(d, rate=round(d["chosen"] / d["shown"], 3) if d["shown"] else None)
+
     return {"people": [dict(rate(v), customer=k[0], person=k[1]) for k, v in sorted(people.items())],
             "proposals": [dict(rate(v), id=k) for k, v in sorted(proposals.items())], "decide": DECIDE}
 
@@ -259,6 +261,10 @@ def _cases_from_args(a) -> list[Case]:
     return cases_from_records(log, events, specs)
 
 
+def _read_json(path: str | None):
+    return json.loads(Path(path).read_text(encoding="utf-8")) if path else None
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m backend.soul.guard",
                                  description="全体を変える前に、一人ひとりの過去の選び方に当てて崩れないかを確かめる（決めるのは人）")
@@ -282,8 +288,7 @@ def main(argv: list[str] | None = None) -> int:
         if a.cmd == "trials":
             print(json.dumps(trial_results(cases), ensure_ascii=False, indent=1))
             return 0
-        read = lambda p: json.loads(Path(p).read_text(encoding="utf-8")) if p else None
-        rep = backtest(cases, read(a.before), read(a.after), keep=a.keep)
+        rep = backtest(cases, _read_json(a.before), _read_json(a.after), keep=a.keep)
         print(json.dumps(rep, ensure_ascii=False, indent=1) if a.json else to_markdown(rep))
         if a.md:
             Path(a.md).write_text(to_markdown(rep), encoding="utf-8")

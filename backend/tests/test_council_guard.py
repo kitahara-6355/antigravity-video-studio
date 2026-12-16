@@ -110,10 +110,18 @@ def _cases():
     return out
 
 
+def _personal(person):
+    """今は人ごと: 美麗さんは q、ほかの人は p。"""
+    return [Fixed("q") if person == "美麗" else Fixed("p")]
+
+
+def _flat(person):
+    """全体を p にならした形。"""
+    return [Fixed("p")]
+
+
 def test_backtest_flags_the_person_whose_picks_would_drop():
-    before = lambda person: [Fixed("q") if person == "美麗" else Fixed("p")]
-    after = lambda person: [Fixed("p")]
-    rep = guard.backtest(_cases(), before, after)
+    rep = guard.backtest(_cases(), _personal, _flat)
     people = {p["person"]: p for p in rep["people"]}
     assert people["美麗"]["verdict"] == "崩れる" and people["美麗"]["before"] == 1.0 and people["美麗"]["after"] == 0.0
     assert people["美麗"]["lost"] == ["m0", "m1", "m2"]
@@ -124,10 +132,9 @@ def test_backtest_flags_the_person_whose_picks_would_drop():
 
 
 def test_backtest_ok_when_nobody_drops_and_few_records_are_not_judged():
-    same = lambda person: [Fixed("q") if person == "美麗" else Fixed("p")]
-    rep = guard.backtest(_cases(), same, same)
+    rep = guard.backtest(_cases(), _personal, _personal)
     assert rep["ok"] and all(p["verdict"] == "崩れない" for p in rep["people"])
-    few = guard.backtest(_cases()[:2], same, lambda person: [Fixed("p")])
+    few = guard.backtest(_cases()[:2], _personal, _flat)
     assert all(p["verdict"].startswith("記録が少ない") for p in few["people"]) and few["ok"]
 
 
