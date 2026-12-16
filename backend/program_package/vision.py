@@ -214,24 +214,43 @@ def board_box(bgr: np.ndarray) -> list[int] | None:
 
 # ---- 地図を作る ----
 
+def small_gray(bgr: np.ndarray) -> np.ndarray:
+    """動きを比べる用の 160x90 の白黒。cv2 が無ければ numpy で同じ計算（四角の平均）をする。"""
+    try:
+        import cv2
+    except ImportError:
+        from backend.program_package import face_runtime as fr
+        return fr.area_resize(fr.gray(bgr), (160, 90))
+    return cv2.cvtColor(cv2.resize(bgr, (160, 90), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2GRAY)
+
+
 def scan(video: Path, fps: float = 2.0, start: float = 0.0, seconds: float | None = None,
-         progress: bool = False, expr: bool = False) -> dict:
-    """動画を fps 間隔で見て、地図を作る。expr=True なら顔ごとに表情も測る（サムネの候補用）。"""
-    import cv2
-    eye = Eye()
-    ex = Expr() if expr else None
+         progress: bool = False, expr: bool = False, eye=None, ex=None) -> dict:
+    """動画を fps 間隔で見て、地図を作る。expr=True なら顔ごとに表情も測る（サムネの候補用）。
+
+    eye・ex を渡せば、その道具で測る（cv2 の無い所では face_runtime の onnxruntime 版）。
+    色紙や作品の検出は cv2 があるときだけ。
+    """
+    try:
+        import cv2  # noqa: F401
+        has_cv2 = True
+    except ImportError:
+        has_cv2 = False
+    eye = eye or Eye()
+    if ex is None and expr:
+        ex = Expr()
     vw, vh, dur = probe(video)
     rows = []
     prev = None
     for t, bgr in frames(video, fps, start=start, seconds=seconds):
-        small = cv2.cvtColor(cv2.resize(bgr, (160, 90), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2GRAY)
+        small = small_gray(bgr)
         row = {"t": round(t, 3), "faces": eye.faces(bgr), "motion": motion_of(prev, small)}
         if ex is not None:
             for f in row["faces"]:
                 e = ex.measure(bgr, f)
                 if e:
                     f["expr"] = e
-        b = board_box(bgr)
+        b = board_box(bgr) if has_cv2 else None
         if b:
             row["board"] = b
         rows.append(row)

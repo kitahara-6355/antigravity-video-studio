@@ -5364,6 +5364,64 @@
    "fingerprint": []
   },
   {
+   "id": "backend/program_package/face_pick.py::candidates",
+   "file": "backend/program_package/face_pick.py",
+   "symbol": "candidates",
+   "category": "品質スコア",
+   "status": "out_of_scope",
+   "reason": "サムネの表情の候補を並べる順位づけ。`score` は vision.thumb_candidates の実測の点に、顔の大きさと画面の端の掛け目を掛けたもの。顔の無い地図では簡易版、候補が無ければ空のリスト（既定の点は無い）。動画の品質スコアではなく、選ぶのは美麗さん。",
+   "fingerprint": []
+  },
+  {
+   "id": "backend/program_package/face_pick.py::main",
+   "file": "backend/program_package/face_pick.py",
+   "symbol": "main",
+   "category": "品質スコア",
+   "status": "out_of_scope",
+   "reason": "コマンドの入口。定数の return は**終了コード**（0=できた・1=VisionError）で、数字の成果を作らない。`except VisionError` はエラー文を出して 1 を返す（成功を装わない）。`score` は候補の表示だけ。",
+   "fingerprint": [
+    "const_return",
+    "const_return",
+    "except_returns"
+   ]
+  },
+  {
+   "id": "backend/program_package/face_pick.py::plain_candidates",
+   "file": "backend/program_package/face_pick.py",
+   "symbol": "plain_candidates",
+   "category": "品質スコア",
+   "status": "out_of_scope",
+   "reason": "顔も表情も測れないときの簡易版の候補。`score` は左右半分の明るさと鮮明さの実測からの順位で、場面の切れ目を除いて残りが無ければ空のリスト。動画の品質スコアではなく、選ぶのは人。",
+   "fingerprint": []
+  },
+  {
+   "id": "backend/program_package/face_runtime.py::OnnxEye.faces",
+   "file": "backend/program_package/face_runtime.py",
+   "symbol": "OnnxEye.faces",
+   "category": "品質スコア",
+   "status": "out_of_scope",
+   "reason": "`score` は顔検出器（YuNet・onnxruntime 版）が返す**検出の確からしさ**をそのまま載せているだけ（vision.Eye.faces と同じ）。動画の品質スコアではなく、顔が無ければ空のリスト。",
+   "fingerprint": []
+  },
+  {
+   "id": "backend/program_package/face_runtime.py::decode_yunet",
+   "file": "backend/program_package/face_runtime.py",
+   "symbol": "decode_yunet",
+   "category": "品質スコア",
+   "status": "out_of_scope",
+   "reason": "YuNet の出力を検出の行に直すだけ。`score` は √(cls × obj) の検出の確からしさで、しきい値未満は捨てる。何も無ければ空の配列（既定の点は無い）。",
+   "fingerprint": []
+  },
+  {
+   "id": "backend/program_package/vertical_reframe.py::targets",
+   "file": "backend/program_package/vertical_reframe.py",
+   "symbol": "targets",
+   "category": "品質スコア",
+   "status": "out_of_scope",
+   "reason": "縦切りで追う顔を決めるだけ。`score` は顔検出の確からしさで、しきい値未満の顔を捨てるのに使う。返すのは顔の中心の位置で、品質の数字を作らない。",
+   "fingerprint": []
+  },
+  {
    "id": "backend/youtube_publish.py::execute",
    "file": "backend/youtube_publish.py",
    "symbol": "execute",
