@@ -13,6 +13,7 @@ Apps Script API で行い、PC の clasp は予備にする。中身は clasp �
     python -m backend.gas_deploy list                  # 台帳 backend/config/gas_projects.json
     python -m backend.gas_deploy push <名前> [--dry-run]
     python -m backend.gas_deploy deploy <名前> [--dry-run]
+    python -m backend.gas_deploy create <名前> [--dry-run]   # 台帳の scriptId が空の物を新しく作る（初回だけ）
 
 鍵は環境変数 `AVS_SCRIPT_TOKEN_JSON`（クラウド）か backend/data/google/token_apps_script.json。
 作り方は `python scripts/google_oauth_login.py --script`。鍵はファイルに書き出さない。
@@ -282,6 +283,14 @@ class Client:
         return int(self._call("POST", f"/projects/{script_id}/versions",
                               {"description": description})["versionNumber"])
 
+    def create_project(self, title: str) -> str:
+        return str(self._call("POST", "/projects", {"title": title})["scriptId"])
+
+    def create_deployment(self, script_id: str, version: int, description: str) -> str:
+        return str(self._call("POST", f"/projects/{script_id}/deployments",
+                              {"versionNumber": version, "manifestFileName": "appsscript",
+                               "description": description})["deploymentId"])
+
     def update_deployment(self, script_id: str, deployment_id: str, version: int,
                           description: str) -> None:
         self._call("PUT", f"/projects/{script_id}/deployments/{deployment_id}",
@@ -304,11 +313,18 @@ def backup(script_id: str, files: Sequence[Mapping[str, Any]], directory: Path =
     return out
 
 
+def _require_script_id(entry: Mapping[str, Any]) -> None:
+    if not entry.get("scriptId"):
+        raise GuardError(f"{entry['name']} は台帳に scriptId がまだありません。"
+                         f"初回は python -m backend.gas_deploy create {entry['name']} で作り、出た id を台帳に書く")
+
+
 def push(client: Client, entry: Mapping[str, Any], *, dry_run: bool = False,
          allow_new_scopes: bool = False, allow_remove: bool = False,
          label: str | None = None, root: Path = ROOT,
          backup_dir: Path = BACKUP_DIR, say: Callable[[str], None] = print) -> int | None:
     """送り込んで版を1つ作る。版の番号を返す（変更なし・dry-run は None）。"""
+    _require_script_id(entry)
     script_id = str(entry["scriptId"])
     src = resolve_source(entry, root)
     if not src.is_dir():
@@ -339,6 +355,7 @@ def push(client: Client, entry: Mapping[str, Any], *, dry_run: bool = False,
 def deploy(client: Client, entry: Mapping[str, Any], **kwargs: Any) -> int | None:
     """送り込み、公開（deploymentId）を今の版に上げる。URL は変わらない。"""
     say = kwargs.get("say", print)
+    _require_script_id(entry)
     deployment_id = entry.get("deploymentId")
     if not deployment_id:
         raise GuardError(f"{entry['name']} は台帳に deploymentId が無いので公開できません（push だけ使う）")
@@ -351,6 +368,43 @@ def deploy(client: Client, entry: Mapping[str, Any], **kwargs: Any) -> int | Non
     return version
 
 
+def create(client: Client, entry: Mapping[str, Any], *, dry_run: bool = False,
+           allow_new_scopes: bool = False, label: str | None = None, root: Path = ROOT,
+           say: Callable[[str], None] = print) -> dict[str, str] | None:
+    """台帳の scriptId が空の物を新しく作り、送り込んで版1を作り、公開（webapp）する（初回だけ）。
+
+    台帳は書き換えない。出た scriptId と deploymentId を台帳に書いてコミットする（記録は GitHub に残す）。
+    権限は全部が新しいので `--allow-new-scopes` が要る。公開した後、info@ で一度 URL を開いて「許可」を押す。
+    """
+    if entry.get("scriptId"):
+        raise GuardError(f"{entry['name']} は台帳に scriptId があるので作りません（push / deploy を使う）")
+    src = resolve_source(entry, root)
+    if not src.is_dir():
+        raise GuardError(f"送り込むフォルダがありません: {src}")
+    prebuild(entry, src)
+    local = collect_files(src, entry.get("include"))
+    plan = plan_push(local, [])
+    say(f"{entry['name']}（新しく作る）: {entry.get('title') or entry['name']}")
+    for line in plan.lines():
+        say(line)
+    check_guards(plan, allow_new_scopes=allow_new_scopes, allow_remove=False)
+    if dry_run:
+        say("  dry-run なので作っていません")
+        return None
+    script_id = client.create_project(str(entry.get("title") or entry["name"]))
+    say(f"  作った: scriptId {script_id}")
+    client.put_content(script_id, local)
+    desc = f"Claude（クラウド）が作成・{label or git_label(root)}"
+    version = client.create_version(script_id, desc)
+    out = {"scriptId": script_id}
+    if entry.get("kind") == "webapp":
+        out["deploymentId"] = client.create_deployment(script_id, version, f"版 {version}・Claude（クラウド）")
+    say("  台帳 backend/config/gas_projects.json に書く: " + json.dumps(out, ensure_ascii=False))
+    if "deploymentId" in out:
+        say("  info@ で一度ウェブアプリの URL を開き、「許可」を押してください（最初の1回だけ）")
+    return out
+
+
 # --- CLI ------------------------------------------------------------------------
 
 
@@ -359,12 +413,13 @@ def _parse(argv: list[str] | None) -> argparse.Namespace:
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("check", help="鍵の権限だけ見る（外に出ない）")
     sub.add_parser("list", help="台帳の一覧")
-    for name in ("push", "deploy"):
+    for name in ("push", "deploy", "create"):
         s = sub.add_parser(name)
         s.add_argument("project", help="台帳の名前")
         s.add_argument("--dry-run", action="store_true", help="変わることを出すだけ")
         s.add_argument("--allow-new-scopes", action="store_true")
-        s.add_argument("--allow-remove", action="store_true")
+        if name != "create":
+            s.add_argument("--allow-remove", action="store_true")
     return p.parse_args(argv)
 
 
@@ -393,6 +448,11 @@ def main(argv: list[str] | None = None) -> int:
               file=sys.stderr)
         return 2
     try:
+        if args.cmd == "create":  # dry-run は鍵が無くても流せる（向こうに何も無いので比べる相手が要らない）
+            client = None if args.dry_run else Client(build_session())
+            create(client, entry, dry_run=args.dry_run, allow_new_scopes=args.allow_new_scopes)  # type: ignore[arg-type]
+            return 0
+        _require_script_id(entry)  # 鍵を読む前に止める
         client = Client(build_session())
         fn = deploy if args.cmd == "deploy" else push
         fn(client, entry, dry_run=args.dry_run, allow_new_scopes=args.allow_new_scopes,

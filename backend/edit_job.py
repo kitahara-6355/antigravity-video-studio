@@ -708,6 +708,17 @@ class Runner:
         folder = self.material.parent
         return not (folder.is_dir() and any(folder.glob("_gemini_*")))
 
+    @staticmethod
+    def check_aligner() -> bool:
+        from subtitle_engine import aligner
+        if aligner.available():
+            return True
+        try:
+            aligner.setup()
+        except Exception:  # noqa: BLE001 — 取れなければ check が止める
+            return False
+        return aligner.available()
+
     def step_check(self, step: dict) -> dict:
         problems, result = [], {}
         for tool in ("ffmpeg", "ffprobe", "git"):
@@ -718,6 +729,11 @@ class Runner:
                 problems.append(f"校正台帳がありません: {v['review']}")
         if self.job.get("approved") and not Path(self.job["approved"]).is_file():
             problems.append(f"物差しの字幕がありません: {self.job['approved']}")
+        # 手元の音声認識が無いと、字幕の「機械の要確認」が 0 枚のまま出る（2026-12-07 第2回で起きた）。
+        # モデルは GitHub の配布物で無料。無ければ取ってくる
+        if not self.check_aligner():
+            problems.append("手元の音声認識（sherpa-onnx・ReazonSpeech）が用意できません。"
+                            "pip install sherpa-onnx の後に python -c 'from subtitle_engine import aligner; aligner.setup()'")
         from backend import cost_guard
 
         cost_guard.load_env()

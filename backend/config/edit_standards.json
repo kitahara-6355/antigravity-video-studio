@@ -663,6 +663,45 @@
         "backend/tests/test_program_finish.py::test_通しで作ると曲が入り確かめと控えが残る"
       ],
       "check": null
+    },
+    {
+      "id": "S32",
+      "group": "カット",
+      "rule": "撮り直す前のオープニング（「始まりました」が頭の3割に2回以上）と、終わりの3割の「オッケーです」の後の撮影外のやり取りは、機械が自動でカットの候補に出す。入れるのは人（確認画面で「切る・残す」）",
+      "from": {
+        "day": "2026-12-08",
+        "by": "北原",
+        "said": "撮り直しのオープニングや、OKの後のやり取りは、カット候補として自動で出す。意訳は候補として出すだけで、入れるかどうかは人が決める。（以上2つはあった方が良かったです）"
+      },
+      "failure": "第2回の最初の確認用では、撮り直し前の約2分と OK 後の約2分が無音詰めだけで残り、カットの候補にも出ていなかった",
+      "where": [
+        "backend/subtitle_engine/prereview.py::auto_cuts",
+        "backend/subtitle_engine/prereview.py::build"
+      ],
+      "tests": [
+        "backend/tests/test_review_sheet.py::test_S32_retake_opening_and_after_ok_become_cut_candidates",
+        "backend/tests/test_review_sheet.py::test_S32_one_opening_and_no_ok_give_no_cut_candidates",
+        "backend/tests/test_review_sheet.py::test_S32_auto_cut_candidates_reach_the_sheet_unless_claude_already_has_them"
+      ],
+      "check": null
+    },
+    {
+      "id": "S33",
+      "group": "字幕の字",
+      "rule": "意訳は候補として出すだけで、字幕には入れない。入れるかどうかは人が決める（S07 の「話したとおり」が既定）",
+      "from": {
+        "day": "2026-12-08",
+        "by": "北原",
+        "said": "撮り直しのオープニングや、OKの後のやり取りは、カット候補として自動で出す。意訳は候補として出すだけで、入れるかどうかは人が決める。（以上2つはあった方が良かったです）"
+      },
+      "failure": "第1回で「意訳OK」の場面があったが決まりが無く、S07（話したとおり）と衝突していた",
+      "where": [
+        "backend/subtitle_engine/prereview.py::build"
+      ],
+      "tests": [
+        "backend/tests/test_review_sheet.py::test_S33_paraphrase_is_only_an_option_and_never_replaces_the_caption"
+      ],
+      "check": null
     }
   ]
 }

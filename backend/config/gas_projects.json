@@ -13,6 +13,16 @@
       "note": "webapp/ は PR #113 で入る"
     },
     {
+      "name": "ops-console",
+      "title": "運用の画面（回の一覧・投稿の表の確認・月1の報告）",
+      "account": "info@kitahara-birei.com",
+      "kind": "webapp",
+      "scriptId": "1DTLxSqtoeo3mxuyM7sJIhkRRJG4v56YKLsIUAEGjPfEQbhThcP020SVF",
+      "deploymentId": "AKfycbxPiwAOrIuymXgyj4gAJGFn86H2E7erEVrJcQu78FwCkiNWYttO4_nCrRzCTM3MfQ0",
+      "source": ".claude/skills/ops-console/webapp",
+      "note": "2026-12-16 北原さんが info@ のブラウザで作成（版1）。スクリプトのプロパティ CAPTION_URL には caption-review の /exec を入れる。コードのファイル名は「コード.gs」なので、最初の push は --dry-run で消えるファイルを確かめてから送る"
+    },
+    {
       "name": "dream-interview",
       "title": "ドリームインタビュー（学びの場）",
       "account": "info@kitahara-birei.com",
