@@ -377,6 +377,9 @@ def test_仮の答えは_まだ選んでいない問いだけいちばん上の�
     assert res["keys"] == ["S1", "S2"] and "仮の答え: S1・S2" in res["table"]
     sspec = json.loads((episode / "solo" / "render" / "shorts_spec.json").read_text(encoding="utf-8"))
     assert "仮の答え" in sspec["note"]
+    # 回に共通のハッシュタグ（#書道）と同じものは1本ごとの方から外す（shorts_kit が重なりで止めるため）
+    assert sspec["posts"]["tags"] == ["#Shorts", "#書道"]
+    assert all("#書道" not in it["tags"] for it in sspec["posts"]["items"].values())
 
     # 美麗さんが S1 の場面を選び、S2 は「どれも違う」と書いた
     second = list(plan["shorts"][0]["scenes"])[1]

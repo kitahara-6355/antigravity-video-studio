@@ -20,11 +20,13 @@ from backend.solo_finish import folder as fd
 PY = "python"
 
 
-def _post_item(item: dict, scene: dict) -> dict:
+def _post_item(item: dict, scene: dict, common: list[str]) -> dict:
+    """1本の投稿文。どの回にも付くハッシュタグ（common）と同じものは外す（shorts_kit が重なりで止めるため）。"""
     title = item["title"]["text"].replace("／", " ").replace("/", " ")
     body = scene.get("body") or []
     label = scene.get("post_label") or scene.get("label") or item["key"]
-    return {"title": " ".join(title.split()), "body": body, "tags": scene.get("tags") or [],
+    tags = [t for t in dict.fromkeys(scene.get("tags") or []) if t not in common]
+    return {"title": " ".join(title.split()), "body": body, "tags": tags,
             "label": label.replace("／", "_").replace("/", "_").replace(" ", "_")}
 
 
@@ -32,13 +34,14 @@ def spec_for(folder: Path, doc: dict, plan: dict, ep: dict) -> tuple[dict, list[
     """shorts.py と shorts_kit.py がそのまま読める指定ファイル。出せない1本は理由つきで外す。"""
     scenes = {s["key"]: s["scenes"] for s in plan["shorts"]}
     clips, items, held = [], {}, []
+    posts = ep.get("posts") or {}
+    common = posts.get("tags") or ["#Shorts"]
     for it in doc["shorts"]:
         if not it["ready"]:
             held.append({"short": it["key"], "why": "・".join(it["problems"]) or "まだ答えがそろっていません"})
             continue
         clips.append({"key": it["key"], "title": it["title"]["lines"], "parts": it["parts"], "layout": it["layout"]})
-        items[it["key"]] = _post_item(it, scenes[it["key"]][it["scene"]["key"]])
-    posts = ep.get("posts") or {}
+        items[it["key"]] = _post_item(it, scenes[it["key"]][it["scene"]["key"]], common)
     spec = {
         "recording": ep["recording"],
         "lock": str(fd.resolve(folder, ep.get("lock")) or ""),
@@ -52,7 +55,7 @@ def spec_for(folder: Path, doc: dict, plan: dict, ep: dict) -> tuple[dict, list[
         "post_order": {"order": [c["key"] for c in clips], "pace": posts.get("pace", "本編の翌日から2日おき"),
                        "decided": "下書き（北原さんが投稿の表を見て決める）"},
         "posts": {"main_url": posts.get("main_url"), "footer": posts.get("footer") or [],
-                  "tags": posts.get("tags") or ["#Shorts"], "items": items},
+                  "tags": common, "items": items},
     }
     return spec, held
 
