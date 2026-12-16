@@ -124,15 +124,20 @@ EDGE_ROWS = 6  # 端に人がかかっている行がこれ以上あれば切れ
 def face_cut(person: Image.Image) -> list[str]:
     """切り抜いたコマで、頭が枠の端で切れている側を返す（上・左・右）。切れていなければ空。
     2026-12-17 第2回: 上野さんの右顔とメガネが枠の左端で切れたサムネを3枚とも出してしまった。"""
-    m = np.asarray(wall_mask(person)) > 128
+    faces = faces_in(person)
+    m = np.asarray(keep_faces(wall_mask(person), faces)) > 128
     top, _ = head_of(m)
     head = m[top:top + HEAD_ROWS]
+    w = person.width
+    # 顔の端の肌やメガネは壁の色で抜けることがあるので、測った顔の四角が端に着いていても切れとみなす
+    touch_l = any(x0 <= EDGE for x0, _, _, _ in faces)
+    touch_r = any(x1 >= w - EDGE for _, _, x1, _ in faces)
     cut = []
     if top <= EDGE:
         cut.append("上")
-    if int(head[:, :EDGE].any(axis=1).sum()) >= EDGE_ROWS:
+    if touch_l or int(head[:, :EDGE].any(axis=1).sum()) >= EDGE_ROWS:
         cut.append("左")
-    if int(head[:, -EDGE:].any(axis=1).sum()) >= EDGE_ROWS:
+    if touch_r or int(head[:, -EDGE:].any(axis=1).sum()) >= EDGE_ROWS:
         cut.append("右")
     return cut
 

@@ -107,6 +107,14 @@ def test_a_face_cut_at_the_crop_edge_stops_the_thumbnail():
     with pytest.raises(ValueError, match="右の人"):
         th.compose(spec, _person(140, 260), _person(0, 120), Image.new("L", (300, 340), 255))
 
+
+def test_a_measured_face_at_the_edge_counts_as_cut_even_if_the_wall_colour_ate_it(monkeypatch):
+    """顔の端が壁の色で抜けても、顔の検出の四角が枠の端に着いていれば切れとみなす。"""
+    monkeypatch.setattr(th, "faces_in", lambda im: [[0, 50, 110, 150]])
+    assert th.face_cut(_person(140, 260)) == ["左"]
+    monkeypatch.setattr(th, "faces_in", lambda im: [[150, 50, 250, 150]])
+    assert th.face_cut(_person(140, 260)) == []
+
 # ---- ED（終了画面の下絵）: 第1回で置けた枠に文字がかからないこと ----
 
 from backend.program_package import endscreen as es  # noqa: E402
