@@ -87,5 +87,5 @@ def test_every_short_has_a_post_text_in_posting_order():
 def test_filter_path_windows():
     """Windows のパスは ffmpeg のフィルタの中で / と \\: に直す（2026-12-16 PC で止まった）。"""
     from backend.program_package.shorts import _filter_path
-    assert _filter_path(r"C:\Users\PC_User\AppData\Local\Temp\x\subs.ass") == "C\\:/Users/PC_User/AppData/Local/Temp/x/subs.ass"
+    assert _filter_path(r"C:\Temp\x\subs.ass") == "C\\:/Temp/x/subs.ass"
     assert _filter_path("/tmp/a/subs.ass") == "/tmp/a/subs.ass"
