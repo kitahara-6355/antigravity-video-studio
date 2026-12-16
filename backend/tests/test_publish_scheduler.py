@@ -889,6 +889,7 @@ def test_yc_check_reads_only_the_comments_env(monkeypatch, tmp_path, capsys):
     monkeypatch.setenv("AVS_YOUTUBE_TOKEN_JSON", _json.dumps(
         {"scopes": ["https://www.googleapis.com/auth/youtube.force-ssl"]}))
     monkeypatch.delenv("AVS_YOUTUBE_COMMENTS_TOKEN_JSON", raising=False)
+    monkeypatch.delenv("GOOGLE_API_KEY", raising=False)   # CI は dummy を入れている。API キーの口は別のテスト
     assert yc._cli(["check"]) == 2            # 投稿の鍵には落ちない
     monkeypatch.setenv("AVS_YOUTUBE_COMMENTS_TOKEN_JSON", _json.dumps(
         {"scopes": ["https://www.googleapis.com/auth/youtube.force-ssl"]}))
@@ -965,3 +966,69 @@ def test_yc_never_writes_to_youtube():
     yt = _FakeCommentsYT(_sample_threads())
     yc.fetch_snapshot(yt, now=_NOW)
     assert {c[0] for c in yt.calls} == {"channels", "playlistItems", "commentThreads"}
+
+
+# --- API キーの口（PC 不要・2026-12-17「Claude Code でできないか」） ----------------------
+
+
+class _FakeKeyYT(_FakeCommentsYT):
+    def videos(self):
+        yt = self
+
+        class V:
+            def list(self, **kw):
+                yt.calls.append(("videos", kw))
+                return _Req({"items": [{"snippet": {"channelId": _CH}}]} if kw["id"] == "ewgmcL0LtdI"
+                            else {"items": []})
+        return V()
+
+
+def test_yc_api_key_reads_public_comments_by_channel_id():
+    yt = _FakeKeyYT(_sample_threads())
+    ch = yc.channel_of_video(yt)
+    snap = yc.fetch_snapshot(yt, channel_id=ch, now=_NOW)
+    assert snap.via == "api_key" and snap.channel_id == _CH
+    assert ("channels", {"part": "id,contentDetails", "id": _CH}) in yt.calls   # mine=True を使わない
+    assert sorted(c.author for c in snap.comments if c.entrant) == ["佐藤", "山田", "鈴木"]
+    assert "読み方: APIキー" in yc.render_report(snap, now=_NOW)
+    with pytest.raises(_go.GoogleAuthError):
+        yc.channel_of_video(yt, "nope")
+
+
+def test_yc_oauth_snapshot_says_nothing_about_api_key():
+    snap = yc.fetch_snapshot(_FakeCommentsYT(_sample_threads()), now=_NOW)
+    assert snap.via == "oauth" and "APIキー" not in yc.render_report(snap, now=_NOW)
+
+
+def test_yc_report_picks_api_key_when_no_comments_token(monkeypatch, tmp_path, capsys):
+    monkeypatch.setenv("ANTIGRAVITY_GOOGLE_TOKEN", str(tmp_path / "token.json"))
+    monkeypatch.delenv("AVS_YOUTUBE_COMMENTS_TOKEN_JSON", raising=False)
+    monkeypatch.setenv("GOOGLE_API_KEY", "dummy_key_for_ci")
+    used = {}
+
+    def fake_key(k):
+        used["key"] = k
+        return _FakeKeyYT(_sample_threads())
+
+    monkeypatch.setattr(yc, "build_youtube_with_key", fake_key)
+    monkeypatch.setattr(yc, "build_youtube", lambda: pytest.fail("鍵が無いのに OAuth の口へ行った"))
+    assert yc._cli(["report"]) == 0
+    assert used["key"] == "dummy_key_for_ci"
+    assert "読み方: APIキー" in capsys.readouterr().out
+    assert yc._cli(["check"]) == 0
+
+
+def test_yc_no_token_no_key_stops(monkeypatch, tmp_path):
+    monkeypatch.setenv("ANTIGRAVITY_GOOGLE_TOKEN", str(tmp_path / "token.json"))
+    monkeypatch.delenv("AVS_YOUTUBE_COMMENTS_TOKEN_JSON", raising=False)
+    monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
+    assert yc._cli(["check"]) == 2
+    assert yc._cli(["report"]) == 2
+
+
+def test_yc_comments_token_wins_over_api_key(monkeypatch, tmp_path):
+    monkeypatch.setenv("AVS_YOUTUBE_COMMENTS_TOKEN_JSON", "{}")
+    monkeypatch.setenv("GOOGLE_API_KEY", "dummy_key_for_ci")
+    monkeypatch.setattr(yc, "build_youtube", lambda: _FakeCommentsYT(_sample_threads()))
+    monkeypatch.setattr(yc, "build_youtube_with_key", lambda k: pytest.fail("鍵があるのに API キーへ行った"))
+    assert yc._cli(["report"]) == 0
