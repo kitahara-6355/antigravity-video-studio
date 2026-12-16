@@ -19,6 +19,10 @@
 使い方（リポジトリ直下で。台帳と出し先はリポジトリの外）::
 
     python -m backend.soul.monthly report <台帳フォルダ> --month 2026-12 --out <フォルダ> [--episodes 回の実績.json]
+    python -m backend.soul.monthly report <台帳フォルダ> --month 2026-12 --out <フォルダ> --across   # お客様をまたぐ（名前なし）
+
+台帳にお客様が複数あるときは ``--customer`` で1つ選ぶ（名前つき）か、``--across``（名前を外した集計だけ）。
+置き場は ``backend.soul.tenancy``（``<root>/monthly/<お客様>`` と ``<root>/monthly/_all``）。
 
 回の実績の形（無い項目は書かないか null。推測で書かない）::
 
@@ -259,10 +263,19 @@ def _proposals(month_events: list, people: list[dict], ep_rows: list[dict]) -> l
 
 
 def build(root: str | Path, month: str, episodes: list[dict] | None = None, customer: str | None = None) -> dict:
-    """月の報告（JSON にできる辞書）。"""
+    """月の報告（JSON にできる辞書）。人の名前つきなので、1つのお客様の分だけを出す。
+
+    ``customer`` を省いたとき、台帳に複数のお客様がいたら止める（お客様をまたいで名前つきで出さない）。
+    お客様をまたいで集めるときは ``across`` を使う（名前を外した集計だけ）。
+    """
     if len(month) != 7 or month[4] != "-":
         raise ValueError(f"月は 2026-12 の形で書いてください: {month}")
     all_events = vl.read_all(root, customer)
+    if customer is None:
+        custs = sorted({e.customer for e in all_events})
+        if len(custs) > 1:
+            raise ValueError(f"台帳にお客様が {len(custs)} つあります。--customer で1つ選ぶか、"
+                             "--across で名前を外した集計にしてください")
     month_events = [e for e in all_events if _month_of(e.at) == month]
     month_eps = {e.episode for e in month_events}
     ep_rows = [_episode_row(ep) for ep in episodes or []
@@ -290,6 +303,107 @@ def build(root: str | Path, month: str, episodes: list[dict] | None = None, cust
                   "「1件を決める間」は画面の操作の時刻の差（20分を超える間は休みとして数えない）で、作業時間そのものではない",
                   "変えるかどうかは北原さんが決める"],
     }
+
+
+# ---- お客様をまたぐ分析（名前を外した集計だけ） ----
+
+# お客様をまたいで出してよい数（ここに無い物は出さない）。名前・回の名前・声の中身・記録の id は出さない
+ACROSS_OVERALL = ("voices", "decisions", "kinds", "people", "episodes_with_minutes", "episodes_within_target",
+                  "target_minutes")
+ACROSS_PERSON = ("count", "decisions", "fix_rate", "keep_cut_rate", "undo_rate", "decide_seconds")
+ACROSS_EPISODE = ("days", "versions", "to_check", "work_minutes_total", "within_target")
+MIN_GROUP = 3  # 1人ずつの数の並びは、この人数より少ないと出さない（少ないと誰の数か分かる）
+
+
+def shareable(reports: list[dict]) -> dict:
+    """お客様ごとの報告（``build`` の結果）から、お客様をまたいで出してよい範囲だけを集める。
+
+    出す物: 声・決めた数の合計、種類ごとの数、人数・お客様の数、1人ずつの数（名前を外し、値の小さい順に並べ替える。
+    人数が ``MIN_GROUP`` より少ないときは出さない）、回の日数・版・要確認・作業時間（同じく）、
+    変えたほうがよさそうな所の数（宛先ごと。文と根拠は出さない）。
+    """
+    if not reports:
+        raise ValueError("集める報告がありません")
+    month = {r["month"] for r in reports}
+    if len(month) != 1:
+        raise ValueError(f"違う月の報告は混ぜません: {sorted(month)}")
+    overall: dict = {"customers": len(reports)}
+    for key in ACROSS_OVERALL:
+        vals = [r["overall"].get(key) for r in reports]
+        if key == "kinds":
+            total: Counter = Counter()
+            for v in vals:
+                total.update(v or {})
+            overall[key] = dict(sorted(total.items()))
+        elif key == "target_minutes":
+            overall[key] = TARGET_MINUTES
+        else:
+            nums = [v for v in vals if isinstance(v, (int, float)) and not isinstance(v, bool)]
+            overall[key] = sum(nums) if nums else None
+    people = [p for r in reports for p in r["people"]]
+    episodes = [e for r in reports for e in r["overall"]["episodes"]]
+
+    def spread(rows: list[dict], keys: tuple[str, ...]) -> dict | None:
+        if len(rows) < MIN_GROUP:
+            return None
+        out = {}
+        for k in keys:
+            vals = sorted(v for v in (row.get(k) for row in rows) if v is not None)
+            out[k] = {"values": vals, "median": median(vals) if vals and not isinstance(vals[0], bool) else None}
+        return out
+
+    proposals = Counter(pr["target"] for r in reports for pr in r["proposals"])
+    return {
+        "kind": "avs.monthly_soul_across", "version": 1, "month": month.pop(),
+        "made_at": datetime.now().astimezone().isoformat(timespec="seconds"),
+        "overall": overall,
+        "people_spread": spread(people, ACROSS_PERSON),
+        "episodes_spread": spread(episodes, ACROSS_EPISODE),
+        "proposals_by_target": dict(sorted(proposals.items())),
+        "min_group": MIN_GROUP,
+        "notes": ["お客様をまたいだ集計。人・お客様・回の名前、声の中身、記録の id は入れていない",
+                  f"1人ずつ・1本ずつの数の並びは、{MIN_GROUP} つより少ないと出さない（誰の数か分かってしまうため）",
+                  "変えたほうがよさそうな所は、お客様ごとの報告で読む（決めるのは北原さん）"],
+    }
+
+
+def across(root: str | Path, month: str, episodes: list[dict] | None = None) -> dict:
+    """全員分をまとめる月1の分析（お客様をまたぐ）。お客様ごとに ``build`` してから ``shareable`` を通す。"""
+    custs = sorted({e.customer for e in vl.read_all(root)})
+    if not custs:
+        raise ValueError("台帳に声がありません")
+    return shareable([build(root, month, episodes, customer=c) for c in custs])
+
+
+def across_markdown(rep: dict) -> str:
+    o = rep["overall"]
+    lines = [f"# お客様をまたいだ月1の分析 {rep['month']}（名前を外した集計）", "",
+             f"お客様 {o['customers']}・人 {o['people']} 人・声 {o['voices']} 件・決めた {o['decisions']} 件", ""]
+    lines += ["## 種類ごと", ""] + [f"- {k} {v}" for k, v in o["kinds"].items()]
+    for title, sp in (("1人ずつの数", rep["people_spread"]), ("1本ずつの数", rep["episodes_spread"])):
+        lines += ["", f"## {title}（小さい順）", ""]
+        if sp is None:
+            lines.append(f"- {rep['min_group']} つより少ないので出していません")
+            continue
+        lines += [f"- {k}: {', '.join(str(x) for x in v['values']) or '—'}（中央値 {_v(v['median'])}）" for k, v in sp.items()]
+    lines += ["", "## 変えたほうがよさそうな所の数（宛先ごと）", ""]
+    lines += [f"- {k}: {n}" for k, n in rep["proposals_by_target"].items()] or ["- なし"]
+    lines += ["", "## 注意", ""] + [f"- {n}" for n in rep["notes"]]
+    return "\n".join(lines) + "\n"
+
+
+def write_across(rep: dict, out: str | Path) -> dict:
+    out = Path(out)
+    vl._check_root(out)
+    out.mkdir(parents=True, exist_ok=True)
+    m = rep["month"]
+    files = {}
+    for name, body in ((f"across_{m}.json", json.dumps(rep, ensure_ascii=False, indent=1)),
+                       (f"across_{m}.md", across_markdown(rep))):
+        p = _free(out / name)
+        p.write_text(body, encoding="utf-8")
+        files["across" + p.suffix] = str(p)
+    return files
 
 
 # ---- 書き出し ----
@@ -411,9 +525,20 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--month", required=True, help="2026-12 の形")
     r.add_argument("--out", required=True, help="出し先のフォルダ（リポジトリの外）")
     r.add_argument("--episodes", help="回の実績の JSON（日数・版の数・要確認の数・作業時間）")
-    r.add_argument("--customer", help="お客様で絞る（既定は全部）")
+    r.add_argument("--customer", help="お客様で絞る（台帳にお客様が複数あるときは、これか --across が要る）")
+    r.add_argument("--across", action="store_true", help="お客様をまたいで、名前を外した集計だけを出す")
     a = ap.parse_args(argv)
     try:
+        if a.across:
+            if a.customer:
+                raise ValueError("--across と --customer は一緒に使えません")
+            rep = across(a.root, a.month, load_episodes(a.episodes))
+            files = write_across(rep, a.out)
+            o = rep["overall"]
+            print(f"{a.month} のお客様をまたいだ集計: お客様 {o['customers']}・人 {o['people']} 人・声 {o['voices']} 件")
+            for p in files.values():
+                print(f"  {p}")
+            return 0
         rep = build(a.root, a.month, load_episodes(a.episodes), a.customer)
         files = write(rep, a.out)
     except (ValueError, OSError) as e:
