@@ -5646,6 +5646,15 @@
    "fingerprint": [
     "or_default"
    ]
+  },
+  {
+   "id": "backend/youtube_comments.py::channel_of_video",
+   "file": "backend/youtube_comments.py",
+   "symbol": "channel_of_video",
+   "category": "投稿",
+   "status": "honest",
+   "reason": "公開の動画1本の videos.list からチャンネル ID を読むだけ。見つからなければ止まり、作り値の ID を返さない。投稿もしない（読むだけ）。",
+   "fingerprint": []
   }
  ]
 }

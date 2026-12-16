@@ -7,7 +7,12 @@
     python -m backend.youtube_comments report                 # 朝の報告に貼る節を出す
     python -m backend.youtube_comments report --lottery <動画ID> --json out.json
 
-鍵は投稿の鍵とは別の `AVS_YOUTUBE_COMMENTS_TOKEN_JSON`（youtube.force-ssl）。
+読む口は2つ。鍵（OAuth）があればそれを、無ければ API キーを使う（2026-12-17 北原さん「Claude Code でできないか」）。
+
+- **API キー（PC 不要）:** 公開のコメントは API キーだけで読める。キーは今ある `GOOGLE_API_KEY`
+  （avs-prod-free・請求先なし）。チャンネルは第1回の動画（ewgmcL0LtdI）から引く。
+  承認待ち（保留）のコメントは見えない。キーが YouTube Data API を許していないと 403 で止まる。
+- **鍵（OAuth）:** 投稿の鍵とは別の `AVS_YOUTUBE_COMMENTS_TOKEN_JSON`（youtube.force-ssl）。
 今の投稿の鍵（youtube だけ）では commentThreads.list が 403 になる（2026-12-10 実測）。
 force-ssl はスマホの機器向けの許可では取れないので、PC のブラウザで1回だけ許可する:
 `python scripts/google_oauth_login.py --youtube-comments`。
@@ -24,6 +29,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -52,6 +58,8 @@ except ImportError:  # backend/ を直接 sys.path に載せている経路向�
     )
 
 JST = timezone(timedelta(hours=9))
+API_KEY_ENV = "GOOGLE_API_KEY"   # avs-prod-free（請求先なし）。YouTube Data API は無料
+SEED_VIDEO_ID = "ewgmcL0LtdI"    # 美麗チャンネル 第1回（チャンネル ID を引くのに使う）
 DEFAULT_VIDEOS = 10            # 新しい順に見る動画の本数
 DEFAULT_SINCE_HOURS = 24       # 「きのうから」の幅
 MAX_PAGES_PER_VIDEO = 10       # 1本あたり最大 1,000 件
@@ -103,6 +111,7 @@ class Snapshot:
     videos: list[Video] = field(default_factory=list)
     comments: list[Comment] = field(default_factory=list)
     unreadable: list[str] = field(default_factory=list)   # 読めなかった動画（理由つき）
+    via: str = "oauth"                                    # oauth / api_key
 
 
 # ---------------------------------------------------------------- 判定（外に出ない）
@@ -187,6 +196,8 @@ def render_report(snap: Snapshot, *, since_hours: int = DEFAULT_SINCE_HOURS,
     lines.append(f"- {since_hours}時間で増えたコメント（上のほか）: {len(rest)}件")
     for c in sorted(rest, key=lambda c: c.published_at, reverse=True)[:5]:
         lines.append(f"  - 「{_preview(c.text)}」 {c.author} {c.url}")
+    if snap.via == "api_key":
+        lines.append("- 読み方: APIキー（公開のコメントだけ。承認待ちのコメントは Studio で見る）")
     if snap.unreadable:
         lines.append("- 読めなかった動画: " + "、".join(snap.unreadable))
     if snap.channel_id:
@@ -204,10 +215,27 @@ def to_json(snap: Snapshot) -> dict[str, Any]:
 # ---------------------------------------------------------------- 読み取り（API）
 
 def build_youtube() -> Any:
-    from googleapiclient.discovery import build
     creds = load_credentials(YOUTUBE_COMMENTS_SCOPES, json_env=YOUTUBE_COMMENTS_TOKEN_JSON_ENV,
-                             token_file=youtube_comments_token_path())
+                             token_file=youtube_comments_token_path())   # 鍵が無ければここで止まる
+    from googleapiclient.discovery import build
     return build("youtube", "v3", credentials=creds, cache_discovery=False)
+
+
+def build_youtube_with_key(api_key: str) -> Any:
+    """公開のデータだけを読む口（PC の許可が要らない）。"""
+    from googleapiclient.discovery import build
+    return build("youtube", "v3", developerKey=api_key, cache_discovery=False)
+
+
+def channel_of_video(yt: Any, video_id: str = SEED_VIDEO_ID) -> str:
+    items = yt.videos().list(part="snippet", id=video_id).execute().get("items") or []
+    if not items:
+        raise GoogleAuthError(f"動画 {video_id} が見つからず、チャンネルを特定できません")
+    return items[0]["snippet"]["channelId"]
+
+
+def has_comments_token() -> bool:
+    return bool(os.environ.get(YOUTUBE_COMMENTS_TOKEN_JSON_ENV)) or youtube_comments_token_path().exists()
 
 
 def _status_of(err: Exception) -> str:
@@ -238,17 +266,26 @@ def _comment_from_thread(item: Mapping[str, Any], channel_id: str) -> Comment:
 
 def fetch_snapshot(yt: Any, *, videos: int = DEFAULT_VIDEOS, lottery: Sequence[str] = (),
                    exclude_handles: Sequence[str] = DEFAULT_EXCLUDE_HANDLES,
+                   channel_id: str | None = None,
                    now: datetime | None = None) -> Snapshot:
-    """自分のチャンネルの新しい動画から、コメントを読んで判定まで済ませる。読むだけ。"""
+    """チャンネルの新しい動画から、コメントを読んで判定まで済ませる。読むだけ。
+
+    channel_id を渡したら API キーの口（公開データ）、渡さなければ鍵の持ち主のチャンネル。
+    """
     now = now or datetime.now(timezone.utc)
-    ch = yt.channels().list(part="id,contentDetails", mine=True).execute()
+    if channel_id:
+        ch = yt.channels().list(part="id,contentDetails", id=channel_id).execute()
+    else:
+        ch = yt.channels().list(part="id,contentDetails", mine=True).execute()
     items = ch.get("items") or []
     if not items:
         raise GoogleAuthError("鍵のアカウントにチャンネルがありません。"
                               "許可のときに美麗チャンネル（ブランドアカウント）を選んでください")
+    via = "api_key" if channel_id else "oauth"
     channel_id = items[0]["id"]
     uploads = items[0]["contentDetails"]["relatedPlaylists"]["uploads"]
-    snap = Snapshot(channel_id=channel_id, fetched_at=now.isoformat())
+    snap = Snapshot(channel_id=channel_id, fetched_at=now.isoformat(),
+                    via=via)
 
     pl = yt.playlistItems().list(part="snippet,contentDetails,status", playlistId=uploads,
                                  maxResults=min(max(videos, 1), 50)).execute()
@@ -315,13 +352,25 @@ def _parse(argv: list[str] | None) -> argparse.Namespace:
 
 def main(argv: list[str] | None = None) -> int:
     args = _parse(argv)
+    api_key = os.environ.get(API_KEY_ENV, "")
     if args.cmd == "check":
-        info, source, _ = read_token_info(YOUTUBE_COMMENTS_TOKEN_JSON_ENV, youtube_comments_token_path())
-        check_scope(info)
-        print(f"OK: 鍵 {source} に {', '.join(YOUTUBE_COMMENTS_SCOPES)}")
+        if has_comments_token():
+            info, source, _ = read_token_info(YOUTUBE_COMMENTS_TOKEN_JSON_ENV, youtube_comments_token_path())
+            check_scope(info)
+            print(f"OK: 鍵 {source} に {', '.join(YOUTUBE_COMMENTS_SCOPES)}")
+            return 0
+        if not api_key:
+            raise GoogleAuthError(f"鍵（{YOUTUBE_COMMENTS_TOKEN_JSON_ENV}）も API キー（{API_KEY_ENV}）もありません")
+        ch = channel_of_video(build_youtube_with_key(api_key))   # 1ユニット。キーで YouTube が読めるか
+        print(f"OK: API キー {API_KEY_ENV} でチャンネル {ch} を読めます（公開のコメントだけ）")
         return 0
-    snap = fetch_snapshot(build_youtube(), videos=args.videos, lottery=args.lottery,
-                          exclude_handles=tuple(args.exclude_handle or DEFAULT_EXCLUDE_HANDLES))
+    common = dict(videos=args.videos, lottery=args.lottery,
+                  exclude_handles=tuple(args.exclude_handle or DEFAULT_EXCLUDE_HANDLES))
+    if has_comments_token() or not api_key:
+        snap = fetch_snapshot(build_youtube(), **common)
+    else:
+        yt = build_youtube_with_key(api_key)
+        snap = fetch_snapshot(yt, channel_id=channel_of_video(yt), **common)
     print(render_report(snap, since_hours=args.since_hours), end="")
     if args.json:
         args.json.parent.mkdir(parents=True, exist_ok=True)
