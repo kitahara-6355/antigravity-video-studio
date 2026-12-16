@@ -45,7 +45,8 @@ def spec_for(folder: Path, doc: dict, plan: dict, ep: dict) -> tuple[dict, list[
         "names": ep.get("names", ""),
         "layout": ep["layout"],
         **{k: ep[k] for k in ("speaker_side", "channels", "background", "frame") if ep.get(k)},
-        "note": "solo_finish render が美麗さんの答え（生の声の記録）から作った。時刻は完成版の秒",
+        "note": "solo_finish render が美麗さんの答え（生の声の記録）から作った。時刻は完成版の秒"
+                + ("。仮の答え（いちばん上の案）を含む" if doc.get("provisional") else ""),
         "clips": clips,
         "trials": {it["key"]: it["trial"] for it in doc["shorts"] if it.get("trial") and it["key"] in items},
         "post_order": {"order": [c["key"] for c in clips], "pace": posts.get("pace", "本編の翌日から2日おき"),
@@ -86,6 +87,10 @@ def post_table(doc: dict, spec: dict, *, main_at: datetime, deadline: date, hour
     trials = spec.get("trials", {})
     if trials:
         table += "\n\n試し: " + "、".join(f"{k} は{v}" for k, v in trials.items()) + "。美麗さんの感想と再生の数を見て、次の回の既定を決めます。"
+    prov = [it["key"] for it in doc["shorts"] if it.get("provisional") and it["key"] in order]
+    if prov:
+        table += ("\n\n仮の答え: " + "・".join(prov) + " は、美麗さんがまだ選んでいない所を、選ぶ画面でいちばん上の案で"
+                  "埋めています。美麗さんが選んだら、変わった1本だけ書き出し直します。")
     return table
 
 

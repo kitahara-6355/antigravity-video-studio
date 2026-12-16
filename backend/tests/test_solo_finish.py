@@ -350,3 +350,51 @@ def test_試しの1本は_選ぶ画面で美麗さんに縦長だと伝え_指�
     doc = ap.collect(episode, [])
     assert [(it["key"], it["layout"], it["trial"]) for it in doc["shorts"]] == \
         [("S1", "frame", ""), ("S2", "vertical", "縦長の試し（3本に1本）")]
+
+
+def test_仮の答えは_まだ選んでいない問いだけいちばん上の案で埋め_美麗さんの答えが届けば答えを使う(episode, tmp_path):
+    # 2026-12-16 北原さん「ミレイさんが選ぶ工程を一旦スキップして進められませんか？」
+    plan = pl.build(episode, run=_no_ffmpeg)
+    spec = json.loads((episode / "solo" / fd.SPEC).read_text(encoding="utf-8"))
+    assert ap.build(episode, [])["missing"]  # 既定は仮で埋めない
+    doc = ap.build(episode, [], provisional=True)
+    assert doc["provisional"] is True and doc["missing"] == [] and "仮" in doc["note"]
+    s1, s2 = doc["shorts"]
+    top = next(iter(plan["shorts"][0]["scenes"]))
+    assert s1["ready"] and s1["scene"]["key"] == top and s1["evidence"]["scene"] == ap.PROVISIONAL
+    assert s1["title"]["from"] == "provisional"
+    assert plan["shorts"][0]["titles"][s1["title"]["option"]]["scene"] == top  # その場面のタイトル案
+    assert s1["cut_level"] == float(_q(spec, "s1_cut")["default"])
+    assert s1["thumb"]["left"]["key"] == _q(spec, "s1_thumb_left")["options"][0]["key"]
+    assert set(s1["provisional"]) == {"scene", "title", "cut", "thumb_left", "thumb_right"}
+    # 美麗さんの答えとしては記録しない（生の声の記録は空のまま）
+    voice = tmp_path / "voice"
+    assert vl.read_all(voice) == []
+
+    # 書き出しの表にも仮だと出る
+    main_at = datetime.now(JST).replace(microsecond=0) + timedelta(days=10)
+    res = rd.build(episode, main_at=main_at, deadline=(main_at + timedelta(days=14)).date())
+    assert res["keys"] == ["S1", "S2"] and "仮の答え: S1・S2" in res["table"]
+    sspec = json.loads((episode / "solo" / "render" / "shorts_spec.json").read_text(encoding="utf-8"))
+    assert "仮の答え" in sspec["note"]
+
+    # 美麗さんが S1 の場面を選び、S2 は「どれも違う」と書いた
+    second = list(plan["shorts"][0]["scenes"])[1]
+    other = _pick(2, "s2_scene", "", "ほかの案")
+    other.note = "もっと笑っている場面がいい"
+    vl.append(voice, [_pick(1, "s1_scene", second), other])
+    doc = ap.build(episode, vl.read_all(voice), provisional=True)
+    s1, s2 = doc["shorts"]
+    assert s1["scene"]["key"] == second and s1["evidence"]["scene"] == "v1" and "scene" not in s1["provisional"]
+    assert plan["shorts"][0]["titles"][s1["title"]["option"]]["scene"] == second  # 仮のタイトルも場面に合わせる
+    assert not s2["ready"] and doc["others"][0]["question"] == "s2_scene"  # 仮で埋めず、出し直しに回す
+    # 全部答えがそろえば仮は残らない
+    assert st.status(episode, vl.read_all(voice))["stage"] in ("answer", "plan")
+
+
+def test_CLI_の_apply_は仮の答えなら声の記録が無くても通る(episode, capsys):
+    pl.build(episode, run=_no_ffmpeg)
+    assert cli.main(["apply", str(episode)]) == 1
+    assert cli.main(["apply", str(episode), "--provisional"]) == 0
+    out = capsys.readouterr().out
+    assert "仕上げられる 2 本" in out and "仮の答え: S1" in out

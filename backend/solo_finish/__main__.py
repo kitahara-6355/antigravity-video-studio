@@ -32,6 +32,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--karte", help="好みカルテ（taste_karte build の出力）。無ければ声の記録から作る")
     p.add_argument("--metrics", help="過去の回の実績（評議会の数字係に渡す JSON の配列）")
     p.add_argument("--keep", type=int, default=pl.KEEP)
+    sub.choices["apply"].add_argument(
+        "--provisional", action="store_true",
+        help="まだ選んでいない問いを仮の答え（いちばん上の案）で埋める。美麗さんの答えが届いた問いは答えの方を使う")
     r = sub.choices["render"]
     r.add_argument("--run", action="store_true", help="書き出しを実行する（重い。木曜8時のあとに人が決めて付ける）")
     r.add_argument("--main-at", help="本編の公開日時（例 2026-12-27T20:00）。あれば投稿の表の下書きを作る")
@@ -52,11 +55,14 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"  外した: {x['short']}（{x['why']}）")
         elif a.cmd == "apply":
             voice = _voice(a, ep)
-            if not voice:
+            if not voice and not a.provisional:
                 raise fd.SoloError("生の声の記録の置き場（--voice か solo_episode.json の voice_root）がありません")
-            doc = ap.build(folder, ap.read_events(voice, ep))
+            doc = ap.build(folder, ap.read_events(voice, ep) if voice else [], provisional=a.provisional)
             ready = [it["key"] for it in doc["shorts"] if it["ready"]]
             print(f"指示書 → {fd.out_dir(folder) / fd.INSTRUCTIONS}（仕上げられる {len(ready)} 本: {' '.join(ready) or 'なし'}）")
+            for it in doc["shorts"]:
+                if it.get("provisional"):
+                    print(f"  仮の答え: {it['key']} の {'・'.join(it['provisional'])}（美麗さんが選んだら apply し直す）")
             for m in doc["missing"]:
                 print(f"  まだ: {m['title']}")
             for it in doc["shorts"]:
