@@ -13,6 +13,16 @@
       "note": "webapp/ は PR #113 で入る"
     },
     {
+      "name": "ops-console",
+      "title": "運用の画面（回の一覧・投稿の表の確認・月1の報告）",
+      "account": "info@kitahara-birei.com",
+      "kind": "webapp",
+      "scriptId": "",
+      "deploymentId": "",
+      "source": ".claude/skills/ops-console/webapp",
+      "note": "まだ作っていない。鍵のある所で python -m backend.gas_deploy create ops-console を1回流し、出た scriptId と deploymentId をここに書く。その後は push / deploy"
+    },
+    {
       "name": "dream-interview",
       "title": "ドリームインタビュー（学びの場）",
       "account": "info@kitahara-birei.com",

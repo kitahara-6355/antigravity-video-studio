@@ -5588,6 +5588,15 @@
    "fingerprint": [
     "getattr_default"
    ]
-  }
+  },
+ {
+  "id": "backend/ops_state.py::judge_upload",
+  "file": "backend/ops_state.py",
+  "symbol": "judge_upload",
+  "category": "投稿",
+  "status": "honest",
+  "reason": "予約投稿の済み・まだを、youtube_publish の実行が書く記録（youtube_upload_log.json）に表の全部の行の id があるかだけで決める。記録が無い・欠けている・壊れているときは「用意中」で、済みにならない（悲観側）。投稿も予約もしない。",
+  "fingerprint": []
+ }
  ]
 }
