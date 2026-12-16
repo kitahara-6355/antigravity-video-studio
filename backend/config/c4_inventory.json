@@ -5589,14 +5589,63 @@
     "getattr_default"
    ]
   },
- {
-  "id": "backend/ops_state.py::judge_upload",
-  "file": "backend/ops_state.py",
-  "symbol": "judge_upload",
-  "category": "投稿",
-  "status": "honest",
-  "reason": "予約投稿の済み・まだを、youtube_publish の実行が書く記録（youtube_upload_log.json）に表の全部の行の id があるかだけで決める。記録が無い・欠けている・壊れているときは「用意中」で、済みにならない（悲観側）。投稿も予約もしない。",
-  "fingerprint": []
- }
+  {
+   "id": "backend/ops_state.py::judge_upload",
+   "file": "backend/ops_state.py",
+   "symbol": "judge_upload",
+   "category": "投稿",
+   "status": "honest",
+   "reason": "予約投稿の済み・まだを、youtube_publish の実行が書く記録（youtube_upload_log.json）に表の全部の行の id があるかだけで決める。記録が無い・欠けている・壊れているときは「用意中」で、済みにならない（悲観側）。投稿も予約もしない。",
+   "fingerprint": []
+  },
+  {
+   "id": "backend/youtube_comments.py::Comment.url",
+   "file": "backend/youtube_comments.py",
+   "symbol": "Comment.url",
+   "category": "投稿",
+   "status": "honest",
+   "reason": "コメントへのリンクを API が返した動画 ID とコメント ID から組むだけ。投稿も数字も作らない（読むだけの口）。",
+   "fingerprint": []
+  },
+  {
+   "id": "backend/youtube_comments.py::_comment_from_thread",
+   "file": "backend/youtube_comments.py",
+   "symbol": "_comment_from_thread",
+   "category": "投稿",
+   "status": "honest",
+   "reason": "commentThreads の応答をそのまま写す。返事済みは応答の返信にチャンネル自身の ID があるときだけで、無ければ未返事（悲観側）。投稿・統計は作らない。",
+   "fingerprint": []
+  },
+  {
+   "id": "backend/youtube_comments.py::classify",
+   "file": "backend/youtube_comments.py",
+   "symbol": "classify",
+   "category": "投稿",
+   "status": "honest",
+   "reason": "応募・返事の候補・本人を本文と投稿者 ID から判定するだけ。応募は同じ人を1回と数え、本人（@hirobrand・チャンネル自身）は外す。投稿の成否は作らない。",
+   "fingerprint": []
+  },
+  {
+   "id": "backend/youtube_comments.py::fetch_snapshot",
+   "file": "backend/youtube_comments.py",
+   "symbol": "fetch_snapshot",
+   "category": "投稿",
+   "status": "honest",
+   "reason": "`get(...) or []`/`or {}` は応答に項目が無い＝コメント0件・不明の扱いで、作り値を足さない。読めなかった動画は理由つきで unreadable に出し、0件と混ぜない。投稿も返信もしない（読むだけ）。",
+   "fingerprint": [
+    "or_default"
+   ]
+  },
+  {
+   "id": "backend/youtube_comments.py::render_report",
+   "file": "backend/youtube_comments.py",
+   "symbol": "render_report",
+   "category": "投稿",
+   "status": "honest",
+   "reason": "`now or datetime.now(...)` は時刻の既定だけ。件数は読めたコメントを数えたもので、読めなかった動画は報告に名前を出す。投稿の成否は書かない。",
+   "fingerprint": [
+    "or_default"
+   ]
+  }
  ]
 }
