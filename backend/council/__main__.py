@@ -20,6 +20,8 @@ def main(argv: list[str] | None = None) -> int:
     r = sub.add_parser("rank", help="候補に点を付けて、残す物と外す物を出す")
     r.add_argument("candidates", help='候補の JSON（{"kind": "title", "context": {...}, "candidates": [...]}）')
     r.add_argument("--keep", type=int, default=core.DEFAULT_KEEP, help="残す数（既定 3）")
+    r.add_argument("--trial-slots", type=int, default=core.DEFAULT_TRIAL_SLOTS,
+                   help="全体の案から作った候補（trial）を入れる試し枠の数（既定 1。0 で入れない）")
     r.add_argument("--karte", help="好みカルテの JSON（無ければ好み係は中立）")
     r.add_argument("--metrics", help="過去の回の実績の JSON（配列。無ければ数字係は中立）")
     r.add_argument("--transcript", help="本編の字幕の文（タイトルのかぎかっこの言葉が本編にあるかを見る）")
@@ -47,7 +49,7 @@ def main(argv: list[str] | None = None) -> int:
             context["transcript"] = Path(a.transcript).read_text(encoding="utf-8")
         members = default_members(karte=_read(a.karte) if a.karte else None,
                                   metrics=_read(a.metrics) if a.metrics else None)
-        result = core.rank(cands, members, keep=a.keep, context=context)
+        result = core.rank(cands, members, keep=a.keep, context=context, trial_slots=a.trial_slots)
         print(json.dumps(result, ensure_ascii=False, indent=1) if a.json else core.format_result(result))
         if a.record:
             got = core.record(a.record, result, episode=a.episode)

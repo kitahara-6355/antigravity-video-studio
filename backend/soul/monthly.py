@@ -210,12 +210,17 @@ def _person(customer: str, person: str, all_events: list, month: str, ep_rows: l
     }
 
 
+# 憲法 第6条の5（2026-12-16）: 全体の案は、試し枠で選ばれるかを見て、一人ひとりの過去の選び方に当ててから採る
+CHECK_BEFORE = ("採る前に、評議会の試し枠で1つだけ見せて選ばれるかを記録し、一人ひとりの過去の選び方に当てて"
+                "崩れないか確かめる（python -m backend.soul.guard）")
+
+
 def _proposals(month_events: list, people: list[dict], ep_rows: list[dict]) -> list[dict]:
     out: list[dict] = []
 
     def add(target: str, suggest: str, why: str, evidence: list[str]) -> None:
         out.append({"id": f"P{len(out) + 1}", "target": target, "suggest": suggest, "why": why,
-                    "evidence": evidence, "decide": "北原さん"})
+                    "evidence": evidence, "decide": "北原さん", "check_before": CHECK_BEFORE})
 
     fixes: dict[tuple[str, str], list] = defaultdict(list)
     for e in month_events:
@@ -437,6 +442,8 @@ def to_markdown(rep: dict) -> str:
     lines += ["", "## 変えたほうがよさそうな所（決めるのは北原さん）", ""]
     if not rep["proposals"]:
         lines.append("- 今月は見つかりませんでした")
+    else:
+        lines += [f"採る前に: {CHECK_BEFORE}", ""]
     for pr in rep["proposals"]:
         ev = ", ".join(pr["evidence"][:5]) + (f" ほか{len(pr['evidence']) - 5}件" if len(pr["evidence"]) > 5 else "")
         lines += [f"- **{pr['id']} {pr['target']}**: {pr['suggest']}", f"  - 根拠: {pr['why']}", f"  - 記録: {ev}"]
