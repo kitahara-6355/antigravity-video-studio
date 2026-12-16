@@ -1,0 +1,121 @@
+"""段3 render: 指示書から、縦切りの書き出しの命令と、投稿の表の下書きを作る（投稿はしない）。
+
+- 書き出しは ``backend.program_package.shorts``（話している人の顔を追う縦切り ``layout: vertical``・
+  字幕とタイトル2行の焼き込み。中で ffmpeg を呼ぶ）の指定ファイルと命令にする
+- **既定は命令を書くだけ。** 重い書き出しは木曜8時のあとに置く決まりなので、``run=True``（CLI の ``--run``）は人が決める
+- 投稿の表は ``youtube_publish`` の日程と表の形で下書きにする。北原さんが見るのはこの表だけ。
+  投稿そのもの（``youtube_publish run --yes``）はしない
+"""
+from __future__ import annotations
+
+import shlex
+import subprocess
+from collections.abc import Callable
+from datetime import date, datetime
+from pathlib import Path
+
+from backend import youtube_publish as yp
+from backend.solo_finish import folder as fd
+
+PY = "python"
+
+
+def _post_item(item: dict, scene: dict) -> dict:
+    title = item["title"]["text"].replace("／", " ").replace("/", " ")
+    body = scene.get("body") or []
+    label = scene.get("post_label") or scene.get("label") or item["key"]
+    return {"title": " ".join(title.split()), "body": body, "tags": scene.get("tags") or [],
+            "label": label.replace("／", "_").replace("/", "_").replace(" ", "_")}
+
+
+def spec_for(folder: Path, doc: dict, plan: dict, ep: dict) -> tuple[dict, list[dict]]:
+    """shorts.py と shorts_kit.py がそのまま読める指定ファイル。出せない1本は理由つきで外す。"""
+    scenes = {s["key"]: s["scenes"] for s in plan["shorts"]}
+    clips, items, held = [], {}, []
+    for it in doc["shorts"]:
+        if not it["ready"]:
+            held.append({"short": it["key"], "why": "・".join(it["problems"]) or "まだ答えがそろっていません"})
+            continue
+        clips.append({"key": it["key"], "title": it["title"]["lines"], "parts": it["parts"], "layout": it["layout"]})
+        items[it["key"]] = _post_item(it, scenes[it["key"]][it["scene"]["key"]])
+    posts = ep.get("posts") or {}
+    spec = {
+        "recording": ep["recording"],
+        "lock": str(fd.resolve(folder, ep.get("lock")) or ""),
+        "names": ep.get("names", ""),
+        "layout": ep["layout"],
+        **{k: ep[k] for k in ("speaker_side", "channels", "background", "frame") if ep.get(k)},
+        "note": "solo_finish render が美麗さんの答え（生の声の記録）から作った。時刻は完成版の秒",
+        "clips": clips,
+        "post_order": {"order": [c["key"] for c in clips], "pace": posts.get("pace", "本編の翌日から2日おき"),
+                       "decided": "下書き（北原さんが投稿の表を見て決める）"},
+        "posts": {"main_url": posts.get("main_url"), "footer": posts.get("footer") or [],
+                  "tags": posts.get("tags") or ["#Shorts"], "items": items},
+    }
+    return spec, held
+
+
+def commands(folder: Path, ep: dict, spec_path: Path, keys: list[str]) -> list[list[str]]:
+    rd = fd.out_dir(folder) / fd.RENDER
+    raw = fd.resolve(folder, ep.get("raw"))
+    subs = fd.resolve(folder, ep["subtitles"])
+    if not keys:
+        return []
+    return [
+        [PY, "-m", "backend.program_package.shorts", str(spec_path), "--raw", str(raw or "<つないだ raw>"),
+         "--subs", str(subs), "--out", str(rd / "out"), "--only", *keys],
+        [PY, "-m", "backend.program_package.shorts_kit", str(spec_path), "--rendered", str(rd / "out"),
+         "--out", str(rd / "投稿用")],
+    ]
+
+
+def post_table(doc: dict, spec: dict, *, main_at: datetime, deadline: date, hour: int = 20) -> str:
+    """ショートの投稿の表の下書き（youtube_publish plan と同じ表の形）。"""
+    order = spec["post_order"]["order"]
+    times = yp.short_schedule(main_at, len(order), deadline, hour=hour)
+    thumbs = {it["key"]: it.get("thumb") for it in doc["shorts"]}
+    items = []
+    for n, (k, at) in enumerate(zip(order, times), 1):
+        p = spec["posts"]["items"][k]
+        th = thumbs.get(k) or {}
+        thumb = " / ".join(Path(v["path"]).name for v in th.values()) or None
+        items.append(yp.Item("short", f"{n:02d}_{k}_{p['label']}.mp4", p["title"], "",
+                             list(dict.fromkeys(spec["posts"]["tags"] + p["tags"])), at.isoformat(), thumb, None))
+    return yp.render_plan(items)
+
+
+def build(folder: str | Path, *, run: bool = False, runner: Callable[[list[str]], object] | None = None,
+          main_at: datetime | None = None, deadline: date | None = None) -> dict:
+    folder = Path(folder)
+    fd.check_outside(folder)
+    ep = fd.episode(folder)
+    out = fd.out_dir(folder)
+    doc = fd.read_json(out / fd.INSTRUCTIONS)
+    plan = fd.read_json(out / fd.PLAN)
+    spec, held = spec_for(folder, doc, plan, ep)
+    rd = out / fd.RENDER
+    spec_path = fd.write_json(rd / "shorts_spec.json", spec)
+    keys = [c["key"] for c in spec["clips"]]
+    cmds = commands(folder, ep, spec_path, keys)
+    if keys and not ep.get("lock"):
+        held.append({"short": "全部", "why": f"{fd.EPISODE} に lock（編集の固定）がないので、書き出しの前に足してください"})
+    lines = ["# 美麗さんの答えから作った、ショートの書き出しの命令（リポジトリ直下で流す）",
+             "# 重い書き出しなので、木曜8時のあとに流す。流すかどうかは人が決める",
+             *[shlex.join(c) for c in cmds]]
+    (rd / "commands.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    table = None
+    if main_at and deadline and keys:
+        table = post_table(doc, spec, main_at=main_at, deadline=deadline)
+        (out / "投稿の表_下書き.md").write_text(
+            f"# {ep['episode']} ショートの投稿の表（下書き）\n\n{table}\n\n"
+            "投稿はまだしていません。北原さんが見て OK なら、本編とあわせて "
+            "`python -m backend.youtube_publish plan <回フォルダ> ...` で確かめてから予約します。\n",
+            encoding="utf-8")
+    ran = []
+    if run and cmds and not any(h["short"] == "全部" for h in held):
+        go = runner or (lambda c: subprocess.run(c, check=True, cwd=fd.REPO))
+        for c in cmds:
+            go(c)
+            ran.append(shlex.join(c))
+    return {"spec": str(spec_path), "commands": [shlex.join(c) for c in cmds], "keys": keys, "held": held,
+            "table": table, "ran": ran}
