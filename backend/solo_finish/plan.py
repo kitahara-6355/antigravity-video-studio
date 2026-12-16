@@ -231,6 +231,12 @@ def build(folder: str | Path, *, karte: dict | None = None, events: list | None 
     if not plan_shorts:
         raise fd.SoloError("選ぶ画面に出せるショートが1つもありません: "
                            + "・".join(f"{x['short']} {x['why']}" for x in skipped))
+    fd.assign_layouts(plan_shorts, ep)
+    by_id = {q["id"]: q for q in questions}
+    for ps in plan_shorts:
+        if ps["trial"]:
+            q = by_id[ps["questions"]["scene"]]
+            q["hint"] = f"{q['hint']}　{fd.TRIAL_HINT}" if q.get("hint") else fd.TRIAL_HINT
     _check_images(questions)
     spec = {"title": f"{ep['episode']}のショート", "episode": ep["episode"],
             "intro": "ショートを1本ずつ、上から順に選んでください。1画面に1つずつ聞きます",

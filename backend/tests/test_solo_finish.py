@@ -161,7 +161,11 @@ def test_plan_apply_render_status_の通し(episode, tmp_path):
     assert "-m backend.program_package.shorts " in res["commands"][0] and "--only S1 S2" in res["commands"][0]
     assert "backend.program_package.shorts_kit" in res["commands"][1]
     sspec = json.loads((episode / "solo" / "render" / "shorts_spec.json").read_text(encoding="utf-8"))
-    assert sspec["layout"] == "vertical" and sspec["clips"][1]["title"] == ["自分で", "書いた題"]
+    # 既定は額縁。3本に1本だけ縦の試し（2本の回でも1本は試す: 最後の S2）
+    assert sspec["layout"] == "frame" and sspec["clips"][1]["title"] == ["自分で", "書いた題"]
+    assert [c["layout"] for c in sspec["clips"]] == ["frame", "vertical"]
+    assert sspec["trials"] == {"S2": "縦長の試し（3本に1本）"}
+    assert "試し: S2 は縦長の試し（3本に1本）" in res["table"]
     assert sspec["posts"]["items"]["S2"]["title"] == "自分で 書いた題"
     assert sspec["post_order"]["order"] == ["S1", "S2"]
     assert "| ショート |" in res["table"] and "投稿はまだしていません" in \
@@ -313,3 +317,36 @@ def test_どれも違うとひとことだけ書いた答えは_選び直しを�
     vl.append(voice, [_pick(20, "s1_scene", first["s1_scene"], at="2026-12-18T12:00:00+09:00")])
     doc = ap.build(episode, vl.read_all(voice))
     assert doc["others"] == [] and doc["shorts"][0]["ready"]
+
+
+def test_試しの形は3本に1本_各組の最後_足りない回でも1本():
+    assert fd.trial_positions(0, 3) == []
+    assert fd.trial_positions(1, 3) == [0]
+    assert fd.trial_positions(2, 3) == [1]
+    assert fd.trial_positions(3, 3) == [2]
+    assert fd.trial_positions(7, 3) == [2, 5]
+    assert fd.trial_positions(4, 0) == []
+
+
+def test_回の控えで試しを止めたり_既定を縦にしたりできる():
+    def lays(ep):
+        shorts = fd.assign_layouts([{"key": f"S{i}"} for i in range(1, 4)], ep)
+        return [(s["layout"], bool(s["trial"])) for s in shorts]
+
+    assert lays({"layout": "frame", "trial_layout": dict(fd.TRIAL_LAYOUT)}) == \
+        [("frame", False), ("frame", False), ("vertical", True)]
+    assert lays({"layout": "frame", "trial_layout": None}) == [("frame", False)] * 3
+    assert lays({"layout": "vertical", "trial_layout": dict(fd.TRIAL_LAYOUT)}) == [("vertical", False)] * 3
+    assert lays({"layout": "frame", "trial_layout": {"layout": "vertical", "every": 1}}) == [("vertical", True)] * 3
+
+
+def test_試しの1本は_選ぶ画面で美麗さんに縦長だと伝え_指示書にも残る(episode, tmp_path):
+    plan = pl.build(episode, run=_no_ffmpeg)
+    assert [(s["key"], s["layout"], s["trial"]) for s in plan["shorts"]] == \
+        [("S1", "frame", ""), ("S2", "vertical", "縦長の試し（3本に1本）")]
+    spec = json.loads((episode / "solo" / fd.SPEC).read_text(encoding="utf-8"))
+    assert fd.TRIAL_HINT in _q(spec, "s2_scene")["hint"]
+    assert fd.TRIAL_HINT not in _q(spec, "s1_scene")["hint"]
+    doc = ap.collect(episode, [])
+    assert [(it["key"], it["layout"], it["trial"]) for it in doc["shorts"]] == \
+        [("S1", "frame", ""), ("S2", "vertical", "縦長の試し（3本に1本）")]

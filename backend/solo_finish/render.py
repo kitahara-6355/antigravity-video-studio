@@ -47,6 +47,7 @@ def spec_for(folder: Path, doc: dict, plan: dict, ep: dict) -> tuple[dict, list[
         **{k: ep[k] for k in ("speaker_side", "channels", "background", "frame") if ep.get(k)},
         "note": "solo_finish render が美麗さんの答え（生の声の記録）から作った。時刻は完成版の秒",
         "clips": clips,
+        "trials": {it["key"]: it["trial"] for it in doc["shorts"] if it.get("trial") and it["key"] in items},
         "post_order": {"order": [c["key"] for c in clips], "pace": posts.get("pace", "本編の翌日から2日おき"),
                        "decided": "下書き（北原さんが投稿の表を見て決める）"},
         "posts": {"main_url": posts.get("main_url"), "footer": posts.get("footer") or [],
@@ -81,7 +82,11 @@ def post_table(doc: dict, spec: dict, *, main_at: datetime, deadline: date, hour
         thumb = " / ".join(Path(v["path"]).name for v in th.values()) or None
         items.append(yp.Item("short", f"{n:02d}_{k}_{p['label']}.mp4", p["title"], "",
                              list(dict.fromkeys(spec["posts"]["tags"] + p["tags"])), at.isoformat(), thumb, None))
-    return yp.render_plan(items)
+    table = yp.render_plan(items)
+    trials = spec.get("trials", {})
+    if trials:
+        table += "\n\n試し: " + "、".join(f"{k} は{v}" for k, v in trials.items()) + "。美麗さんの感想と再生の数を見て、次の回の既定を決めます。"
+    return table
 
 
 def build(folder: str | Path, *, run: bool = False, runner: Callable[[list[str]], object] | None = None,
