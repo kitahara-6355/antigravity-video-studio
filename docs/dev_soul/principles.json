@@ -1,0 +1,56 @@
+{
+ "_doc": "開発者ソウルの原則の索引（段取り3）。1件 = 原則の短い言い換え（自分の言葉で1文）と出どころの場所だけ。北原さんの生の言葉は入れない（公開リポジトリのため。原文は /mnt/project-files/soul/developer/ と非公開の dev-records）。出どころは「リポジトリ内のファイル#節」か「dev-records:・soul-developer:・drive: で始まる外の記録の名前」。checks は backend/soul/dev_soul.py の点検の id。status は draft（読み合わせ前）・agreed（北原さんと確かめた）・retired（役目を終えた。消さずに残す）。形の確かめ: python -m backend.soul.dev_soul validate",
+ "version": 1,
+ "principles": [
+  {
+   "id": "P01-cloud-first",
+   "summary": "作業はクラウドだけで最後まで回し、PC にしか無い手順を作らない。",
+   "kind": "守ること",
+   "sources": ["CLAUDE.md#憲法 第7条", "dev-records:decisions/0012"],
+   "checks": ["cloud_vs_clasp"],
+   "status": "draft"
+  },
+  {
+   "id": "P02-editor-decides",
+   "summary": "編集する人が1人で、部分の直し・サムネ・曲まで自分で決めて仕上げられる。",
+   "kind": "理想の形",
+   "sources": ["dev-records:decisions/0019", "soul-developer:段1の案へのコメント（2026-12-15）"],
+   "checks": ["owner_role"],
+   "status": "draft",
+   "note": "旧版の憲法 §7.1・§7.2 の役割分担（決めるのは管理者）とどちらに合わせるかは読み合わせで決める"
+  },
+  {
+   "id": "P03-fixed-cost",
+   "summary": "定額と無料の範囲だけで作って使い、従量課金の API を本番の経路に足さない。",
+   "kind": "守ること",
+   "sources": ["dev-records:decisions/0001", "CLAUDE.md#憲法 第3条"],
+   "checks": ["metered_api"],
+   "status": "draft",
+   "note": "旧版の憲法 §5.2 の考え（消さずに足す・哲学を継ぐ）は残し、手段だけを置き換える"
+  },
+  {
+   "id": "P04-defer-not-drop",
+   "summary": "理想は手放さず、後送にするときは捨てずに再開のきっかけを書いておく。",
+   "kind": "守ること",
+   "sources": ["dev-records:decisions/0011", "backend/branding/PROJECT_CONSTITUTION.md#7.3.3"],
+   "checks": ["defer_trigger"],
+   "status": "draft"
+  },
+  {
+   "id": "P05-manual-current",
+   "summary": "使う人の手引きが実物より古いと、使う人が迷い、作った意図も伝わらない。",
+   "kind": "問題意識",
+   "sources": ["backend/branding/PROJECT_CONSTITUTION.md#24.2", "backend/branding/VISION_JOURNAL.md#Entry 10"],
+   "checks": ["manual_stale"],
+   "status": "draft"
+  },
+  {
+   "id": "P06-one-story",
+   "summary": "なぜ作るかの記録は、1本の筋として読めるように保つ。",
+   "kind": "理想の形",
+   "sources": ["backend/branding/PROJECT_CONSTITUTION.md#24.1", "backend/branding/VISION_JOURNAL.md"],
+   "checks": ["journal_duplicates"],
+   "status": "draft"
+  }
+ ]
+}
