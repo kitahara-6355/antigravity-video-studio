@@ -70,6 +70,30 @@ def test_the_layout_fits_a_youtube_thumbnail(tmp_path):
     assert th.catch_width(spec) <= 1280 - 20
 
 
+
+def _person(x0: int, x1: int) -> Image.Image:
+    """壁の前に人（髪と上着）。x0〜x1 が頭の幅。"""
+    im = Image.new("RGB", (400, 460), WALL)
+    im.paste((240, 240, 240), (max(0, x0 - 40), 140, min(400, x1 + 40), 460))
+    im.paste((60, 45, 40), (x0, 40, x1, 150))
+    return im
+
+
+def test_a_face_inside_the_crop_is_whole():
+    assert th.face_cut(_person(140, 260)) == []
+    th.require_whole(_person(140, 260), "右の人")
+
+
+def test_a_face_cut_at_the_crop_edge_stops_the_thumbnail():
+    """2026-12-17 第2回: 上野さんの右顔とメガネが枠の左端で切れたまま3枚とも出した。"""
+    assert th.face_cut(_person(0, 120)) == ["左"]
+    assert th.face_cut(_person(300, 400)) == ["右"]
+    with pytest.raises(ValueError, match="左の端"):
+        th.require_whole(_person(0, 120), "右の人")
+    spec = json.loads(SPEC.read_text(encoding="utf-8"))
+    with pytest.raises(ValueError, match="右の人"):
+        th.compose(spec, _person(140, 260), _person(0, 120), Image.new("L", (300, 340), 255))
+
 # ---- ED（終了画面の下絵）: 第1回で置けた枠に文字がかからないこと ----
 
 from backend.program_package import endscreen as es  # noqa: E402
