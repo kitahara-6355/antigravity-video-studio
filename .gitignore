@@ -46,7 +46,13 @@ credentials.json
 *client_secret*.json
 token.json
 *_token.json
+token_*.json
 oauth_token*.json
+# `--readonly` の token_raw_readonly.json は上の3つのどれにも当たらず、
+# 2026-10-04 に `git add -A` でコミットされうる状態だった（PR #91 の後）。
+# token で始まる名前も塞ぎ、Google の認証情報の置き場はディレクトリごと無視する。
+token*.json
+backend/data/google/
 
 # Large Media Files (RAW素材は聖域として保護されるが、Gitには含めない)
 raw_videos/
@@ -143,3 +149,9 @@ fs-guard-records.jsonl
 
 # R1.5-C4b の門が CI で観測した面（成果物として持ち帰るもの。台帳ではない）
 c4b-observed-faces.json
+
+# 番組のサムネ用フォント（python -m backend.program_package.thumbnail --fetch-fonts で取る）
+backend/data/fonts/
+
+# gas_deploy が送る前に控える Apps Script の中身（版は Apps Script 側と git に残る）
+backend/data/gas_backups/

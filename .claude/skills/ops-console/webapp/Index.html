@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<base target="_top">
+<style>
+  :root { --ink: #222; --sub: #666; --line: #e4e4e7; --pale: #f6f7f9; --turn: #fff4e0; --prep: #eef4ff; --done: #edf8ef; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #fff; color: var(--ink); font: 16px/1.6 -apple-system, "Hiragino Sans", "BIZ UDPGothic", sans-serif; }
+  main { max-width: 640px; margin: 0 auto; padding: 16px 14px 48px; }
+  h1 { font-size: 20px; margin: 4px 0 2px; }
+  .sub { color: var(--sub); font-size: 13px; margin: 0 0 14px; }
+  .card { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin: 0 0 12px; background: #fff; }
+  .card h2 { font-size: 17px; margin: 0 0 6px; }
+  .now { display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: 15px; margin-bottom: 8px; }
+  .now b { font-weight: 600; }
+  .due { color: #b45309; }
+  .detail { color: var(--sub); font-size: 14px; margin: 0 0 8px; }
+  .stages { list-style: none; padding: 0; margin: 0; }
+  .stages li { display: flex; align-items: center; gap: 8px; padding: 7px 8px; border-radius: 8px; margin: 3px 0; background: var(--pale); font-size: 14px; }
+  .stages li.番 { background: var(--turn); }
+  .stages li.用意中 { background: var(--prep); }
+  .stages li.済み { background: var(--done); color: var(--sub); }
+  .stages .st { min-width: 3.5em; font-weight: 600; }
+  .stages .nm { flex: 1; }
+  .stages a { padding: 6px 10px; border: 1px solid #c7c7cc; border-radius: 8px; color: var(--ink); text-decoration: none; background: #fff; white-space: nowrap; }
+  .top a { color: #1d4ed8; }
+  .err { background: #fff1f1; border: 1px solid #f5c2c2; padding: 10px; border-radius: 8px; }
+  .empty { color: var(--sub); }
+</style>
+</head>
+<body>
+<main>
+  <h1>運用の一覧</h1>
+  <p class="sub top">回ごとに、今の工程と誰の番かを出します。<a id="monthly" href="#">月1の報告を見る</a></p>
+  <div id="list"><p class="empty">読み込み中…</p></div>
+</main>
+<script>
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+
+function stageRow(s) {
+  var who = s.who ? '（' + esc(s.who) + '）' : '';
+  var due = s.due && s.status !== '済み' ? ' <span class="due">締切 ' + esc(s.due) + '</span>' : '';
+  var link = s.link && s.status === '番' ? '<a href="' + esc(s.link) + '">開く</a>' : '';
+  return '<li class="' + esc(s.status) + '"><span class="st">' + esc(s.status) + '</span>' +
+    '<span class="nm">' + esc(s.name) + who + due + '<br><small>' + esc(s.detail) + '</small></span>' + link + '</li>';
+}
+
+function card(ep) {
+  var stages = (ep.stages || []).map(stageRow).join('');
+  return '<section class="card"><h2>' + esc(ep.name) + '</h2>' +
+    '<div class="now"><span>今: <b>' + esc(ep.stage) + '</b></span>' +
+    (ep.turn ? '<span>番: <b>' + esc(ep.turn) + '</b></span>' : '') +
+    (ep.due ? '<span class="due">締切 ' + esc(ep.due) + '</span>' : '') + '</div>' +
+    (ep.detail ? '<p class="detail">' + esc(ep.detail) + '</p>' : '') +
+    (stages ? '<ul class="stages">' + stages + '</ul>' : '') +
+    (ep.updated ? '<p class="sub">更新 ' + esc(ep.updated) + '</p>' : '') + '</section>';
+}
+
+function show(res) {
+  document.getElementById('monthly').href = res.monthlyUrl;
+  var el = document.getElementById('list');
+  el.innerHTML = res.episodes.length ? res.episodes.map(card).join('') : '<p class="empty">まだ回がありません</p>';
+}
+
+google.script.run.withSuccessHandler(show).withFailureHandler(function (e) {
+  document.getElementById('list').innerHTML = '<p class="err">' + esc(e.message || e) + '</p>';
+}).listEpisodes();
+</script>
+</body>
+</html>

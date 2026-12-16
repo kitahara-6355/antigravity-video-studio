@@ -66,7 +66,6 @@
 from __future__ import annotations
 
 import bisect
-import hashlib
 import json
 import logging
 import subprocess
@@ -738,10 +737,9 @@ def snap_to_pauses(ranges, audio: SourceAudio | None, rules: dict,
 # ------------------------------------------------------------------
 
 def _shots_cache_path(path) -> Path:
-    p = Path(path)
-    st = p.stat()
-    key = hashlib.sha1(f"{p.resolve()}|{st.st_size}|{int(st.st_mtime)}|scdet".encode()).hexdigest()[:8]
-    return p.with_name(f"_shots_{key}.json")
+    """素材の隣の映像の切り替わりの控え。鍵は素材の中身（`video_hash.material_cache`）。"""
+    from subtitle_engine.video_hash import material_cache
+    return material_cache(path, "_shots_", legacy_salt="scdet")
 
 
 def _parse_scdet(text: str) -> list[tuple[float, float]]:
@@ -991,3 +989,149 @@ def plan(segments, source_path=None, *, keep_all: bool = False,
     if rate is not None:
         snapped = on_frames(snapped, rate)
     return snapped, info
+
+
+# ─── カットの候補をまとめて決めるスライダー（選ぶ画面の kind "slider"・2026-12-16）────────────
+#
+# 決定0021（dev-records）の「カットの候補は人が切る・残すで選ぶ」はそのまま残す。スライダーは
+# 「候補を1つずつ見る前に、まとめて決める」近道。強さ 0 は1つも切らず、100 は候補を全部切る。
+# 間の値は、切ってよい確からしさの高い候補から順に切る（`slider_order`）。1つずつ「切る・残す」を
+# 選んだ候補は、スライダーの値に関わらずその答えのとおりにする（`resolve_cuts`）。
+# 候補の形は確認の控えの ``cuts``（``prereview.build``）: ``{id, s, e, first, last, rec, why, auto}``。
+
+CUT_SLIDER_STEP = 5
+_KEEP_CUT_NOTE = "カット候補を残す"
+
+
+def _cut_rank(c: dict) -> int:
+    """切ってよい確からしさの段（小さいほど先に切る）。"""
+    rec = c.get("rec")
+    if rec == "cut":
+        return 0 if c.get("auto") else 1  # 自動の候補（決まり S32）は形で決まるので一番確か
+    if rec == "keep":
+        return 3
+    return 2  # ask など、人に聞きたい候補
+
+
+def slider_order(candidates) -> list[dict]:
+    """切る候補を、先に切る順に並べる。同じ段なら長い方（詰まる時間が大きい方）、次に早い方から。"""
+    return sorted(candidates, key=lambda c: (_cut_rank(c), -(float(c["e"]) - float(c["s"])), float(c["s"])))
+
+
+def slider_count(n: int, value: float) -> int:
+    """強さ（0〜100）で、n 個の候補のうちいくつ切るか。0 は 0 個、100 は n 個。"""
+    v = min(100.0, max(0.0, float(value)))
+    return min(n, int(n * v / 100 + 0.5))
+
+
+def decisions_from_marks(candidates, marks) -> dict[str, str]:
+    """朱入れの印から、1つずつ選んだ答え（``{候補の id: "cut" | "keep"}``）を拾う。
+
+    画面の印: 切るは ``{cap: 候補の first, cut: true, cutTo}``、残すは ``{cap, note: "カット候補を残す: …"}``。
+    """
+    by_first = {c.get("first"): c["id"] for c in candidates if c.get("first") is not None}
+    out: dict[str, str] = {}
+    for m in marks or []:
+        cid = by_first.get(m.get("cap"))
+        if cid is None:
+            continue
+        if m.get("cut"):
+            out[cid] = "cut"
+        elif str(m.get("note") or "").startswith(_KEEP_CUT_NOTE):
+            out[cid] = "keep"
+    return out
+
+
+def resolve_cuts(candidates, value: float, decisions: dict | None = None) -> list[str]:
+    """スライダーの値で切る候補の id（先に切る順）。1つずつ選んだ答えはそちらを優先する。"""
+    decisions = decisions or {}
+    free = [c for c in slider_order(candidates) if c["id"] not in decisions]
+    chosen = {c["id"] for c in free[:slider_count(len(free), value)]}
+    chosen |= {cid for cid, d in decisions.items() if d == "cut"}
+    return [c["id"] for c in slider_order(candidates) if c["id"] in chosen]
+
+
+def _union_sec(spans) -> float:
+    total, end = 0.0, None
+    for a, b in sorted(spans):
+        if end is None or a > end:
+            total += b - a
+            end = b
+        elif b > end:
+            total += b - end
+            end = b
+    return total
+
+
+def slider_length(candidates, total_sec: float, value: float, decisions: dict | None = None) -> float:
+    """スライダーの値で切ったときの仕上がりの長さ（秒の目安。切る所の前後の詰め方で数秒ずれる）。"""
+    cut = set(resolve_cuts(candidates, value, decisions))
+    spans = [(float(c["s"]), float(c["e"])) for c in candidates if c["id"] in cut]
+    return max(0.0, float(total_sec) - _union_sec(spans))
+
+
+def _clock_words(sec: float) -> str:
+    sec = round(sec / 10.0) * 10  # 目安なので 10 秒単位
+    m, s = divmod(sec, 60)
+    if m and s:
+        return f"{m}分{s}秒"
+    return f"{m}分" if m else f"{s}秒"
+
+
+def slider_preview(candidates, total_sec: float, *, step: int = CUT_SLIDER_STEP,
+                   decisions: dict | None = None) -> list[dict]:
+    """目盛りごとの仕上がりの長さの言葉（画面は、いまの値以下で一番近い ``at`` の言葉を出す）。"""
+    out = []
+    for v in range(0, 101, step):
+        n = len(resolve_cuts(candidates, v, decisions))
+        length = _clock_words(slider_length(candidates, total_sec, v, decisions))
+        out.append({"at": v, "text": f"約{length}になります（{n}か所を切ります）" if n
+                    else f"切りません（約{length}のまま）"})
+    return out
+
+
+def recommended_value(candidates, *, step: int = CUT_SLIDER_STEP, decisions: dict | None = None) -> int:
+    """「切る」と勧めた候補（rec が cut）をちょうど切る、一番小さい目盛り。勧めが無ければ 0。"""
+    decisions = decisions or {}
+    want = {c["id"] for c in candidates if c.get("rec") == "cut"} | {k for k, d in decisions.items() if d == "cut"}
+    for v in range(0, 101, step):
+        if set(resolve_cuts(candidates, v, decisions)) == want:
+            return v
+    for v in range(0, 101, step):  # ちょうどが無ければ、勧めを全部含む一番小さい目盛り
+        if want <= set(resolve_cuts(candidates, v, decisions)):
+            return v
+    return 100
+
+
+def cut_slider_question(candidates, total_sec: float, *, qid: str = "cut_level", step: int = CUT_SLIDER_STEP,
+                        decisions: dict | None = None) -> dict:
+    """選ぶ画面の「カットの候補をどこまで切りますか」の問い（kind "slider"）。"""
+    if not candidates:
+        raise ValueError("カットの候補がありません")
+    rec = recommended_value(candidates, step=step, decisions=decisions)
+    labels = {"0": "切らない", "100": "候補を全部切る"}
+    if 0 < rec < 100:
+        labels[str(rec)] = "おすすめ"
+    return {"id": qid, "kind": "slider", "title": "カットの候補をどこまで切りますか",
+            "hint": f"候補は {len(candidates)} か所です。右に動かすほど多く切ります。"
+                    "1か所ずつ「切る・残す」を選んだ所は、そのとおりにします",
+            "min": 0, "max": 100, "step": step, "default": rec, "unit": "%", "labels": labels,
+            "preview": slider_preview(candidates, total_sec, step=step, decisions=decisions)}
+
+
+def slider_marks(candidates, value: float, decisions: dict | None = None, by: str = "") -> list[dict]:
+    """スライダーの答えを、朱入れの印の形（``prereview.apply_marks`` が読む）にする。
+
+    1つずつ選んだ候補は印がもうあるので出さない。切らない候補は印を出さない（残すのが既定）。
+    """
+    decisions = decisions or {}
+    by_id = {c["id"]: c for c in candidates}
+    out = []
+    for cid in resolve_cuts(candidates, value, decisions):
+        if cid in decisions:
+            continue
+        c = by_id[cid]
+        out.append({"cap": c["first"], "cutTo": c["last"], "cut": True, "state": "fixed",
+                    "note": f"カット候補: スライダー {int(value)}% で切る" + (f"（{c['why']}）" if c.get("why") else ""),
+                    **({"by": by} if by else {})})
+    return out
