@@ -245,7 +245,7 @@ def build(folder: str | Path, *, karte: dict | None = None, events: list | None 
 
 
 def _check_images(questions: list[dict]) -> None:
-    """選ぶ画面が今読める型（image）だけを、選ぶ画面の決まりで確かめる。新しい型（text・slider）は担当の検査を待つ。"""
+    """選ぶ画面が読める型（image・text・slider など）を、選ぶ画面の決まり（choice_pack.check）で確かめる。"""
     # 重い読み込み（字幕のパッケージ）があるので、使う時だけ読む。choice_pack と同じく PYTHONPATH=./backend が要る
     try:
         from backend.subtitle_engine import choice_pack as cp
