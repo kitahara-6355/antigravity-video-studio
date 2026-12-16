@@ -312,6 +312,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out-log", required=True)
     ap.add_argument("--overlay", action="store_true",
                     help="確認用の動画に字幕を焼かない（画面が字幕を重ねる）。直した字と焼いた字が食い違わない")
+    ap.add_argument("--karte", default="",
+                    help="見る人の好みカルテ（backend.soul.taste_karte build の出力）。候補の並びと既定の答えを付ける")
     a = ap.parse_args(argv)
     sidecar = json.loads(Path(a.sidecar).read_text(encoding="utf-8"))
     sheet = json.loads(Path(a.sheet).read_text(encoding="utf-8"))
@@ -324,6 +326,12 @@ def main(argv: list[str] | None = None) -> int:
     sc, sh, log = build(sidecar, sheet, reading, answers, tokens)
     if a.overlay:
         sh["overlay"] = True
+    if a.karte:  # 決めるのは人。カルテは要確認の候補の並びと既定の答え（default）を変えるだけ
+        try:
+            from soul import taste_karte
+        except ImportError:  # pragma: no cover
+            from backend.soul import taste_karte
+        sh = taste_karte.apply_to_sheet(json.loads(Path(a.karte).read_text(encoding="utf-8")), sh)
     Path(a.out_sidecar).write_text(json.dumps(sc, ensure_ascii=False), encoding="utf-8")
     Path(a.out_sheet).write_text(json.dumps(sh, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     Path(a.out_log).write_text(json.dumps(log, ensure_ascii=False, indent=1), encoding="utf-8")
