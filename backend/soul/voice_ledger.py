@@ -278,13 +278,21 @@ def read_all(root: str | Path, customer: str | None = None, person: str | None =
     return out
 
 
-def append(root: str | Path, events: Iterable[Event]) -> dict:
+def append(root: str | Path, events: Iterable[Event], *, customer: str | None = None) -> dict:
     """声を足す。前からある行は読むだけで、書き換えも削除もしない（追記だけ）。
+
+    ``customer`` を渡すと、そのお客様の声だけを足す（形B: あるお客様のシートから、ほかのお客様の置き場へ
+    書かない。違うお客様の声が1件でもあれば、何も足さずに止める）。省くと今までどおり、声ごとのお客様の置き場へ足す。
 
     返り値: ``{"added": 足した数, "known": 既にあった数, "files": {置き場: 足した数}}``
     """
     root = Path(root)
     _check_root(root)
+    events = list(events)
+    if customer is not None:
+        others = sorted({ev.customer for ev in events if ev.customer != customer})
+        if others:
+            raise ValueError(f"{customer} の分だけを足す指定ですが、ほかのお客様の声があります: {', '.join(others)}")
     seen: dict[Path, set[str]] = {}
     pending: dict[Path, list[str]] = {}
     known = 0
@@ -417,6 +425,7 @@ def main(argv: list[str] | None = None) -> int:
     a = sub.add_parser("add", help="シート「生の声」の行を足す")
     a.add_argument("rows", help="行の JSON（見出しつきの配列の配列。Sheets の values をそのまま保存した物でよい）")
     a.add_argument("--root", required=True)
+    a.add_argument("--customer", help="このお客様の声だけを足す（ほかのお客様の声があれば止める）")
     m = sub.add_parser("add-marks", help="シート「朱入れの印」の印を、声として後から入れる")
     m.add_argument("marks", help="印の JSON（json の列を配列にした物）")
     m.add_argument("--root", required=True)
@@ -432,10 +441,10 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     try:
         if args.cmd == "add":
-            r = append(args.root, rows_to_events(_load_json(args.rows)))
+            r = append(args.root, rows_to_events(_load_json(args.rows)), customer=args.customer)
         elif args.cmd == "add-marks":
             r = append(args.root, marks_to_events(_load_json(args.marks), by=args.by, episode=args.episode,
-                                                  day=args.day, customer=args.customer))
+                                                  day=args.day, customer=args.customer), customer=args.customer)
         else:
             summary = summarize(read_all(args.root, args.customer, args.person))
             print(json.dumps(summary, ensure_ascii=False, indent=2) if args.json else _format(summary))

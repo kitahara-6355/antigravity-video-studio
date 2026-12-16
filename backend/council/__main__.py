@@ -24,6 +24,8 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--metrics", help="過去の回の実績の JSON（配列。無ければ数字係は中立）")
     r.add_argument("--transcript", help="本編の字幕の文（タイトルのかぎかっこの言葉が本編にあるかを見る）")
     r.add_argument("--record", help="結果を足していく記録のフォルダ（リポジトリの外）")
+    r.add_argument("--soul-root", help="記録の置き場の根（tenancy）。--customer と一緒に使うと <root>/council/<お客様> に足す")
+    r.add_argument("--customer", help="記録を足すお客様（--soul-root と一緒に）")
     r.add_argument("--episode", default="", help="記録に書く回の名前")
     r.add_argument("--spec", help="選ぶ画面の問いの控え（choice_pack の spec）。残した候補を問いにして入れる")
     r.add_argument("--qid", help="--spec に入れる問いの id（例 thumb）")
@@ -32,6 +34,14 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--json", action="store_true", help="結果を JSON で出す")
     a = ap.parse_args(argv)
     try:
+        if a.soul_root:
+            if a.record or not a.customer:
+                raise ValueError("--soul-root は --customer と一緒に使い、--record とは一緒に使えません")
+            try:
+                from soul import tenancy
+            except ImportError:  # pragma: no cover
+                from backend.soul import tenancy
+            a.record = str(tenancy.Tenancy(Path(a.soul_root)).council_dir(a.customer))
         cands, context = core.load_candidates(_read(a.candidates))
         if a.transcript:
             context["transcript"] = Path(a.transcript).read_text(encoding="utf-8")

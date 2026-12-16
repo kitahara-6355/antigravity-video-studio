@@ -569,7 +569,8 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m backend.soul.taste_karte", description=__doc__.splitlines()[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
     b = sub.add_parser("build", help="台帳から好みカルテを作る（台帳は読むだけ）")
-    b.add_argument("ledger", help="台帳の置き場（<root>）か、1人分の .jsonl")
+    b.add_argument("ledger", nargs="?", help="台帳の置き場（<root>）か、1人分の .jsonl（--soul-root のときは省く）")
+    b.add_argument("--soul-root", help="記録の置き場の根（tenancy）。--customer と一緒に。--out を省くとカルテの置き場へ書く")
     b.add_argument("--who", help="人の名前。省くと全員分を並べる")
     b.add_argument("--customer", help="お客様（同じ名前の人が複数のお客様にいるときは必須）")
     b.add_argument("--choices", nargs="*", default=[], help="選ぶ画面の問い（choice_pack の spec か choices.json）")
@@ -601,7 +602,21 @@ def main(argv: list[str] | None = None) -> int:
             cfg["half_life_days"] = args.half_life
         today = date.fromisoformat(args.today) if args.today else None
         choices = [json.loads(Path(c).read_text(encoding="utf-8")) for c in args.choices]
-        evs = _read_events(args.ledger, args.customer, args.who)
+        if args.soul_root:
+            try:
+                from soul import tenancy
+            except ImportError:  # pragma: no cover
+                from backend.soul import tenancy
+            if not args.customer:
+                raise ValueError("--soul-root には --customer も要ります（お客様ごとに分けて持つため）")
+            t = tenancy.Tenancy(Path(args.soul_root))
+            evs = t.read_voice(args.customer, args.who)
+            if args.who and not args.out:
+                args.out = str(t.karte_path(args.customer, args.who))
+        elif args.ledger:
+            evs = _read_events(args.ledger, args.customer, args.who)
+        else:
+            raise ValueError("台帳の置き場（ledger）か --soul-root を指定してください")
         if args.who:
             custs = sorted({e.customer or vl.DEFAULT_CUSTOMER for e in evs if e.by == args.who})
             if args.customer:
