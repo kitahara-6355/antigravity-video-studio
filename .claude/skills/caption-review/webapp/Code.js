@@ -10,7 +10,8 @@
  *   答えはシートの「選んだもの」「直したい場面」タブに入り、どの操作も「生の声」にも 1 行足す（2026-12-16）
  *   文字の案（kind text）とスライダー（kind slider）の答えは saveAnswer。生の声には同じ「選んだ」で answer を付けて足す
  * どれも Business Standard の定額内（課金のある API は使わない）。
- * 正本: kitahara-6355/antigravity-video-studio の .claude/skills/caption-review/webapp/（clasp で送る）
+ * 正本: kitahara-6355/antigravity-video-studio の .claude/skills/caption-review/webapp/
+ * 送るのはクラウドから python -m backend.gas_deploy push|deploy caption-review（決定0012・CLAUDE.md 第7条）。PC の clasp は予備
  */
 var PACK = 'review_pack.json';
 var SHEET_NAME = '朱入れの印';

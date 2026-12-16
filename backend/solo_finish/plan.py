@@ -239,7 +239,7 @@ def build(folder: str | Path, *, karte: dict | None = None, events: list | None 
             q["hint"] = f"{q['hint']}　{fd.TRIAL_HINT}" if q.get("hint") else fd.TRIAL_HINT
     _check_images(questions)
     spec = {"title": f"{ep['episode']}のショート", "episode": ep["episode"],
-            "intro": "ショートを1本ずつ、上から順に選んでください。1画面に1つずつ聞きます",
+            "intro": "ショートを1本ずつ、上から順に選んでください。問いは上から順に並んでいます。押すとその場で保存されます",
             **({"due": ep["due"]} if ep.get("due") else {}), "questions": questions}
     fd.write_json(out / fd.SPEC, spec)
     plan = {"version": 1, "kind": "avs.solo_finish.plan", "made_at": fd.now_iso(), "episode": ep["episode"],
