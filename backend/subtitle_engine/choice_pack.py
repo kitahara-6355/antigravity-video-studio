@@ -15,7 +15,18 @@
         "options": [{"key": "a", "label": "笑顔の二人", "path": "/…/thumb_a.png"}, …]},
        {"id": "music", "kind": "audio", "title": "オープニングの曲はどれにしますか",
         "options": [{"key": "a", "label": "明るい曲", "path": "/…/song.wav", "start": 30, "seconds": 40}, …]},
-       {"id": "scenes", "kind": "scenes", "title": "直したい場面はありますか", "hint": "…"}]}
+       {"id": "scenes", "kind": "scenes", "title": "直したい場面はありますか", "hint": "…"},
+       {"id": "title", "kind": "text", "title": "タイトルはどれにしますか", "hint": "…", "allow_free": true,
+        "options": [{"id": "t1", "text": "…", "note": "（任意）"}, …]},
+       {"id": "cut_level", "kind": "slider", "title": "カットの候補をどこまで切りますか", "min": 0, "max": 100,
+        "step": 5, "default": 50, "unit": "%", "labels": {"0": "切らない", "100": "強く切る"},
+        "preview": [{"at": 50, "text": "約12分になります"}, …]}]}
+
+``text``（文字の案から1つ。``allow_free`` なら自分で書ける）と ``slider``（指で動かす。値ごとの仕上がりを
+``preview`` で出す）は絵や音を使わないので、問いをそのまま choices.json に入れる。答えは ``{"pick": "t1"}`` か
+``{"free": "自分で書いた文"}``、スライダーは ``{"value": 60}`` で、生の声の記録に pick として入る。
+テンプレート選びは ``image`` の問いで、選ぶものに ``"template": "<型の id>"`` を書く（``choice_template``）。
+カットのスライダーは ``cut_plan.cut_slider_question`` が作る。
 
 選ぶものに ``features``（例 ``{"表情": "笑顔", "明るさ": 0.7}``）や ``tags`` を書くと choices.json にも残り、
 好みカルテ（``backend.soul.taste_karte``）がその人の選び方の傾向を数えて、次の回の候補の並びに使う。
@@ -30,7 +41,9 @@
 from __future__ import annotations
 
 import argparse
+import copy
 import json
+import math
 import re
 import shutil
 import subprocess
@@ -47,7 +60,11 @@ except ImportError:  # pragma: no cover
 
 KIND = "avs.choice_pack"
 CHOICES = "choices.json"
-QUESTION_KINDS = ("image", "audio", "scenes")
+QUESTION_KINDS = ("image", "audio", "scenes", "text", "slider")
+# 絵や音を書き出さず、問いをそのまま choices.json に入れる型
+INLINE_KINDS = ("text", "slider")
+MAX_TEXT = 200  # 文字の案 1 つの長さ（タイトル・見出しの案を想定）
+MAX_SLIDER_STOPS = 1000
 MAX_ASSET_BYTES = 5 * 1024 * 1024  # Apps Script から base64 で渡すので小さく保つ
 IMAGE_WIDTH = 1280
 AUDIO_SECONDS = 45
@@ -76,6 +93,12 @@ def check(spec: dict) -> None:
             if q.get("options"):
                 raise ValueError(f"問い {qid}（場面）に options は要りません")
             continue
+        if q["kind"] == "text":
+            _check_text(qid, q)
+            continue
+        if q["kind"] == "slider":
+            _check_slider(qid, q)
+            continue
         opts = q.get("options") or []
         if len(opts) < 2:
             raise ValueError(f"問い {qid} は選ぶものを2つ以上にしてください")
@@ -87,6 +110,73 @@ def check(spec: dict) -> None:
                 raise ValueError(f"問い {qid} の {o.get('key')} に label がありません")
             if not o.get("path"):
                 raise ValueError(f"問い {qid} の {o.get('key')} に元のファイル（path）がありません")
+            if "template" in o and not (isinstance(o["template"], str) and o["template"].strip()):
+                raise ValueError(f"問い {qid} の {o.get('key')} の template（型の id）が空です")
+
+
+def _check_text(qid: str, q: dict) -> None:
+    """文字の案: 案は id と text。``allow_free`` なら案は1つでもよい（「自分で書く」がもう1つの道）。"""
+    if "allow_free" in q and not isinstance(q["allow_free"], bool):
+        raise ValueError(f"問い {qid} の allow_free は true か false です")
+    opts = q.get("options") or []
+    if not isinstance(opts, list) or len(opts) < (1 if q.get("allow_free") else 2):
+        raise ValueError(f"問い {qid} は文字の案を2つ以上にしてください（allow_free なら1つから）")
+    ids = [str(o.get("id") or "") if isinstance(o, dict) else "" for o in opts]
+    if any(not _ID.match(i) for i in ids) or len(set(ids)) != len(ids):
+        raise ValueError(f"問い {qid} の案の id が空か重なっています: {ids}")
+    for o in opts:
+        text = o.get("text")
+        if not isinstance(text, str) or not text.strip():
+            raise ValueError(f"問い {qid} の {o['id']} に text がありません")
+        if len(text) > MAX_TEXT:
+            raise ValueError(f"問い {qid} の {o['id']} の text が長すぎます（{MAX_TEXT} 字まで）")
+        if "note" in o and not isinstance(o["note"], str):
+            raise ValueError(f"問い {qid} の {o['id']} の note は文字にしてください")
+        if "path" in o:
+            raise ValueError(f"問い {qid}（文字の案）に元のファイル（path）は要りません")
+
+
+def _num(v) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+
+def _on_step(v: float, lo: float, step: float) -> bool:
+    k = (v - lo) / step
+    return abs(k - round(k)) < 1e-6
+
+
+def _check_slider(qid: str, q: dict) -> None:
+    """スライダー: min < max、step は割り切れる幅、default・labels・preview は範囲の中。options は要らない。"""
+    if q.get("options"):
+        raise ValueError(f"問い {qid}（スライダー）に options は要りません")
+    lo, hi, step, default = q.get("min"), q.get("max"), q.get("step"), q.get("default")
+    if not all(_num(v) for v in (lo, hi, step, default)):
+        raise ValueError(f"問い {qid}（スライダー）は min・max・step・default を数で書いてください")
+    if not lo < hi or step <= 0:
+        raise ValueError(f"問い {qid}（スライダー）は min < max、step は 0 より大きくしてください")
+    if not _on_step(hi, lo, step) or (hi - lo) / step > MAX_SLIDER_STOPS:
+        raise ValueError(f"問い {qid}（スライダー）の step で min から max まで割り切れません")
+    if not (lo <= default <= hi and _on_step(default, lo, step)):
+        raise ValueError(f"問い {qid}（スライダー）の default は min〜max の目盛りの上にしてください")
+    if "unit" in q and not isinstance(q["unit"], str):
+        raise ValueError(f"問い {qid}（スライダー）の unit は文字にしてください")
+    labels = q.get("labels") or {}
+    if not isinstance(labels, dict):
+        raise ValueError(f"問い {qid}（スライダー）の labels は {{\"値\": \"言葉\"}} の形です")  # noqa: TRY004 main が ValueError を止める
+    for k, v in labels.items():
+        try:
+            at = float(k)
+        except (TypeError, ValueError):
+            at = None
+        if at is None or not lo <= at <= hi or not isinstance(v, str) or not v.strip():
+            raise ValueError(f"問い {qid}（スライダー）の labels の {k!r} が範囲の外か、言葉が空です")
+    preview = q.get("preview") or []
+    if not isinstance(preview, list):
+        raise ValueError(f"問い {qid}（スライダー）の preview は並び（list）です")  # noqa: TRY004 main が ValueError を止める
+    for p in preview:
+        if not isinstance(p, dict) or not _num(p.get("at")) or not lo <= p["at"] <= hi \
+                or not isinstance(p.get("text"), str) or not p["text"].strip():
+            raise ValueError(f"問い {qid}（スライダー）の preview は {{at: 範囲の中の数, text: 言葉}} の形です: {p!r}")
 
 
 def image_cmd(ffmpeg: str, src: str | Path, dst: str | Path, width: int = IMAGE_WIDTH) -> list[str]:
@@ -115,6 +205,9 @@ def make(spec: dict, outdir: str | Path, base: str | Path = ".",
     ffmpeg = shutil.which("ffmpeg") or "ffmpeg"
     out_qs = []
     for q in spec["questions"]:
+        if q["kind"] in INLINE_KINDS:  # 絵も音も無いので、そのまま入れる
+            out_qs.append(copy.deepcopy(q))
+            continue
         oq = {k: q[k] for k in ("id", "kind", "title", "hint") if q.get(k)}
         if q["kind"] != "scenes":
             oq["options"] = []
@@ -133,15 +226,17 @@ def make(spec: dict, outdir: str | Path, base: str | Path = ".",
                 size = dst.stat().st_size
                 if size > MAX_ASSET_BYTES:
                     raise ValueError(f"{name} が大きすぎます（{size / 1048576:.1f} MB）。曲を短くするか絵を小さくしてください")
-                # features・tags は好みカルテ（backend.soul.taste_karte）が選び方の傾向を数えるのに使う（画面は読まない）
-                oq["options"].append({k: o[k] for k in ("key", "label", "note", "features", "tags") if o.get(k)}
+                # features・tags は好みカルテ（backend.soul.taste_karte）が選び方の傾向を数えるのに使う（画面は読まない）。
+                # template はテンプレート選びの答えを型の id に戻すのに使う
+                oq["options"].append({k: o[k] for k in ("key", "label", "note", "features", "tags", "template")
+                                      if o.get(k)}
                                      | {"file": name, "mime": MIME[ext]})
         out_qs.append(oq)
     doc = {"version": 1, "kind": KIND, **{k: spec[k] for k in ("title", "due", "intro") if spec.get(k)},
            "questions": out_qs}
     p = outdir / CHOICES
     p.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
-    n = sum(len(q.get("options", [])) for q in out_qs)
+    n = sum(len(q.get("options") or []) for q in out_qs)
     print(f"問い {len(out_qs)} つ・選ぶもの {n} 個 → {p}")
     return p
 
@@ -180,7 +275,9 @@ def upload(outdir: str | Path, pack: str) -> str:
     doc = json.loads((outdir / CHOICES).read_text(encoding="utf-8"))
     token = rp.access_token()
     for q in doc["questions"]:
-        for o in q.get("options", []):
+        for o in q.get("options") or []:
+            if not o.get("file"):  # 文字の案（id は案の名前）。置くファイルは無い
+                continue
             o["id"] = _put(token, pack, o["file"], (outdir / o["file"]).read_bytes(), o["mime"])
             print(f"置きました {o['file']}")
     (outdir / CHOICES).write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")

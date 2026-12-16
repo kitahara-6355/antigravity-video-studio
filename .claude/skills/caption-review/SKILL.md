@@ -117,6 +117,15 @@ PYTHONPATH=./backend python -m backend.subtitle_engine.choice_pack upload OUTDIR
 ```
 
 - 答えを受けたら、「選んだもの」「直したい場面」タブを Sheets で読んで仕上げに使い、「生の声」タブは `voice_ledger add` で記録に足す
+- 問いの型はほかに2つ（2026-12-16）。どちらも絵や音を使わず、問いをそのまま `choices.json` に入れる
+  - `text`（文字の案から1つ。タイトルの候補など）: `options` は `{id, text, note}`。`allow_free: true` で「自分で書く」欄。答えは `{"pick": id}` か `{"free": 文}`
+  - `slider`（指で動かす）: `min`・`max`・`step`・`default`・`unit`・`labels`・`preview`（値ごとの言葉）。既定の値のままでは答えにしない（一度動かすか「このままでよい」）。答えは `{"value": 数}`
+  - 答えは `saveAnswer` が「選んだもの」に入れ、「生の声」に種類「選んだ」で `answer` 付きの1行を足す。記録からは `voice_ledger.pick_answer(声)` で読む
+- テンプレート選びは `image` の問いで、選ぶものに `"template": "<型の id>"` を付ける。`choice_template.template_question(OUTDIR, segments=…)` が
+  型の一覧（`template_constants`）から作る（字幕を渡すと合いそうな型が先頭で「おすすめ」。見本の絵が無い型は色と字の見本を描く）
+- カットの強さのスライダーは `cut_plan.cut_slider_question(候補, 全体の秒)`（候補は確認の控えの `cuts`）。カットの候補を1つずつ「切る・残す」で選ぶ流れ
+  （決定0021）は残し、スライダーはまとめて決める近道。答えの値は `cut_plan.slider_marks(候補, 値, decisions_from_marks(候補, 印))` で
+  印の形にして、ほかの印と一緒に `prereview.apply_marks` に渡す（1つずつ選んだ候補はその答えのまま）
 - `pick.html` を直したら `webapp/build.sh` で `Pick.html` に写し、北原さんの PC で `clasp push` → `clasp update-deployment`
 
 ## 部品
