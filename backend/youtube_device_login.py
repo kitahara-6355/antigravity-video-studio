@@ -6,7 +6,8 @@ google.com/device に入れるだけで済む。
 
 - 機器向けの許可で使える YouTube の範囲は `youtube` と `youtube.readonly` だけ
   （Google の説明 2026-11-19 更新）。`youtube` でアップロードも再生リストもサムネも
-  コメント読みもできるので、`youtube` 1つだけを頼む。
+  できるので、`youtube` 1つだけを頼む。コメント読みはできない（2026-12-10 実測で 403。
+  コメントは別の鍵 AVS_YOUTUBE_COMMENTS_TOKEN_JSON・backend/youtube_comments.py）。
 - クライアントは種類「テレビと入力が限られたデバイス」（avs-youtube-device）。
   ID と秘密は環境の秘密の設定（AVS_YOUTUBE_CLIENT_ID / AVS_YOUTUBE_CLIENT_SECRET）から読む。
 - できた鍵は画面にもファイルにも出さない。`--drive-folder` を付けると、

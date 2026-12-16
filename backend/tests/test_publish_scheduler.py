@@ -755,3 +755,213 @@ def test_yp_thumbnail_refusal_does_not_stop_the_shorts(tmp_path):
     main = log[items[0].file]
     assert "thumbnail" not in main and "thumbnail_error" in main
     assert "サムネを Studio で入れる" in yp.manual_steps(items, log)
+
+
+# ---- backend/youtube_comments（コメントを読んで朝の報告に出す・2026-12-17） ----------------
+# 新しいファイルを testpaths に足すと束がずれるので、ここに足す（CLAUDE.md）。
+
+import importlib.util as _ilu  # noqa: E402
+import json as _json  # noqa: E402
+from datetime import timezone as _tz  # noqa: E402
+
+from backend import youtube_comments as yc  # noqa: E402
+from backend.services import google_oauth as _go  # noqa: E402
+
+_CH = "UCbirei"
+_NOW = _dt(2026, 12, 21, 20, 50, tzinfo=_tz.utc)   # JST 12/22 05:50（朝の報告の時刻）
+
+
+def _thread(cid, vid, author, text, at, *, ch="UCx", replies=()):
+    return {
+        "snippet": {
+            "videoId": vid, "totalReplyCount": len(replies),
+            "topLevelComment": {"id": cid, "snippet": {
+                "videoId": vid, "authorDisplayName": author,
+                "authorChannelId": {"value": ch}, "textOriginal": text, "publishedAt": at}},
+        },
+        "replies": {"comments": [{"snippet": {"authorChannelId": {"value": r}}} for r in replies]},
+    }
+
+
+class _FakeCommentsYT:
+    """読み取りの3つだけを持つ。書き込みのメソッドは持たせない（呼ばれたら AttributeError）。"""
+
+    def __init__(self, threads, *, videos=None, fail=()):
+        self.threads = threads
+        self.videos_ = videos or [
+            ("vid2", "第2回 ○○さん【書道対談】", "コメントで作品をプレゼント", "public"),
+            ("vid1", "第1回 久木田さん", "", "public"),
+            ("vidp", "第3回（予約中）", "", "private"),
+        ]
+        self.fail = set(fail)
+        self.calls = []
+
+    def channels(self):
+        yt = self
+
+        class C:
+            def list(self, **kw):
+                yt.calls.append(("channels", kw))
+                return _Req({"items": [{"id": _CH, "contentDetails": {
+                    "relatedPlaylists": {"uploads": "UUbirei"}}}]})
+        return C()
+
+    def playlistItems(self):
+        yt = self
+
+        class P:
+            def list(self, **kw):
+                yt.calls.append(("playlistItems", kw))
+                return _Req({"items": [
+                    {"snippet": {"title": t, "description": d, "publishedAt": "2026-12-20T11:00:00Z"},
+                     "contentDetails": {"videoId": v}, "status": {"privacyStatus": s}}
+                    for v, t, d, s in yt.videos_]})
+        return P()
+
+    def commentThreads(self):
+        yt = self
+
+        class T:
+            def list(self, **kw):
+                yt.calls.append(("commentThreads", kw))
+                vid = kw["videoId"]
+                if vid in yt.fail:
+                    raise RuntimeError("commentsDisabled")
+                pages = yt.threads.get(vid, [[]])
+                i = int(kw.get("pageToken") or 0)
+                out = {"items": pages[i]}
+                if i + 1 < len(pages):
+                    out["nextPageToken"] = str(i + 1)
+                return _Req(out)
+        return T()
+
+
+def _sample_threads():
+    return {
+        "vid2": [
+            [_thread("c1", "vid2", "山田", "応募します！", "2026-12-21T01:00:00Z", ch="UCy"),
+             _thread("c2", "vid2", "@hirobrand", "テスト", "2026-12-21T02:00:00Z", ch="UCh"),
+             _thread("c3", "vid2", "佐藤", "この筆はどこで買えますか？", "2026-12-21T03:00:00Z", ch="UCs")],
+            [_thread("c4", "vid2", "山田", "もう一回書きます", "2026-12-21T04:00:00Z", ch="UCy"),
+             _thread("c5", "vid2", "鈴木", "欲しいです", "2026-12-19T04:00:00Z", ch="UCz")],
+        ],
+        "vid1": [[
+            _thread("c6", "vid1", "田中", "いつ次の回ですか?", "2026-12-21T05:00:00Z", ch="UCt",
+                    replies=[_CH]),
+            _thread("c7", "vid1", "高橋", "素敵でした", "2026-12-21T06:00:00Z", ch="UCk"),
+            _thread("c8", "vid1", "美麗チャンネル", "ありがとうございます", "2026-12-21T07:00:00Z", ch=_CH),
+        ]],
+    }
+
+
+def test_yc_comments_key_is_separate_and_asks_force_ssl(monkeypatch, tmp_path):
+    """2026-12-10 実測: youtube だけの鍵では commentThreads.list が 403。投稿の鍵とは混ぜない。"""
+    assert _go.YOUTUBE_COMMENTS_SCOPES == ("https://www.googleapis.com/auth/youtube.force-ssl",)
+    assert _go.YOUTUBE_COMMENTS_TOKEN_JSON_ENV == "AVS_YOUTUBE_COMMENTS_TOKEN_JSON"
+    assert _go.YOUTUBE_COMMENTS_TOKEN_JSON_ENV not in _go.YOUTUBE_CHANNEL_TOKEN_ENVS.values()
+    monkeypatch.setenv("ANTIGRAVITY_GOOGLE_TOKEN", str(tmp_path / "token.json"))
+    assert _go.youtube_comments_token_path() == tmp_path / "token_youtube_comments.json"
+    assert _go.youtube_comments_token_path() != _go.youtube_token_path()
+
+
+def test_yc_login_script_has_a_comments_mode(monkeypatch, tmp_path):
+    script = Path(__file__).resolve().parents[2] / "scripts" / "google_oauth_login.py"
+    spec = _ilu.spec_from_file_location("google_oauth_login_yc", script)
+    login = _ilu.module_from_spec(spec)
+    spec.loader.exec_module(login)
+    monkeypatch.setenv("ANTIGRAVITY_GOOGLE_TOKEN", str(tmp_path / "token.json"))
+    scopes, out = login.resolve_plan(readonly=False, token=None, youtube_comments=True)
+    assert scopes == ["https://www.googleapis.com/auth/youtube.force-ssl"]
+    assert out == tmp_path / "token_youtube_comments.json"
+    with pytest.raises(ValueError):
+        login.resolve_plan(readonly=False, token=None, youtube=True, youtube_comments=True)
+    assert login._parse_args(["--youtube-comments"]).youtube_comments is True
+
+
+def test_yc_check_scope():
+    yc.check_scope({"scopes": ["https://www.googleapis.com/auth/youtube.force-ssl"]})
+    with pytest.raises(_go.GoogleAuthError, match="youtube-comments"):
+        yc.check_scope({"scopes": ["https://www.googleapis.com/auth/youtube"]})
+
+
+def test_yc_check_reads_only_the_comments_env(monkeypatch, tmp_path, capsys):
+    monkeypatch.setenv("ANTIGRAVITY_GOOGLE_TOKEN", str(tmp_path / "token.json"))
+    monkeypatch.setenv("AVS_YOUTUBE_TOKEN_JSON", _json.dumps(
+        {"scopes": ["https://www.googleapis.com/auth/youtube.force-ssl"]}))
+    monkeypatch.delenv("AVS_YOUTUBE_COMMENTS_TOKEN_JSON", raising=False)
+    assert yc._cli(["check"]) == 2            # 投稿の鍵には落ちない
+    monkeypatch.setenv("AVS_YOUTUBE_COMMENTS_TOKEN_JSON", _json.dumps(
+        {"scopes": ["https://www.googleapis.com/auth/youtube.force-ssl"]}))
+    assert yc._cli(["check"]) == 0
+    assert "AVS_YOUTUBE_COMMENTS_TOKEN_JSON" in capsys.readouterr().out
+
+
+def test_yc_snapshot_classifies_entrants_questions_and_self():
+    yt = _FakeCommentsYT(_sample_threads())
+    snap = yc.fetch_snapshot(yt, now=_NOW)
+    assert snap.channel_id == _CH
+    assert [v.video_id for v in snap.videos] == ["vid2", "vid1"]          # 予約中は見ない
+    assert [v.is_lottery for v in snap.videos] == [True, False]           # 説明の「プレゼント」
+    by = {c.comment_id: c for c in snap.comments}
+    assert len(by) == 8                                                   # 2ページ目まで読む
+    # 応募は1人1回・@hirobrand（北原さん本人）は数えない
+    assert sorted(c.author for c in snap.comments if c.entrant) == ["佐藤", "山田", "鈴木"]
+    assert by["c2"].own and not by["c2"].entrant
+    assert by["c8"].own                                                   # チャンネル自身
+    # 返事の候補: 質問で、まだチャンネルから返事が無いもの
+    assert by["c3"].needs_reply
+    assert not by["c6"].needs_reply and by["c6"].owner_replied
+    assert not by["c7"].needs_reply
+    assert by["c3"].url == "https://www.youtube.com/watch?v=vid2&lc=c3"
+
+
+def test_yc_lottery_can_be_named_by_id():
+    yt = _FakeCommentsYT(_sample_threads())
+    snap = yc.fetch_snapshot(yt, lottery=["vid1"], now=_NOW)
+    assert [v.is_lottery for v in snap.videos] == [True, True]
+    assert {"田中", "高橋"} <= {c.author for c in snap.comments if c.entrant}
+
+
+def test_yc_unreadable_video_does_not_stop_the_rest():
+    yt = _FakeCommentsYT(_sample_threads(), fail={"vid1"})
+    snap = yc.fetch_snapshot(yt, now=_NOW)
+    assert snap.unreadable == ["第1回 久木田さん（RuntimeError）"]
+    assert {c.video_id for c in snap.comments} == {"vid2"}
+
+
+def test_yc_report_for_the_morning():
+    snap = yc.fetch_snapshot(_FakeCommentsYT(_sample_threads()), now=_NOW)
+    md = yc.render_report(snap, now=_NOW)
+    assert md.startswith("## YouTubeのコメント（美麗チャンネル・新しい動画2本・12/22 05:50 時点）")
+    assert "返事を考えたいコメント（質問・お願いで、まだ返事なし）: 1件" in md
+    assert "「この筆はどこで買えますか？」 佐藤" in md and "watch?v=vid2&lc=c3" in md
+    # 応募は3人、24時間で増えたのは山田・佐藤（鈴木は 12/19）
+    assert "プレゼント応募「第2回 ○○さん【書道対談】」: 3人（24時間で +2人・北原さん本人は除く）" in md
+    assert "山田、佐藤" in md or "鈴木、山田、佐藤" in md
+    assert "@hirobrand" not in md and "ありがとうございます" not in md
+    # 田中・高橋と、山田の2件目（応募は1回と数え、2件目はふつうのコメントとして出す）
+    assert "24時間で増えたコメント（上のほか）: 3件" in md
+    assert "studio.youtube.com/channel/UCbirei/comments/inbox" in md
+
+
+def test_yc_report_when_nothing_needs_a_reply():
+    snap = yc.Snapshot(channel_id=_CH, fetched_at=_NOW.isoformat())
+    md = yc.render_report(snap, now=_NOW)
+    assert "返事を考えたいコメント: なし" in md and "上のほか）: 0件" in md
+
+
+def test_yc_json_keeps_everything_with_urls(tmp_path):
+    snap = yc.fetch_snapshot(_FakeCommentsYT(_sample_threads()), now=_NOW)
+    data = yc.to_json(snap)
+    assert data["channel_id"] == _CH and len(data["comments"]) == 8
+    assert all(r["url"].startswith("https://www.youtube.com/watch?v=") for r in data["comments"])
+
+
+def test_yc_never_writes_to_youtube():
+    """読むだけ。返信・削除・非表示・スパム報告は呼ばない（呼ぶ道を作らない）。"""
+    src = Path(yc.__file__).read_text(encoding="utf-8")
+    for w in (".insert(", ".update(", ".delete(", "setModerationStatus", "markAsSpam", ".rate("):
+        assert w not in src, w
+    yt = _FakeCommentsYT(_sample_threads())
+    yc.fetch_snapshot(yt, now=_NOW)
+    assert {c[0] for c in yt.calls} == {"channels", "playlistItems", "commentThreads"}
