@@ -17,6 +17,9 @@
         "options": [{"key": "a", "label": "明るい曲", "path": "/…/song.wav", "start": 30, "seconds": 40}, …]},
        {"id": "scenes", "kind": "scenes", "title": "直したい場面はありますか", "hint": "…"}]}
 
+選ぶものに ``features``（例 ``{"表情": "笑顔", "明るさ": 0.7}``）や ``tags`` を書くと choices.json にも残り、
+好みカルテ（``backend.soul.taste_karte``）がその人の選び方の傾向を数えて、次の回の候補の並びに使う。
+
 使い方（リポジトリ直下で。Drive に置くには AVS_ASSETS_GOOGLE_TOKEN_JSON = drive.file が要る）::
 
     PYTHONPATH=./backend python -m backend.subtitle_engine.choice_pack make spec.json OUTDIR
@@ -130,7 +133,9 @@ def make(spec: dict, outdir: str | Path, base: str | Path = ".",
                 size = dst.stat().st_size
                 if size > MAX_ASSET_BYTES:
                     raise ValueError(f"{name} が大きすぎます（{size / 1048576:.1f} MB）。曲を短くするか絵を小さくしてください")
-                oq["options"].append({k: o[k] for k in ("key", "label", "note") if o.get(k)} | {"file": name, "mime": MIME[ext]})
+                # features・tags は好みカルテ（backend.soul.taste_karte）が選び方の傾向を数えるのに使う（画面は読まない）
+                oq["options"].append({k: o[k] for k in ("key", "label", "note", "features", "tags") if o.get(k)}
+                                     | {"file": name, "mime": MIME[ext]})
         out_qs.append(oq)
     doc = {"version": 1, "kind": KIND, **{k: spec[k] for k in ("title", "due", "intro") if spec.get(k)},
            "questions": out_qs}

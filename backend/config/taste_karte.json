@@ -1,0 +1,13 @@
+{
+  "_doc": "好みカルテ（生の声の台帳から作る派生物）の設定。backend/soul/taste_karte.py が読む。値を変えたらカルテを作り直せば効く（台帳は書き換えない）",
+  "half_life_days": 90,
+  "confidence_k": 4,
+  "min_records_to_rank": 2,
+  "suggest_confidence": 0.5,
+  "suggest_share": 0.7,
+  "cut_default_rate": 0.75,
+  "words": {
+    "weak": 0.4,
+    "strong": 0.7
+  }
+}
