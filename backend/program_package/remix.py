@@ -16,7 +16,8 @@
     {"op_music": {"path": "OP曲.m4a", "start": 0.0, "volume": 0.9, "fade_out": 1.5, "provisional": false},
      "bgm": {"path": "BGM.m4a", "start": 0.0, "volume_db": -22, "duck": true, "fade": 3.0,
              "ranges": [[0, 2540]], "provisional": false},
-     "ed_music": {"path": "ED曲.m4a", "start": 0.0, "volume": 0.9, "fade_in": 1.0, "fade_out": 3.0},
+     "ed_music": {"path": "ED曲.m4a", "start": 0.0, "volume": 0.9, "fade_in": 1.0, "fade_out": 3.0,
+                  "lead": 0.0, "lead_db": -14, "rise": 2.0},
      "peak_db": -1.5}
 
 ``op_music``・``bgm``・``ed_music`` はどちらも ``null`` でよい（音割れ止めだけ掛ける）。曲は短ければ繰り返す。
@@ -138,11 +139,21 @@ def graph(audio: dict, tl: dict, total: float) -> tuple[list[str], str]:
         e = tl.get("ed", 0.0)
         if e <= 0:
             raise ValueError("この回の指定には ED がありません（ed_music は使えない）")
-        st = total - e
+        # lead: ED の画面より lead 秒前（締めの言葉の途中）から lead_db 下げて小さく入れ、ED の頭 rise 秒で上げる
+        # （2026-11-26 美麗さん「ED は私の言葉の途中から」・第1回 v69 は -14 dB）
+        lead = max(0.0, float(ed.get("lead", 0.0)))
+        st = total - e - lead
+        length = e + lead
         fi, fo = float(ed.get("fade_in", 1.0)), float(ed.get("fade_out", 3.0))
-        inputs += ["-stream_loop", "-1", "-ss", f"{float(ed.get('start', 0.0)):.3f}", "-t", f"{e:.3f}", "-i", ed["path"]]
-        g.append(f"[{n}:a]{_fmt('')},volume={float(ed.get('volume', 0.9))},afade=t=in:d={fi},"
-                 f"afade=t=out:st={max(0.0, e - fo):.3f}:d={fo},adelay={int(round(st * 1000))}:all=1[edm]")
+        inputs += ["-stream_loop", "-1", "-ss", f"{float(ed.get('start', 0.0)):.3f}", "-t", f"{length:.3f}", "-i", ed["path"]]
+        env = ""
+        if lead:
+            low = 10 ** (float(ed.get("lead_db", -14.0)) / 20)
+            rise = float(ed.get("rise", 2.0))
+            env = (f",volume='if(lt(t,{lead:.3f}),{low:.4f},if(lt(t,{lead + rise:.3f}),"
+                   f"{low:.4f}+{1 - low:.4f}*(t-{lead:.3f})/{rise:.3f},1))':eval=frame")
+        g.append(f"[{n}:a]{_fmt('')},volume={float(ed.get('volume', 0.9))}{env},afade=t=in:d={fi},"
+                 f"afade=t=out:st={max(0.0, length - fo):.3f}:d={fo},adelay={int(round(st * 1000))}:all=1[edm]")
         mixes.append("[edm]")
         n += 1
     if mixes:

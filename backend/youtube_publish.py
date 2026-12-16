@@ -195,7 +195,9 @@ def build_plan(folder: Path, *, main_at: datetime, deadline: date, main: str | N
     main_path = _find_main(folder, main)
     items = [Item("main", main_path.name, title, description, tags,
                   main_at.astimezone(JST).isoformat(), thumb, playlist)]
-    shorts = parse_shorts_text((folder / "投稿文.txt").read_text(encoding="utf-8"))
+    # ショートがまだできていない回は、本編だけ先に予約する（2026-12-13 第2回）。ショートは後で同じフォルダに足して run し直す
+    st = folder / "投稿文.txt"
+    shorts = parse_shorts_text(st.read_text(encoding="utf-8")) if st.exists() else []
     times = short_schedule(main_at, len(shorts), deadline, hour=short_hour)
     for (name, t, d), at in zip(shorts, times):
         items.append(Item("short", name, t, d, hashtags(d), at.isoformat(), None, None))

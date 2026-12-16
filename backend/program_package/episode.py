@@ -163,6 +163,21 @@ def end_card(spec: dict, board: Image.Image, theme: dict) -> Image.Image:
     return im
 
 
+def ending_card(spec: dict, board: Image.Image, theme: dict) -> Image.Image:
+    """ED の絵。ending.image があれば、その下絵（endscreen.py で作った YouTube の終了画面の下絵）を使う。
+
+    第2回から（2026-12-11）。無ければ従来の end_card（第1回の初版の形）。
+    """
+    img = spec["ending"].get("image")
+    if img:
+        im = Image.open(img).convert("RGB")
+        if im.width * H != im.height * W:
+            raise SystemExit(f"ED の下絵が {im.width}x{im.height}（16:9 が要る）: {img}")
+        # 1920x1080 の下絵は、ここでは本編の大きさに縮めて入れる。1080p に上げるとき（upscale.py）に元の下絵を重ね直す
+        return im.resize((W, H), Image.LANCZOS)
+    return end_card(spec, board, theme)
+
+
 def shifted_chapters(spec: dict, op_len: float) -> list[tuple[int, str]]:
     body = ch.parse(Path(spec["package"]).read_text(encoding="utf-8"))
     out = [(0, spec["op_chapter"])]
@@ -198,7 +213,7 @@ def build(spec: dict, out: Path, cards_only: bool = False) -> Path:
     out.mkdir(parents=True, exist_ok=True)
     board, theme = board_of(spec)
     body = ch.parse(Path(spec["package"]).read_text(encoding="utf-8"))
-    cards = {"title": title_card(spec, board, theme), "ending": end_card(spec, board, theme)}
+    cards = {"title": title_card(spec, board, theme), "ending": ending_card(spec, board, theme)}
     for n, (t, title) in enumerate(body, start=1):
         if title not in spec.get("chapters_skip", []):
             cards[f"ch{n:02d}"] = chapter_card(n, title, n in spec.get("chapters_right", []))

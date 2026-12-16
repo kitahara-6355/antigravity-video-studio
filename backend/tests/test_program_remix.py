@@ -139,3 +139,16 @@ def test_ed_music_sits_only_on_the_ending(tmp_path, episode, tone, monkeypatch):
     assert inputs[inputs.index("b") - 2] == "3.000"     # BGM は本編 0〜3 秒（12 − 6 − 3）
     with pytest.raises(ValueError):
         remix.graph({"ed_music": {"path": "e"}}, TL, 12.0)
+
+
+def test_ed_music_can_enter_quietly_before_the_ending(tmp_path, episode, tone, monkeypatch):
+    """lead 秒前（締めの言葉の途中）から小さく入れ、ED の頭で上げる（第1回 v69 の形・2026-12-11）。"""
+    tl = {**TL, "ed": 3.0}
+    monkeypatch.setattr(remix, "timeline", lambda spec: tl)
+    audio = {"ed_music": {"path": str(tone(1000, "ed.m4a")), "volume": 0.5, "fade_in": 0.2, "fade_out": 0.5,
+                          "lead": 2.0, "lead_db": -14, "rise": 0.5}}
+    dst = remix.remix(SPEC, episode, audio, "v67", tmp_path / "out")
+    quiet, loud = level(dst, 7.3, 7.9, band=1000), level(dst, 9.8, 11.0, band=1000)
+    assert quiet > -60                    # ED の前（7〜9 秒）から鳴っている
+    assert 10 < loud - quiet < 18         # ED で 14 dB ほど上がる
+    assert level(dst, 5.0, 6.8, band=1000) < -60  # lead より前には出ない

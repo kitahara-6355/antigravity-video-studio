@@ -1,0 +1,8 @@
+{
+  "recording": "20251020_上野雅巳",
+  "lock": "/mnt/project-files/outputs/ep2_ueno_20251020/final/edit_lock.json",
+  "material": "ep2_concat.mp4",
+  "note": "第2回。サムネは美麗さんが作る（2026-11-28 北原さん）。ここは番組の飾り（OP のタイトル・ED）に使う色紙の所と色だけ",
+  "theme": {"light": [214, 178, 196], "deep": [92, 52, 78], "shade": [52, 22, 44]},
+  "shikishi": {"at": 829.0, "crop": [752, 276, 927, 470]}
+}

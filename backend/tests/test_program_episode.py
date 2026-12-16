@@ -116,3 +116,37 @@ def test_gift_deadline_is_two_weeks_after_publishing():
     assert any("{deadline}" in s for s in e["gift_lines"])
     assert "【未定】" in " ".join(ep.gift_lines({**e, "publish_date": None}))
     assert "締切 11月14日（土）まで" in ep.gift_lines({**e, "publish_date": "2026-10-31"})
+
+
+def test_ending_uses_the_endscreen_image_when_given(tmp_path):
+    from PIL import Image
+    png = tmp_path / "ed.png"
+    Image.new("RGB", (ep.W, ep.H), (1, 2, 3)).save(png)
+    im = ep.ending_card({"ending": {"image": str(png)}}, None, None)
+    assert im.getpixel((10, 10)) == (1, 2, 3)
+    Image.new("RGB", (1920, 1080), (1, 2, 3)).save(png)
+    assert ep.ending_card({"ending": {"image": str(png)}}, None, None).size == (ep.W, ep.H)
+    Image.new("RGB", (640, 640)).save(png)
+    with pytest.raises(SystemExit):
+        ep.ending_card({"ending": {"image": str(png)}}, None, None)
+
+
+def test_upscale_makes_1080p_and_lays_the_sharp_endscreen_only_on_the_ending(tmp_path):
+    import subprocess
+    from PIL import Image
+    from backend.program_package import upscale as up
+    src, png, dst = tmp_path / "s.mp4", tmp_path / "ed.png", tmp_path / "d.mp4"
+    subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i", "color=black:s=1280x720:r=30",
+                    "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-t", "4", "-c:v", "libx264", "-pix_fmt",
+                    "yuv420p", "-c:a", "aac", "-shortest", str(src)], check=True, timeout=60)
+    Image.new("RGB", (1920, 1080), (255, 255, 255)).save(png)
+    up.upscale(src, dst, png, ed_seconds=2.0)
+    wh = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v", "-show_entries", "stream=width,height",
+                         "-of", "csv=p=0", str(dst)], capture_output=True, text=True).stdout.strip()
+    assert wh == "1920,1080"
+
+    def at(t):
+        raw = subprocess.run(["ffmpeg", "-v", "error", "-ss", str(t), "-i", str(dst), "-frames:v", "1", "-vf",
+                              "scale=8:8", "-f", "rawvideo", "-pix_fmt", "gray", "-"], capture_output=True).stdout
+        return sum(raw) / len(raw)
+    assert at(1.0) < 30 and at(3.5) > 220
