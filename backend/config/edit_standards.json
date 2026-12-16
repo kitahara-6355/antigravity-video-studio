@@ -653,7 +653,7 @@
         "backend/program_package/finish.py::finish"
       ],
       "tests": [
-        "backend/tests/test_program_music.py::test_OPの形_頭から厚く途中でやせず番組名で上がる曲は合格",
+        "backend/tests/test_program_music.py::test_OPの形_上がっても番組名の前にためが無い曲は不合格",
         "backend/tests/test_program_music.py::test_OPの形_頭が静かな曲は不合格",
         "backend/tests/test_program_music.py::test_OPの形_番組名の直前のためは元より大きく開けば合格",
         "backend/tests/test_program_music.py::test_OPの形_ためた後に元より小さくしか開かなければやせるとみなす",
