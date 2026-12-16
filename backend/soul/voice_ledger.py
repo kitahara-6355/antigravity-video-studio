@@ -125,7 +125,8 @@ def _event_from_payload(p: dict, *, fallback_id: str = "", fallback_at: str = ""
 
     印の操作: ``{type: "mark", id, at, by, customer, episode, op, mark: {...}}``
     ひとこと: ``{type: "comment", id, at, by, customer, episode, text, about}``
-    選んだ: ``{type: "pick", ..., q, qTitle, option, optionLabel, note}``
+    選んだ: ``{type: "pick", ..., q, qTitle, option, optionLabel, note}``。文字の案・スライダーの問いは
+    ``answer``（``{pick}`` か ``{free}``、``{value}``）も付く（``pick_answer`` で読む）
     直したい場面: ``{type: "scene", ..., op, sceneId, scene: {t, cap, text, note}}``（op が delete なら取り消し）
     """
     kind_type = p.get("type") or ("comment" if "comment" in p else "mark")
@@ -138,6 +139,8 @@ def _event_from_payload(p: dict, *, fallback_id: str = "", fallback_at: str = ""
     }
     if kind_type == "pick":
         extra = {k: p[k] for k in ("q", "option") if p.get(k) not in (None, "")}
+        if isinstance(p.get("answer"), dict) and p["answer"]:
+            extra["answer"] = dict(p["answer"])
         return Event(kind="pick", text=str(p.get("qTitle") or p.get("q") or ""),
                      fix=str(p.get("optionLabel") or p.get("option") or ""), note=str(p.get("note") or ""),
                      about=str(p.get("q") or ""), extra=extra, **common)
@@ -303,6 +306,24 @@ def append(root: str | Path, events: Iterable[Event]) -> dict:
                 fh.write(line + "\n")
         files[str(path)] = len(lines)
     return {"added": sum(files.values()), "known": known, "files": files}
+
+
+def pick_answer(ev: Event) -> dict:
+    """選んだ声の答え。文字の案は ``{"pick": 案の id}`` か ``{"free": 自分で書いた文}``、スライダーは
+    ``{"value": 数}``。絵・曲の問い（answer の無い前からの形）は選んだもの ``{"pick": key}``。何も選ばず
+    ひとことだけなら ``{}``。選んだ声でなければ ValueError。
+    """
+    if ev.kind != "pick":
+        raise ValueError(f"声 {ev.id} は選んだ声ではありません（{KINDS.get(ev.kind, ev.kind)}）")
+    a = ev.extra.get("answer")
+    if isinstance(a, dict):
+        if "value" in a:
+            return {"value": a["value"]}
+        if a.get("free"):
+            return {"free": str(a["free"])}
+        if a.get("pick"):
+            return {"pick": str(a["pick"])}
+    return {"pick": str(ev.extra["option"])} if ev.extra.get("option") else {}
 
 
 def _last_picks(evs: list[Event]) -> list[dict]:

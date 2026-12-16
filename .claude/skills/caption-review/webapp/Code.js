@@ -8,6 +8,7 @@
  *   Claude は backend/soul/voice_ledger.py で人ごと・お客様ごとの記録に足す（2026-12-16 北原さん）
  * - 選ぶ画面（?ui=pick・Pick.html）: 同じフォルダの choices.json の問い（サムネ・曲など）に答え、直したい場面を残す。
  *   答えはシートの「選んだもの」「直したい場面」タブに入り、どの操作も「生の声」にも 1 行足す（2026-12-16）
+ *   文字の案（kind text）とスライダー（kind slider）の答えは saveAnswer。生の声には同じ「選んだ」で answer を付けて足す
  * どれも Business Standard の定額内（課金のある API は使わない）。
  * 正本: kitahara-6355/antigravity-video-studio の .claude/skills/caption-review/webapp/（clasp で送る）
  */
@@ -245,7 +246,8 @@ function getChoices(packId) {
   var text = it.next().getBlob().getDataAsString('UTF-8');
   var ids = [];
   (JSON.parse(text).questions || []).forEach(function (q) {
-    (q.options || []).forEach(function (o) { if (o.id) ids.push(o.id); });
+    // 絵と音（file のある物）だけ。文字の案の id は案の名前で、Drive のファイルではない
+    (q.options || []).forEach(function (o) { if (o.id && o.file) ids.push(o.id); });
   });
   CacheService.getScriptCache().put('assets_' + packId, ids.join(','), 21600);
   return text;
@@ -322,6 +324,58 @@ function savePick(packId, qId, optionId, note, by) {
     upsert_(tab_(packId, PICK_SHEET, PICK_HEAD), qId + ':' + by,
       [qId + ':' + by, body.qTitle, label, note, by, new Date(), JSON.stringify(body)]);
     try { addVoice_(packId, { type: 'pick', q: qId, qTitle: body.qTitle, option: body.option, optionLabel: label, note: note }, by); }
+    catch (e) { console.error('生の声に足せませんでした: ' + e); }
+    return body;
+  } finally { lock.releaseLock(); }
+}
+
+/** スライダーの値の言葉（例「60%（約18分になります）」）。preview は値以下で一番近い物 */
+function sliderLabel_(q, v) {
+  var label = String(v) + (q.unit || '');
+  var named = (q.labels || {})[String(v)];
+  var best = null;
+  (q.preview || []).forEach(function (p) { if (p.at <= v && (!best || p.at > best.at)) best = p; });
+  var words = [named, best && best.text].filter(function (x) { return x; });
+  return words.length ? label + '（' + words.join('・') + '）' : label;
+}
+
+/**
+ * 文字の案・スライダーの問いに答える。answerJson は {"pick": 案の id} か {"free": 自分で書いた文}、
+ * スライダーは {"value": 数}。同じ人が答え直したら「選んだもの」は上書き、生の声には答えるたびに足す
+ */
+function saveAnswer(packId, qId, answerJson, by) {
+  by = String(by || '').trim();
+  if (!by) throw new Error('名前が空です');
+  var q = (choices_(packId).questions || []).filter(function (x) { return x.id === qId; })[0];
+  if (!q) throw new Error('問いが見つかりません: ' + qId);
+  var a = JSON.parse(answerJson || '{}'), answer, option = '', label;
+  if (q.kind === 'text') {
+    if (a.pick) {
+      var o = (q.options || []).filter(function (x) { return x.id === a.pick; })[0];
+      if (!o) throw new Error('選んだ案が問いにありません: ' + a.pick);
+      answer = { pick: o.id }; option = o.id; label = o.text;
+    } else {
+      var free = String(a.free || '').trim();
+      if (!q.allow_free) throw new Error('この問いは案から選んでください');
+      if (!free) throw new Error('自分で書く欄が空です');
+      if (free.length > 2000) throw new Error('自分で書く欄は 2000 字までです');
+      answer = { free: free }; label = free;
+    }
+  } else if (q.kind === 'slider') {
+    var v = Number(a.value), k = (v - q.min) / q.step;
+    if (a.value === null || a.value === '' || !isFinite(v) || v < q.min || v > q.max || Math.abs(k - Math.round(k)) > 1e-6) {
+      throw new Error('スライダーの値が目盛りにありません: ' + a.value);
+    }
+    answer = { value: v }; label = sliderLabel_(q, v);
+  } else throw new Error('この問いは文字の案かスライダーではありません: ' + qId);
+  var body = { q: qId, qTitle: q.title || qId, kind: q.kind, answer: answer, option: option, optionLabel: label,
+    note: '', by: by, at: new Date().toISOString() };
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    upsert_(tab_(packId, PICK_SHEET, PICK_HEAD), qId + ':' + by,
+      [qId + ':' + by, body.qTitle, String(label).replace(/\n/g, ' / '), '', by, new Date(), JSON.stringify(body)]);
+    try { addVoice_(packId, { type: 'pick', q: qId, qTitle: body.qTitle, option: option, optionLabel: label, note: '', answer: answer }, by); }
     catch (e) { console.error('生の声に足せませんでした: ' + e); }
     return body;
   } finally { lock.releaseLock(); }

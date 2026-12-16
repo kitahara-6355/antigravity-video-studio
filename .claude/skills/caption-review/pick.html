@@ -10,6 +10,8 @@
   - 直したい場面は、同じフォルダの字幕の確認用の動画（review_pack.json と小分け）を見ながら残す
   - 答えはシートの「選んだもの」「直したい場面」タブ、どの操作も「生の声」タブに 1 行（Code.js）
   - 押したらすぐ保存する。送るボタンは無い（字幕の画面と同じ作法）
+  - 文字の案（kind text）は大きなボタンで 1 つ選ぶ。allow_free なら「自分で書く」欄もある
+  - スライダー（kind slider）は指で動かす。既定の値のままでは答えにしない（一度動かすか「このままでよい」を押す）
   正本: .claude/skills/caption-review/pick.html（build.sh が Pick.html に写す）
 -->
 <style>
@@ -80,6 +82,33 @@ main { padding: 12px 12px 0; max-width: 720px; margin: 0 auto; }
 .toast.ng { background: var(--shu); }
 .loader { padding: 40px 20px; text-align: center; color: var(--ink-soft); }
 .packs a { display: block; padding: 12px; margin: 8px 0; background: var(--sheet); border: 1px solid var(--rule); border-radius: var(--r); color: var(--ink); text-decoration: none; }
+.texts { display: flex; flex-direction: column; gap: 10px; }
+.choice { display: block; width: 100%; min-height: 60px; text-align: left; border: 2px solid var(--rule); padding: 10px 44px 10px 14px; font-size: 1.05rem; line-height: 1.5; position: relative; }
+.choice.on { border-color: var(--accent); background: var(--accent-wash); }
+.choice small { display: block; color: var(--ink-soft); font-size: .85rem; }
+.choice .tick { position: absolute; top: 50%; right: 12px; transform: translateY(-50%); width: 24px; height: 24px; border-radius: 999px; border: 2px solid var(--rule); background: var(--sheet); }
+.choice.on .tick { border-color: var(--accent); background: var(--accent); box-shadow: inset 0 0 0 4px var(--sheet); }
+.free { margin-top: 12px; border-top: 1px dashed var(--rule); padding-top: 10px; }
+.free label { display: block; font-size: .92rem; color: var(--ink-soft); margin-bottom: 4px; }
+.free textarea { width: 100%; min-height: 64px; border: 1px solid var(--rule); border-radius: var(--r); padding: 8px; resize: vertical; background: var(--sheet); font-size: 1.05rem; }
+.free .row { display: flex; justify-content: flex-end; margin-top: 6px; }
+.slider .now { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin: 4px 0 2px; }
+.slider .val { font-size: 2rem; font-weight: 700; color: var(--accent); font-variant-numeric: tabular-nums; }
+.slider .named { font-size: 1rem; color: var(--ink); }
+.slider .pv { min-height: 1.6em; font-size: 1rem; color: var(--ink); margin-bottom: 6px; }
+.slider .track { display: flex; align-items: center; gap: 8px; }
+.slider .step { width: 52px; min-width: 52px; min-height: 52px; padding: 0; font-size: 1.4rem; }
+.slider input[type=range] { flex: 1; min-width: 0; height: 52px; margin: 0; background: transparent; -webkit-appearance: none; appearance: none; touch-action: pan-y; }
+.slider input[type=range]::-webkit-slider-runnable-track { height: 10px; border-radius: 5px; background: var(--rule); }
+.slider input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 36px; height: 36px; margin-top: -13px; border-radius: 999px; background: var(--sheet); border: 3px solid var(--accent); box-shadow: 0 1px 3px rgba(0,0,0,.2); }
+.slider input[type=range]::-moz-range-track { height: 10px; border-radius: 5px; background: var(--rule); }
+.slider input[type=range]::-moz-range-thumb { width: 32px; height: 32px; border-radius: 999px; background: var(--sheet); border: 3px solid var(--accent); }
+.slider .marks { position: relative; height: 2.6em; margin: 2px 60px 0; font-size: .8rem; color: var(--ink-soft); }
+.slider .marks span { position: absolute; top: 0; transform: translateX(-50%); white-space: nowrap; text-align: center; }
+.slider .marks span.lo { transform: none; left: 0 !important; }
+.slider .marks span.hi { transform: none; left: auto !important; right: 0; }
+.slider .row { display: flex; justify-content: flex-end; align-items: center; gap: 10px; margin-top: 8px; }
+.slider .wait { color: var(--ink-soft); font-size: .88rem; flex: 1; }
 @media (min-width: 560px) { .grid { grid-template-columns: repeat(3, 1fr); } }
 </style>
 </head>
@@ -92,6 +121,33 @@ main { padding: 12px 12px 0; max-width: 720px; margin: 0 auto; }
 </header>
 <main id="main"><div class="loader" id="loader">読み込んでいます</div></main>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script id="pick-kinds">
+// 文字の案・スライダーの、画面に依らない計算（node でも読める。backend/tests/test_pick_kinds.py が確かめる）
+(function (root) {
+  "use strict";
+  // preview のうち、値以下で一番近い物の言葉（無ければ空）
+  function previewAt(q, v) {
+    let best = null;
+    (q.preview || []).forEach((p) => { if (p.at <= v && (!best || p.at > best.at)) best = p; });
+    return best ? best.text : "";
+  }
+  // 値を目盛りに乗せる（範囲の外は端に寄せる）
+  function snap(q, v) {
+    const k = Math.round((Number(v) - q.min) / q.step);
+    const x = q.min + k * q.step;
+    return Math.min(q.max, Math.max(q.min, Math.round(x * 1e6) / 1e6));
+  }
+  function sliderText(q, v) {
+    return { value: String(v) + (q.unit || ""), named: (q.labels || {})[String(v)] || "", preview: previewAt(q, v) };
+  }
+  // 目盛りの言葉の位置（左から何 %）
+  function labelMarks(q) {
+    return Object.keys(q.labels || {}).map(Number).filter((v) => isFinite(v)).sort((a, b) => a - b)
+      .map((v) => ({ at: v, left: (v - q.min) * 100 / (q.max - q.min), text: q.labels[String(v)] }));
+  }
+  root.PickKinds = { previewAt, snap, sliderText, labelMarks };
+})(typeof window !== "undefined" ? window : globalThis);
+</script>
 <script>
 (function () {
   "use strict";
@@ -172,6 +228,8 @@ main { padding: 12px 12px 0; max-width: 720px; margin: 0 auto; }
     if (q.hint) box.appendChild(el("p", "hint", q.hint));
     if (q.kind === "image") imageQ(box, q);
     else if (q.kind === "audio") audioQ(box, q);
+    else if (q.kind === "text") textQ(box, q);
+    else if (q.kind === "slider") sliderQ(box, q);
     else sceneQ(box, q);
     return box;
   }
@@ -216,6 +274,86 @@ main { padding: 12px 12px 0; max-width: 720px; margin: 0 auto; }
     });
     box.appendChild(g); box.appendChild(noteBox(q)); setTimeout(() => markPicked(q), 0);
   }
+  // ── 文字の案とスライダー（答えは saveAnswer。生の声には「選んだ」で入る）──
+  async function answer(q, obj) {
+    try {
+      const body = await gas("saveAnswer", P.pack, q.id, JSON.stringify(obj), who());
+      P.picks[q.id + ":" + who()] = body;
+      markPicked(q); progress();
+      toast("「" + body.optionLabel + "」にしました");
+      return body;
+    } catch (e) { fail(e); return null; }
+  }
+  function textQ(box, q) {
+    const list = el("div", "texts");
+    q.options.forEach((o) => {
+      const b = el("button", "choice"); b.type = "button"; b.dataset.key = o.id; b.setAttribute("aria-pressed", "false");
+      b.appendChild(document.createTextNode(o.text));
+      if (o.note) b.appendChild(el("small", "", o.note));
+      b.appendChild(el("span", "tick"));
+      b.addEventListener("click", () => answer(q, { pick: o.id }));
+      list.appendChild(b);
+    });
+    box.appendChild(list);
+    if (q.allow_free) {
+      const w = el("div", "free");
+      const lab = el("label", "", "どれも違うときは、自分で書いてください");
+      const ta = el("textarea"); ta.maxLength = 2000; ta.id = "free_" + q.id; lab.htmlFor = ta.id;
+      const cur = myPick(q); if (cur && cur.answer && cur.answer.free) ta.value = cur.answer.free;
+      const row = el("div", "row"); const b = el("button", "main", "これにする"); b.type = "button";
+      b.addEventListener("click", () => { const t = ta.value.trim(); if (!t) { toast("書いてから押してください", true); return; } answer(q, { free: t }); });
+      row.appendChild(b); w.appendChild(lab); w.appendChild(ta); w.appendChild(row); box.appendChild(w);
+    }
+    box.appendChild(el("div", "mine")); setTimeout(() => markPicked(q), 0);
+  }
+  function sliderQ(box, q) {
+    const K = window.PickKinds, cur = myPick(q);
+    const has = !!(cur && cur.answer && cur.answer.value != null);
+    let v = K.snap(q, has ? cur.answer.value : q.default);
+    const w = el("div", "slider");
+    const now = el("div", "now"); const val = el("span", "val"); const named = el("span", "named");
+    now.appendChild(val); now.appendChild(named);
+    const pv = el("div", "pv"); pv.setAttribute("aria-live", "polite");
+    const track = el("div", "track");
+    const minus = el("button", "step", "−"); minus.type = "button"; minus.setAttribute("aria-label", "少なく");
+    const plus = el("button", "step", "＋"); plus.type = "button"; plus.setAttribute("aria-label", "多く");
+    const r = el("input"); r.type = "range"; r.min = q.min; r.max = q.max; r.step = q.step; r.value = v;
+    r.setAttribute("aria-label", q.title);
+    track.appendChild(minus); track.appendChild(r); track.appendChild(plus);
+    const marks = el("div", "marks");
+    K.labelMarks(q).forEach((m) => {
+      const s = el("span", "", m.text); s.style.left = m.left + "%";
+      if (m.at === q.min) s.classList.add("lo"); else if (m.at === q.max) s.classList.add("hi");
+      marks.appendChild(s);
+    });
+    const row = el("div", "row"); const wait = el("span", "wait");
+    const keep = el("button", "", "このままでよい"); keep.type = "button";
+    row.appendChild(wait); row.appendChild(keep);
+    w.appendChild(now); w.appendChild(pv); w.appendChild(track); w.appendChild(marks); w.appendChild(row);
+    box.appendChild(w); box.appendChild(el("div", "mine"));
+    let timer = 0, saved = has ? v : null;
+    function show() {
+      const t = K.sliderText(q, v);
+      val.textContent = t.value; named.textContent = t.named; pv.textContent = t.preview;
+      r.setAttribute("aria-valuetext", t.value + (t.named ? " " + t.named : "") + (t.preview ? " " + t.preview : ""));
+      wait.textContent = saved === v ? "" : (saved === null ? "まだ答えていません。動かすか「このままでよい」を押してください" : "離すと保存します");
+      minus.disabled = v <= q.min; plus.disabled = v >= q.max;
+    }
+    async function save() {
+      clearTimeout(timer);
+      if (saved === v) return;
+      const want = v, body = await answer(q, { value: want });
+      if (body) { saved = want; show(); }
+    }
+    r.addEventListener("input", () => { v = K.snap(q, r.value); show(); });
+    r.addEventListener("change", () => { v = K.snap(q, r.value); show(); save(); });
+    const nudge = (d) => { v = K.snap(q, v + d * q.step); r.value = v; show(); clearTimeout(timer); timer = setTimeout(save, 900); };
+    minus.addEventListener("click", () => nudge(-1));
+    plus.addEventListener("click", () => nudge(1));
+    keep.addEventListener("click", () => { if (saved === v) { toast("この値で答えてあります"); return; } save(); });
+    show(); setTimeout(() => markPicked(q), 0);
+  }
+
   let playing = null;
   function audioQ(box, q) {
     q.options.forEach((o) => {
