@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<base target="_top">
+<style>
+  :root { --ink: #222; --sub: #666; --line: #e4e4e7; --pale: #f6f7f9; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #fff; color: var(--ink); font: 16px/1.6 -apple-system, "Hiragino Sans", "BIZ UDPGothic", sans-serif; }
+  main { max-width: 640px; margin: 0 auto; padding: 16px 14px 32px; }
+  h1 { font-size: 20px; margin: 4px 0 8px; }
+  select { font: inherit; border: 1px solid #c7c7cc; border-radius: 8px; padding: 6px 8px; margin-bottom: 10px; }
+  .nums { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin: 0 0 12px; }
+  .num { background: var(--pale); border-radius: 10px; padding: 8px 10px; font-size: 13px; color: var(--sub); }
+  .num b { display: block; font-size: 20px; color: var(--ink); }
+  iframe { width: 100%; height: 75vh; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+  .err { background: #fff1f1; border: 1px solid #f5c2c2; padding: 10px; border-radius: 8px; }
+  .note { font-size: 13px; color: var(--sub); }
+</style>
+</head>
+<body>
+<main>
+  <h1>月1の報告</h1>
+  <select id="month"></select>
+  <div id="nums"></div>
+  <div id="view"><p class="note">読み込み中…</p></div>
+  <p class="note">変えたほうがよさそうな所は、北原さんが決めるまで何も変えません。</p>
+</main>
+<script>
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function v(x, unit) { return x == null ? '—' : esc(x) + (unit || ''); }
+function fail(e) { document.getElementById('view').innerHTML = '<p class="err">' + esc(e.message || e) + '</p>'; }
+
+function show(res) {
+  var s = res.summary;
+  document.getElementById('nums').innerHTML = s ? '<div class="nums">' +
+    '<div class="num">声<b>' + v(s.voices, '件') + '</b></div>' +
+    '<div class="num">人<b>' + v(s.people, '人') + '</b></div>' +
+    '<div class="num">' + v(s.target) + '分以内の回<b>' + (s.withMinutes ? v(s.within) + ' / ' + v(s.withMinutes) : '—') + '</b></div>' +
+    '<div class="num">変えたほうがよさそうな所<b>' + v(s.proposals, '件') + '</b></div></div>' : '';
+  var frame = document.createElement('iframe');
+  frame.setAttribute('sandbox', '');
+  frame.setAttribute('title', res.month + ' のあゆみ');
+  frame.srcdoc = res.html;
+  var view = document.getElementById('view');
+  view.innerHTML = '';
+  view.appendChild(frame);
+}
+
+function load(month) {
+  document.getElementById('view').innerHTML = '<p class="note">読み込み中…</p>';
+  google.script.run.withSuccessHandler(show).withFailureHandler(fail).getMonthly(month);
+}
+
+google.script.run.withSuccessHandler(function (months) {
+  var sel = document.getElementById('month');
+  if (!months.length) { fail('まだ報告がありません'); return; }
+  sel.innerHTML = months.map(function (m) { return '<option>' + esc(m) + '</option>'; }).join('');
+  sel.onchange = function () { load(sel.value); };
+  load(months[0]);
+}).withFailureHandler(fail).listMonths();
+</script>
+</body>
+</html>

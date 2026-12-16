@@ -1,7 +1,7 @@
 {
   "version": "2.0.0",
-  "last_audit_date": "2026-08-10T00:00",
-  "vision_realization_score": 65.95,
+  "last_audit_date": "2026-09-19T10:00",
+  "vision_realization_score": 58.55,
   "scoring_policy": "コード存在=最大20% / **テスト通過=最大40%** / **静的検証+CI ゲート=最大50%**（判定手段が主張に対応し、弱化が CI で検出される） / E2E動作確認=50%以上 / 本番動画確認=100%。confidence: measured=今回実測 / partial=一部実測 / carried_over=前回値据え置き / not_measured=未計測。**実測なしにスコアを動かさない。** 2026-08-10 改訂 — 旧版は『コード存在=最大20% / E2E動作確認=50%以上 / 本番動画確認=100%』の3段で、tests_pass 止まりの5軸（55〜77）が方針文どおりなら 全部 20 以下になるという食い違いがあった。**方針文が実態を表していなかった**ので、実際に運用している段を明文化した（ユーザー判断）。既存の軸スコアは動かしていない。 **2026-08-15 追記（ユーザー判断）: このスコアは北極星ではない。** 目的は `revenue_goal`（YouTube 収益化）で、実現度は『そこへ効いているか』を見る補助指標に降格した。静的検証+CI ゲートの上限が 50% である以上、P1〜P6 の系列をいくら磨いても各軸 50 で頭打ちになる。実測で、10周ぶんの敵対的検証（P5）は**設計上ゼロ点**のフェーズに投じられていた。",
   "score_history": [
     {
@@ -53,99 +53,106 @@
       "date": "2026-08-10T00:00",
       "score": 65.95,
       "trigger": "P4 完了。ui_api_connection を 85（2026-05-18 の目視・not_measured）から 50（静的な宣言の突き合わせを実測・CI ゲートで固定）へ。**接続が悪化したのではなく検証できる範囲が確定した。** あわせて scoring_policy に『テスト通過=最大40%』『静的検証+CI ゲート=最大50%』の段を追加し、方針文を実態に合わせた（ユーザー判断）。既存の軸スコアは動かしていない。"
+    },
+    {
+      "date": "2026-09-19T10:00",
+      "score": 58.55,
+      "trigger": "R1.5 完了後の再監査（2026-08-26 のユーザー決定・2026-09-19 実施。R2 に入る前）。pipeline_e2e を初めてキャッシュなしの実走で測った（85 未計測 → 77）。UI は起動して表示と API 応答を実測した（ui_api_connection 50 → 73）。品質改善ループは回るが改善しない（65 → 50）。テスト通過や静的検証どまりだった5軸に、2026-08-10 の方針（テスト通過=最大40・静的検証=最大50）を初めて当てた（soul 75→40・trinity 55→40・storage 60→40・ux_owner 65→50・ux_admin 55→50）。**下げ幅 −7.40 のうち −7.75 は方針の適用で、実測による変化は +0.35。退行ではない**。詳細は docs/vision_audit_20260919.md"
     }
   ],
   "axis_scores": {
     "pipeline_e2e": {
-      "score": 85,
+      "score": 77,
       "weight": 20,
-      "status": "deferred_paid",
-      "note": "実測にはパイプライン実走が必要で **Gemini API の課金が発生する**。2026-08-02 にユーザー判断で据え置き。加えて backend/.env が無く API キーが未設定のため、現状そもそも実行できない。値は 2026-05-18 のもの。",
-      "confidence": "not_measured",
-      "measured_at": "2026-05-18",
-      "evidence": "なし"
+      "status": "e2e_verified",
+      "note": "採点: E2E 動作確認（実写素材から再生可能な動画が出る）で 50、残り 50 を本線の機能のうち動いた割合で配分した（6/11 → +27）。前回の 85 は 2026-05-18 の未計測の値",
+      "confidence": "measured",
+      "measured_at": "2026-09-19",
+      "evidence": "キャッシュを消した実走 20260919T002710800208-0000（30秒の実写素材・Whisper を新規に実行・gemini-3.6-flash 2回・88.3秒・上限見積もり ¥4.56）。成果物ゲート exit 0（動画 23.3秒・映像+音声）。本線の機能11のうち動いたもの6（文字起こし・校閲・構成カット・プレビュー・YouTube 最適化・書き出し）、動かなかったもの5（品質ゲート 89点 < 90 で不合格 → safe_mode で書き出し・サムネイル未実装・retention 未実装・BGM はファイルなし・クロスメディアは SNS の実データなし）。同日の他2本（キャッシュあり）も同じ形（degraded・品質 88 / 89点）"
     },
     "ui_api_connection": {
-      "score": 50,
+      "score": 73,
       "weight": 15,
-      "status": "static_verified",
-      "note": "**P4 で実測した。85 → 50 は接続が悪化したのではなく『いま検証できる範囲が確定した』という意味。** 85 は 2026-05-18 の Browser Agent 目視で confidence=not_measured だった。P4 が測ったのは静的な宣言の突き合わせで、改訂後の scoring_policy の『静的検証+CI ゲート=最大50%』に当たる（判定手段が主張に対応し、弱化が CI で検出される）。E2E ではないので 50 が上限。deferred_paid の札は実測前の見積もりで、実際には課金経路が無かったので剥がした。スコアの決定と方針文の改訂はユーザー判断（2026-08-10）。",
+      "status": "e2e_display_verified",
+      "note": "採点: 表示の E2E（画面が実データの API で描ける）で 50〜75 を、API の成功率（11/12）で配分した。75〜100 は操作の E2E（画面から走らせて完成まで）で、今回は測っていない。前回の 50 は静的検証の上限",
       "confidence": "measured",
-      "measured_at": "2026-08-10",
-      "evidence": "python -m backend.ux_verification.ui_api --gate → 「読み取れた 95 件はすべて宣言と突き合っています（読めなかった 8 件は突き合わせていない）」exit 0。呼び出し 103件 / 走査ファイル 45 / 宣言済みエンドポイント 457件。内訳は matched 95 / unresolved_url 4 / external_host 3 / unscanned_form 1。python -m backend.ux_verification.ui_api_ratchet --ratchet → 「呼び出し先 96 → 96（新規 0）」exit 0。CI の必須ジョブ『Python テストスイート (3.13)』内で両ステップがcontinue-on-error 無しで実行される。テスト 176件。gate-verifier 14回目で overall: ready。"
+      "measured_at": "2026-09-19",
+      "evidence": "フロント（vite dev）とバックエンド（ダミーキー）を起動してブラウザで確かめた: 制作パイプライン・戦略会議室・システム設定の6タブがすべて描ける。画面が呼んだ API は12種類で 11 が 200、1 が失敗（GET /api/usage/switch-history が 500 — QuotaManager に get_switch_history が無い。画面では CORS エラーに見える・D-32）。コンソールのエラーはこの1種類だけ。通信はすべて GET。静的な突き合わせ（ui_api --gate）は CI で続いている"
     },
     "trinity_council": {
-      "score": 55,
+      "score": 40,
       "weight": 5,
       "status": "tests_pass",
-      "note": "実装とテストの存在を再確認。**本番セッションは未実行**なので trust_score は 0.0 のまま。E2E 証拠は 2026-05-18 のもの。",
-      "confidence": "measured",
-      "measured_at": "2026-08-02",
-      "evidence": "評議会系 testpaths 7ファイル 219 件 PASS（2026-08-02 手元実測）"
+      "note": "採点: 方針のテスト通過=最大40 を当てた（前回の 55 は据え置かれていた値）。画面の表示は評議会の実行ではない",
+      "confidence": "partial",
+      "measured_at": "2026-09-19",
+      "evidence": "CI でテスト失敗0。画面の戦略会議室（/boardroom）に『未来評議会』が描ける。本番の評議会セッションは本線の実走に含まれず、実行されていない",
+      "status_2026_11": "検討中（凍結から戻した・roadmap.reconsider.trinity_council）。点は次の監査まで据え置き"
     },
     "quality_auto_improve": {
-      "score": 65,
+      "score": 50,
       "weight": 10,
-      "status": "tests_pass",
-      "note": "改善ループのテストは通る。**本番動画での実効性は未検証**（D-04）。",
+      "status": "e2e_runs_no_effect",
+      "note": "採点: ループが実走で回ることは確かめた（E2E 動作確認の下限 50）。改善の効果が出ていないので上積みしない。前回の 65 はテスト通過の値が据え置かれていたもの（方針ではテスト通過は最大40）",
       "confidence": "measured",
-      "measured_at": "2026-08-02",
-      "evidence": "品質ゲート系 testpaths 11ファイル 277 件 PASS（2026-08-02 手元実測）"
+      "measured_at": "2026-09-19",
+      "evidence": "同じ実走 20260919T002710800208-0000 で、品質ゲート 89点（< 90）を受けて改善ループが3回回った（プレビューの再生成 → 再採点）。3回とも 89点のままで改善しない。Evaluator-Optimizer は毎回 TypeError で落ちて握りつぶされている（D-40）。ループは最終書き出しの後に回るので、合格しても書き出しは safe モードのまま（D-41）"
     },
     "soul_auto_evolution": {
-      "score": 75,
+      "score": 40,
       "weight": 10,
       "status": "tests_pass",
-      "note": "2026-08-02 に evolution_log.json の解決を writable_path へ集約した（PR #34）。本番の置き場は不変。パイプライン完了時の自動更新は課金するため未再検証。",
-      "confidence": "measured",
-      "measured_at": "2026-08-02",
-      "evidence": "進化系 testpaths 16ファイル 298 件 PASS（2026-08-02 手元実測）"
+      "note": "採点: 方針のテスト通過=最大40 を当てた（前回の 75 は 2026-08-10 の方針改訂のとき据え置かれた値）。実走での観測は逆向き（記憶が消えた）なので上積みしない",
+      "confidence": "partial",
+      "measured_at": "2026-09-19",
+      "evidence": "CI run 35367812183 でテスト失敗0。学習を有効にした実走（CLI の本線）で DreamEngine は走った（dream_count 32）が、検証済みの事実を 10件 → 0件にした（D-44）。evolution_log.json は更新されない — 進化の発動は router の完了処理にだけあり、画面から走らせた実走は測っていない",
+      "status_2026_11": "検討中（凍結から戻した・roadmap.reconsider.soul_auto_evolution）。点は次の監査まで据え置き"
     },
     "storage_auto_management": {
-      "score": 60,
+      "score": 40,
       "weight": 5,
       "status": "tests_pass",
-      "note": "前回 16/16 から件数が増えている（テスト集合が変わったため）。",
-      "confidence": "measured",
-      "measured_at": "2026-08-02",
-      "evidence": "cleanup/storage testpaths 2ファイル 53 件 PASS（2026-08-02 手元実測）"
+      "note": "採点: 方針のテスト通過=最大40 を当てた（前回の 60 は据え置かれていた値）",
+      "confidence": "partial",
+      "measured_at": "2026-09-19",
+      "evidence": "CI でテスト失敗0。自動クリーンアップ（cleanup_manager.auto_cleanup）は router の完了処理にだけあり、CLI の本線の実走では動かない。中間ファイルの掃除（disk_manager）が本物の vault-outputs に効くことは、テストの事故（2026-09-12・09-18）で図らずも確かめた（D-29）"
     },
     "progressive_preview": {
       "score": 30,
       "weight": 5,
-      "status": "tests_pass",
-      "note": "承認フロー完全版は未実装のまま（D-16）。スコアは据え置き。",
+      "status": "not_enforced",
+      "note": "据え置き。R2-C1（承認していない動画は書き出せない）の対象",
       "confidence": "measured",
-      "measured_at": "2026-08-02",
-      "evidence": "preview/段階レビュー系 testpaths 15ファイル 484 件 PASS（2026-08-02 手元実測）"
+      "measured_at": "2026-09-19",
+      "evidence": "実走 20260919T002710800208-0000 は承認なしで最後まで書き出した。承認フローの強制は無い（D-16）"
     },
     "test_coverage": {
       "score": 77,
       "weight": 10,
-      "status": "metric_mismatch",
-      "note": "前回値 77 は **branch** coverage。CI は --cov-branch を採っていないので line でしか測れず、指標が違うため比較できない。スコアは据え置き。D-22 参照。",
-      "confidence": "carried_over",
-      "measured_at": "2026-05-18",
-      "evidence": "CI main e02972c (run 30732518139): line 75.4% (53,217/70,535 行) / テスト 9,244 件 失敗0 スキップ12"
+      "status": "line_measured",
+      "note": "採点: line coverage をそのまま点にした（76.9 → 77）。前回の 77 は branch coverage で指標が違う（数字が同じなのは偶然）",
+      "confidence": "measured",
+      "measured_at": "2026-09-19",
+      "evidence": "CI run 35367812183（3490468）の coverage.json: line 76.9%（59,817 / 77,773 行）。branch は採っていない（meta.branch_coverage=false・D-22）"
     },
     "ux_guarantee_owner": {
-      "score": 65,
+      "score": 50,
       "weight": 15,
-      "status": "build_verified",
-      "note": "**L1（DOM存在）だけ実測できるようになった**（P1）。122項目に PASS/FAIL が付き SKIP はゼロ。ただし判定は frontend ソースの静的走査で、実行時に描画されるかは保証しない。L2〜L5 は判定手段が無く未検証のまま。画面表示と API 接続は 2026-05-18 の Browser Agent 確認のまま。",
+      "status": "partial_display",
+      "note": "採点: E2E で確かめた項目が 12 のうち 3 なので、軸としては静的検証（L1 の CI ラチェット）の段にとどまる → 方針の上限 50 を当てた（前回の 65 は据え置かれていた値）",
       "confidence": "partial",
-      "measured_at": "2026-08-02",
-      "evidence": "L1 実測 122件 / PASS 30 / FAIL 92 / SKIP 0（充足率 24.59%）。CI run 30744247166 の「UX 検証 L1 ラチェット」ステップ。frontend `npm run build` 成功（vite 7.3.6）、`npm run lint` 46 errors 6 warnings（main と同数）。",
+      "measured_at": "2026-09-19",
+      "evidence": "npm run build 成功（14.5秒）・npm run lint 46 errors 5 warnings（2026-08-02 は 46 errors 6 warnings）。表示を確かめたのは O-1（制作パイプライン・素材選択）・O-11（企画ラボ）・O-12（戦略会議室）の3項目。O-2〜O-9 は実走中に出る画面で、画面から走らせていないので測っていない。項目ごとの L1〜L5 の測り直し（D-21 のマトリクス更新）はしていない",
       "score_unchanged_reason": "P1 で入れたのは測定手段であって UX の能力ではない。O-9 の 8件も既存要素への属性付与で機能追加ではない。scoring_policy は「E2E動作確認=50%以上」を要求しており静的走査はこれに当たらないため、実測なしにスコアを動かさない原則に従い 65 のまま据え置く。"
     },
     "ux_guarantee_admin": {
-      "score": 55,
+      "score": 50,
       "weight": 5,
-      "status": "build_verified",
-      "note": "管理画面の表示確認は 2026-05-18 のまま。",
+      "status": "partial_display",
+      "note": "採点: 静的検証の段の上限 50 を当てた（前回の 55 は据え置かれていた値）",
       "confidence": "partial",
-      "measured_at": "2026-08-02",
-      "evidence": "同上（フロントは単一ビルド）"
+      "measured_at": "2026-09-19",
+      "evidence": "運用監視タブ（A-2 相当）が描ける — アクティブなモデル・モデル別の API 使用量・最適化の提案。API は dashboard・retry-budget・governance が 200、switch-history が 500（D-32）。A-1・A-3〜A-7 の管理画面は今回開いていない"
     }
   },
   "backlog": {
@@ -153,10 +160,12 @@
       {
         "id": "D-16",
         "title": "Progressive Preview承認フロー完全版未実装（§9違反）",
-        "status": "open",
+        "status": "resolved",
         "priority": "P1",
         "axis": "progressive_preview",
-        "created": "2026-04-18"
+        "created": "2026-04-18",
+        "resolved_date": "2026-11-12",
+        "note": "2026-11-12: 10 月の番組化（仕上げ版・Shorts・サムネ）が本線の門の外だったのを、番組化の承認の門（backend/revenue/program_gate.py）で 提案 → 人の承認 → 置く → 点検 に載せた。未承認の物は 40_完成 の投稿する棚に出せない。久木田回の置き場の控えで gate が緑。画面（/r2/approve）に番組化の提案を出すのは後送（V2・PR #109・docs/specs/2026-11-10-v2-program-approval.md・gate-verifier 2 周で ready）"
       },
       {
         "id": "D-17",
@@ -164,23 +173,38 @@
         "status": "open",
         "priority": "P2",
         "axis": "ux_guarantee_owner",
-        "created": "2026-04-18"
+        "created": "2026-04-18",
+        "triage_2026_11": {
+          "lane": "後送",
+          "why": "CRITICAL のまま、対象の画面が凍結されている間だけ順番を後ろにする",
+          "resume_when": "React 画面を作り直す段階（既存の画面は 2026-09-26 から凍結）。デザインの統一と一緒に実現する",
+          "note": "優先度を下げるだけで、理想の形からは外さない（2026-11-10 北原さん承認）",
+          "date": "2026-11-10"
+        }
       }
     ],
     "major": [
       {
         "id": "D-04",
         "title": "品質改善ループ実効性検証（本番動画必要）",
-        "status": "tested",
+        "status": "resolved",
         "priority": "P1",
-        "note": "テスト実装済み（C4-05〜C4-07）。本番E2Eは未実行。"
+        "note": "テスト実装済み（C4-05〜C4-07）。本番E2Eは未実行。 ／ 2026-09-19 の再監査で実写素材の実走（20260919T002710800208-0000）に当てた: ループは3回回ったが 89点のままで改善しない（D-40・D-41） ／ 2026-11-12: 実効性は検証済み — ループは動画を直す操作を持たず、同じ点を繰り返していた。変化が無ければ止まり、回数・点の推移・効いたかを提案（quality_loop）と --trace に出すようにした。**ループが実際に動画を直すことは D-40 に残る**（実走と一緒に行う）（V2・PR #109・docs/specs/2026-11-10-v2-program-approval.md・gate-verifier 2 周で ready）",
+        "resolved_date": "2026-11-12"
       },
       {
         "id": "D-05",
         "title": "Soul自動進化：閾値トリガー実装",
         "status": "tested",
         "priority": "P2",
-        "note": "68/68テストPASS。evolution_log自動更新確認。should_dream()のE2E実行は本番検品(Sprint 4.7.0)で検証予定。"
+        "note": "68/68テストPASS。evolution_log自動更新確認。should_dream()のE2E実行は本番検品(Sprint 4.7.0)で検証予定。",
+        "triage_2026_11": {
+          "lane": "後送",
+          "why": "自動進化は凍結中で、実走では記憶を消した（D-44）",
+          "resume_when": "Soul の解凍設計（11/16 予備日）で D-44 を『消さず足す』に直した後。解凍を決めたら閾値トリガーをそこで作る",
+          "note": "優先度を下げるだけで、理想の形からは外さない（2026-11-10 北原さん承認）",
+          "date": "2026-11-10"
+        }
       },
       {
         "id": "D-06",
@@ -193,8 +217,10 @@
       {
         "id": "D-07",
         "title": "Progressive Preview承認フロー統合",
-        "status": "open",
-        "priority": "P2"
+        "status": "resolved",
+        "priority": "P2",
+        "resolved_date": "2026-11-12",
+        "note": "2026-11-12: D-16 と同じ門で、番組化の道具の出力が承認の流れに載った（test_program_gate.py）（V2・PR #109・docs/specs/2026-11-10-v2-program-approval.md・gate-verifier 2 周で ready）"
       },
       {
         "id": "D-19",
@@ -207,11 +233,12 @@
       {
         "id": "D-20",
         "title": "backend/.env が無く実 API キーが未設定。E2E 軸を実測できない",
-        "status": "open",
+        "status": "resolved",
         "priority": "P2",
         "axis": "pipeline_e2e",
         "created": "2026-08-02",
-        "note": "公開リポジトリ再作成時に持ち込まなかったもの。E2E 実測はキー設定と予算取得が前提になる。"
+        "note": "公開リポジトリ再作成時に持ち込まなかったもの。E2E 実測はキー設定と予算取得が前提になる。 ／ 2026-09-19: 解消。本線の実走が実キーで動いている（2026-08-26〜28 と 2026-09-19。直近は run 20260918T162232479754-0000・Gemini 呼び出し2回）。E2E 軸を測れない理由ではなくなった。再監査（/vision-audit）は R1.5 の後に打つ（2026-08-26 ユーザー決定）",
+        "resolved_date": "2026-09-19"
       },
       {
         "id": "D-21",
@@ -220,7 +247,14 @@
         "priority": "P2",
         "axis": "ux_guarantee_owner",
         "created": "2026-08-02",
-        "note": "O-4/5/8/9/10/11 が『動くが5層未定義』のまま。画面表示の再確認は無料でできる（パイプライン起動だけが課金）。"
+        "note": "O-4/5/8/9/10/11 が『動くが5層未定義』のまま。画面表示の再確認は無料でできる（パイプライン起動だけが課金）。",
+        "triage_2026_11": {
+          "lane": "後送",
+          "why": "既存の画面は凍結中",
+          "resume_when": "React 画面を作り直す段階（既存の画面は 2026-09-26 から凍結）。デザインの統一と一緒に実現する。UX 充足表もそのとき測り直す",
+          "note": "優先度を下げるだけで、理想の形からは外さない（2026-11-10 北原さん承認）",
+          "date": "2026-11-10"
+        }
       },
       {
         "id": "D-22",
@@ -229,28 +263,55 @@
         "priority": "P1",
         "axis": "test_coverage",
         "created": "2026-08-02",
-        "note": "前回値 77% は branch、今回測れたのは line 75.4%。ci.yml に --cov-branch を足せば以後は比較できる。"
+        "note": "前回値 77% は branch、今回測れたのは line 75.4%。ci.yml に --cov-branch を足せば以後は比較できる。",
+        "triage_2026_11": {
+          "lane": "Opus",
+          "when": "2026-11-17 以降",
+          "note": "テスト基盤",
+          "date": "2026-11-10"
+        }
       },
       {
         "id": "D-23",
         "title": "/api/review/* 7エンドポイントが定義のみで未登録",
         "detail": "backend/routers/review_router.py は APIRouter(prefix='/api/review') を定義しているが、routers/__init__.py にも main.py にも api_versioning.py にも登録が無く、呼んでも 404 になる。フロントエンドからの呼び出しは 0 件なので実害は出ていない。archives/ の E2E テストだけが参照しており、かつてはマウントされていたものが外れた形跡。登録するか削除するかの判断が要る。",
         "found_by": "P2 の API 契約実行系（unregistered 判定）",
-        "status": "open"
+        "status": "open",
+        "triage_2026_11": {
+          "lane": "後送",
+          "why": "いまは使われていない。消さずに残す",
+          "resume_when": "承認画面を広げるとき（V2 以降）に review 経路をつなぐ",
+          "note": "優先度を下げるだけで、理想の形からは外さない（2026-11-10 北原さん承認）",
+          "date": "2026-11-10"
+        }
       },
       {
         "id": "D-24",
         "title": "エントリから到達できないフロントエンド3ファイル",
         "detail": "ModelQuotaDashboard.jsx / RivalRadar.jsx / useSegments.js は frontend/src/main.jsx から import を辿って到達できない。いずれも data-testid を持たないため現在の UX 判定には影響しないが、ビルドには含まれる。",
         "found_by": "P1 の L1 実行系（reachability 判定）",
-        "status": "open"
+        "status": "open",
+        "triage_2026_11": {
+          "lane": "後送",
+          "why": "いまは使われていない。消さずに残す",
+          "resume_when": "承認画面を広げるとき（V2 以降）に入口からつなぐ",
+          "note": "優先度を下げるだけで、理想の形からは外さない（2026-11-10 北原さん承認）",
+          "date": "2026-11-10"
+        }
       },
       {
         "id": "D-25",
         "title": "backend/tests/e2e_results.json が現在地の根拠として腐っている",
         "detail": "初回コミット bb1bcde 以降1度も更新されていない。記録された FAIL 31件のうち15件が現在のストーリーに存在しない項目 ID を指す。gap_analyzer がこれを読んでv8_baseline.json を作っており、その『FAIL 16件』は消滅した項目を落とした残りかす。snapshots/quarantined/ と同じ隔離扱いにするのが一貫する。**削除は非推奨** — 唯一の過去記録なので由来を残すべき。詳細は docs/ux_l1_triage_20260802.md。",
         "found_by": "P1 C-5 の切り分け",
-        "status": "open"
+        "status": "open",
+        "triage_2026_11": {
+          "lane": "後送",
+          "why": "静的検証は『これ以上磨かない』と決定済み。いまの限界として記録する",
+          "resume_when": "G2 のゲートで再判定する",
+          "note": "優先度を下げるだけで、理想の形からは外さない（2026-11-10 北原さん承認）",
+          "date": "2026-11-10"
+        }
       },
       {
         "id": "D-27",
@@ -259,7 +320,315 @@
         "priority": "P2",
         "axis": "ux_guarantee_owner",
         "created": "2026-08-07",
-        "note": "L1 の FAIL 14件のうち、判定手段が原理的に無いものが6件（state_transition 1 / idempotency 2 / element_count 1 / parameter_coverage 1 / spec_incomplete 1）。いずれも『呼ぶ前と後で値が変わったか』『2回呼んで同じか』『実行時に何件描画されるか』で、動作中のバックエンドが要る（D-20 と同根）。残る8件は実装または宣言で埋まる。詳細は docs/ux_l1_description_grammar_20260807.md"
+        "note": "L1 の FAIL 14件のうち、判定手段が原理的に無いものが6件（state_transition 1 / idempotency 2 / element_count 1 / parameter_coverage 1 / spec_incomplete 1）。いずれも『呼ぶ前と後で値が変わったか』『2回呼んで同じか』『実行時に何件描画されるか』で、動作中のバックエンドが要る（D-20 と同根）。残る8件は実装または宣言で埋まる。詳細は docs/ux_l1_description_grammar_20260807.md",
+        "triage_2026_11": {
+          "lane": "後送",
+          "why": "静的検証は『これ以上磨かない』と決定済み。いまの限界として記録する",
+          "resume_when": "G2 のゲートで再判定する（実走の記録がたまれば測れる主張が増える）",
+          "note": "優先度を下げるだけで、理想の形からは外さない（2026-11-10 北原さん承認）",
+          "date": "2026-11-10"
+        }
+      },
+      {
+        "id": "D-28",
+        "title": "C4b の門は、90点の閾値から作った表示を見ていない",
+        "status": "open",
+        "priority": "P2",
+        "axis": "ux_guarantee_owner",
+        "created": "2026-09-19",
+        "detail": "門は条件ごとに点数だけを変えた2回を比べるが、選んだ点数の対（合格 92/97・不合格 85/79）が品質ゲートの90点をまたがない（またぐと工程の分岐が変わって比べられなくなる）。そのため90点で分岐する表示は点数を変えても動かず、門に見えない。実例は pipeline_coordinator の render_mode（quality_score >= 90 由来）。条文は『点数だけを変えた2回』と定義しているので条文違反ではなく、limits #20(2) の一般形。塞ぐなら条文に『3点以上で比べる』か『品質ゲート以外の工程も進める』を足す",
+        "found_by": "R1.5 28周目の gate-verifier（残った指摘 (a)）",
+        "note": "**R2 のバックログに置く**（2026-09-19 ユーザー決定。R1.5 では塞がない）。塞ぐときは C4b の条文を見直してから",
+        "triage_2026_11": {
+          "lane": "後送",
+          "why": "静的検証は『これ以上磨かない』と決定済み。いまの限界として記録する",
+          "resume_when": "G2 のゲートで再判定する",
+          "note": "優先度を下げるだけで、理想の形からは外さない（2026-11-10 北原さん承認）",
+          "date": "2026-11-10"
+        }
+      },
+      {
+        "id": "D-29",
+        "title": "テストが本番の出力（output/・vault-outputs/）を汚す・消すのを、仕組みで止める",
+        "status": "open",
+        "priority": "P1",
+        "axis": "test_coverage",
+        "created": "2026-09-19",
+        "detail": "同じ型が3回起きた。(1) 2026-08-26: コーディネータのテストが output/runs/ に記録238件。(2) 2026-08-27: autouse フィクスチャが output/ を丸ごと rmtree（実走の記録と C5 の素材が消えた）。(3) 2026-09-19 に発見: tests/ に実行記録の隔離が無く output/runs/ に68件（実走は2件）、test_batch19 の test_dm_04 が本物の vault-outputs/preview・merged の mp4 を全部消していた（最新の実走の preview が消え、成果物ゲートが最新の実走を確かめられなくなった）。いずれも場所ごとの手当てで塞いだ（コミット 3490468 ほか）。fs_guard は追跡ファイルへの書き込みしか見ず、無視されたファイルの作成・削除は検出できない",
+        "found_by": "R1.5 ゲート報告の証拠集め（2026-09-19）",
+        "note": "仕組みの案: テストのセッションで ANTIGRAVITY_VAULT_OUTPUTS と AVS_RUNS_DIR を一時ディレクトリへ向ける／fs_guard を output/・vault-outputs/ の作成・削除まで広げる。D-30 と一緒にやる",
+        "triage_2026_11": {
+          "lane": "Opus",
+          "when": "2026-11-17 以降",
+          "note": "テスト基盤",
+          "date": "2026-11-10"
+        }
+      },
+      {
+        "id": "D-31",
+        "title": "GET /api/preview/sessions が GET /api/preview/{preview_id} に食われて届かない",
+        "status": "open",
+        "priority": "P3",
+        "axis": "ui_api_connection",
+        "created": "2026-09-19",
+        "detail": "ルートの登録順で {preview_id} が先に一致し、sessions が preview_id として解釈される。C4b の path_values（一覧 API の値の出どころ）を書いたときに見つけた",
+        "found_by": "R1.5 27周目の準備（2026-09-17）",
+        "triage_2026_11": {
+          "lane": "Opus",
+          "when": "2026-11-17 以降",
+          "note": "画面と API の不具合",
+          "date": "2026-11-10"
+        }
+      },
+      {
+        "id": "D-32",
+        "title": "GET で 500 を返す面が6ルートある（/api/v1 の別名を含めて11面）",
+        "status": "open",
+        "priority": "P2",
+        "axis": "ui_api_connection",
+        "created": "2026-09-19",
+        "detail": "GET /api/journal・/api/models・/api/resolutions・/api/shorts/list・/api/usage/switch-history・/api/progressive-preview/report/{id}（C4b の面の台帳で status 500 に固定している）。うち4本は routers パッケージがサブモジュール名を APIRouter に再束縛する罠が原因と特定済み",
+        "found_by": "R1.5-C4b の面の観測",
+        "note": "直すと C4b の『面の出口が変わりました』で門が落ちる。直した側で面の台帳を --write-faces で書き直し、差分を査読する ／ 2026-09-19 の再監査で原因を1つ特定: GET /api/usage/switch-history は QuotaManager に get_switch_history が無く AttributeError で 500。500 の応答に CORS のヘッダーが付かないので、画面（運用監視）では CORS エラーに見える",
+        "triage_2026_11": {
+          "lane": "Opus",
+          "when": "2026-11-17 以降",
+          "note": "画面と API の不具合",
+          "date": "2026-11-10"
+        }
+      },
+      {
+        "id": "D-34",
+        "title": "Google 側の課金の上限（Monthly spend cap）と自動リロード OFF が台帳に記入されていない",
+        "status": "open",
+        "priority": "P1",
+        "created": "2026-09-19",
+        "detail": "python -m backend.cost_guard --status が2つ警告する: .claude/budget.json の auto_reload が off と宣言されていない／spend_cap_usd と spend_cap_project が空。CLAUDE.md の方針は Spend Cap（月額・約10分遅れ）→ Tier 上限 → cost_guard の三重で、cost_guard は推定でしか止められない",
+        "found_by": "R1.5 ゲート報告の証拠集め（2026-09-19）",
+        "note": "AI Studio の設定はユーザーの操作。設定済みなら台帳の記入漏れ。実走が増える R3 の前に埋める",
+        "triage_2026_11": {
+          "lane": "Opus",
+          "when": "2026-11-17 以降",
+          "note": "台帳と CI",
+          "date": "2026-11-10"
+        }
+      },
+      {
+        "id": "D-35",
+        "title": "C4b の門の観測が、実行時に書き換わる追跡ファイルに日付で左右される",
+        "status": "open",
+        "priority": "P2",
+        "axis": "ux_guarantee_owner",
+        "created": "2026-09-19",
+        "detail": "GET /api/pipeline/api-usage は当日の呼び出し元の内訳（sources）を返し、中身は追跡ファイル backend/usage_tracker/daily_usage.json から来る。2026-09-19 の実走で当日の項目（ai_proofreader: 1）が増え、同じ日に門を回すと新しい鍵 $.sources.ai_proofreader と条件つきの面10個が出て FAIL した（翌日には鍵が消えて『出なくなった鍵』の情報になる）。実走の使用量をコミットせずに戻して回避した（費用の正式な記録は .claude/cost_ledger.jsonl と budget.json）",
+        "found_by": "R1.5 ゲート報告の証拠集め（2026-09-19）",
+        "note": "直し方の案: 実行時データ（usage_tracker の2ファイルなど）を追跡から外して初期値を置く／門が複製するときにこれらを HEAD の版で置く／sources を動的な鍵の写像として扱う。D-29 と同じく『実行時の状態が追跡ファイルに混ざる』問題",
+        "triage_2026_11": {
+          "lane": "Opus",
+          "when": "2026-11-17 以降",
+          "note": "台帳と CI",
+          "date": "2026-11-10"
+        }
+      },
+      {
+        "id": "D-36",
+        "title": "ディスク空き不足で早期終了すると、失敗の原因が実行記録に残らない",
+        "status": "open",
+        "priority": "P2",
+        "axis": "pipeline_e2e",
+        "created": "2026-09-19",
+        "detail": "_check_disk_space を 0.5GB にすると、記録は status: failed / stages: [] / failed_stages: [] / all_features_active: true になり、--resume は『失敗した工程はありません（status=failed）』と出して exit 0 を返す。原因は API の戻り値にしか渡らない（pipeline_coordinator.py 612-617 行・863-878 行）。成果物ゲートは status=failed で落とすので C1c は無事。HANDOVER_20260827 §5 の積み残しで、正典にも limits にも入っていなかった",
+        "found_by": "R1.5 29周目の gate-verifier（2026-09-19）",
+        "note": "うっかり型（verification_policy の分類）",
+        "triage_2026_11": {
+          "lane": "Opus",
+          "when": "2026-11-17 以降",
+          "note": "うっかり型の穴（原因と行番号が特定済み）",
+          "date": "2026-11-10"
+        }
+      },
+      {
+        "id": "D-37",
+        "title": "最終レンダリングだけ事前フック（ガバナンス）を通らない",
+        "status": "open",
+        "priority": "P2",
+        "axis": "pipeline_e2e",
+        "created": "2026-09-19",
+        "detail": "render_final を禁じるガバナンスが無視される（pipeline_coordinator.py 1011-1042 行）。工程は実際に走るので C1b の『成功に数えない』には反しない。中間ゲートからの積み残し",
+        "found_by": "R1.5 29周目の gate-verifier（2026-09-19）",
+        "note": "うっかり型",
+        "triage_2026_11": {
+          "lane": "Opus",
+          "when": "2026-11-17 以降",
+          "note": "うっかり型の穴（原因と行番号が特定済み）",
+          "date": "2026-11-10"
+        }
+      },
+      {
+        "id": "D-38",
+        "title": "成果物ゲート（--gate）が、model 欄に入った段の名前を検出しない",
+        "status": "open",
+        "priority": "P3",
+        "axis": "pipeline_e2e",
+        "created": "2026-09-19",
+        "detail": "最新の記録の写しで proofread の model を 'standard' に書き換えても findings は 0。いま記録に実モデル ID が残るのは、記録器が model_policy.resolve() を通るから（C2 のテストが間接的に守っている）",
+        "found_by": "R1.5 29周目の gate-verifier（2026-09-19）",
+        "note": "うっかり型",
+        "triage_2026_11": {
+          "lane": "Opus",
+          "when": "2026-11-17 以降",
+          "note": "うっかり型の穴（原因と行番号が特定済み）",
+          "date": "2026-11-10"
+        }
+      },
+      {
+        "id": "D-40",
+        "title": "Evaluator-Optimizer が毎回 TypeError で落ち、ログを出さずに握りつぶされている",
+        "status": "open",
+        "priority": "P2",
+        "axis": "quality_auto_improve",
+        "created": "2026-09-19",
+        "detail": "accessibility の点数が None（quality_gate_plugins.py 1370 行）のため、evaluator_optimizer.py 228 行の score < 70 が TypeError になり、pipeline_coordinator.py 1075 行が握りつぶす。output/runs の4件すべての traceback に出ている。初回コミットからで、退行ではない",
+        "found_by": "R1.5 29周目の gate-verifier（2026-09-19）・範囲外",
+        "triage_2026_11": {
+          "lane": "Opus",
+          "when": "2026-11-17 以降",
+          "note": "うっかり型の穴（原因と行番号が特定済み）",
+          "date": "2026-11-10"
+        }
+      },
+      {
+        "id": "D-41",
+        "title": "品質改善ループが最終レンダリングの後に回る（合格しても最終 mp4 は safe モードのまま）",
+        "status": "resolved",
+        "priority": "P1",
+        "axis": "quality_auto_improve",
+        "created": "2026-09-19",
+        "detail": "pipeline_coordinator.py 634-637 行。ループで合格すると状態は completed になるが、最終 mp4 は不合格だったときの safe モードで作られたまま（verifier が scratch で実測）",
+        "found_by": "R1.5 29周目の gate-verifier（2026-09-19）・範囲外",
+        "note": "R2 の承認工程（承認した動画だけを書き出す・R2-C1）と一緒に直すのが自然 ／ 2026-09-19: R2-C1 の条件に入れた（ユーザー決定） ／ 2026-11-12: 9 月に直っていた（改善ループは提案の前に回る。pipeline_coordinator.execute・test_approval_flow.py）。状態だけが open のままだったのを合わせた（V2・PR #109・docs/specs/2026-11-10-v2-program-approval.md・gate-verifier 2 周で ready）",
+        "resolved_date": "2026-11-12"
+      },
+      {
+        "id": "D-42",
+        "title": "品質サイドカーの『全ステージ正常完走』が実態と合わない",
+        "status": "resolved",
+        "priority": "P2",
+        "axis": "quality_auto_improve",
+        "created": "2026-09-19",
+        "detail": "判定の材料は segments・selected・metadata の有無だけ（quality_gate_plugins.py 1139-1156 行）。AI なしの実走でも『全ステージ正常完走』と出て、stability が 100.0 になっていた",
+        "found_by": "R1.5 29周目の gate-verifier（2026-09-19）・範囲外",
+        "resolved_date": "2026-11-12",
+        "note": "2026-11-12: 完走の判定が工程の成否（ctx.stage_results）を見る。落ちた工程は減点し、「全ステージ正常完走」は成否を見たときだけ言う（V2・PR #109・docs/specs/2026-11-10-v2-program-approval.md・gate-verifier 2 周で ready）"
+      },
+      {
+        "id": "D-43",
+        "title": "品質改善ループが不合格で終わると、画面の工程表示（stages[5]）が running のまま残る",
+        "status": "open",
+        "priority": "P2",
+        "axis": "ui_api_connection",
+        "created": "2026-09-19",
+        "detail": "ループの最後の通知が running /『品質再チェック...』で、不合格で終わったときに閉じる通知が無い（pipeline_coordinator.py 1142-1166 行）。C4b の変更前（1fe506c）から同じで、私の修正の退行ではないことを確かめた",
+        "found_by": "R1.5 29周目の gate-verifier（2026-09-19）・範囲外",
+        "note": "R2 の終了条件には入れない（2026-09-19 ユーザー決定）。バックログで扱う",
+        "triage_2026_11": {
+          "lane": "後送",
+          "why": "既存の画面は凍結中",
+          "resume_when": "React 画面を作り直す段階（既存の画面は 2026-09-26 から凍結）。デザインの統一と一緒に実現する",
+          "note": "優先度を下げるだけで、理想の形からは外さない（2026-11-10 北原さん承認）",
+          "date": "2026-11-10"
+        }
+      },
+      {
+        "id": "D-44",
+        "title": "学習（DreamEngine）が実走1回で、検証済みの事実を 10件 → 0件にした",
+        "status": "open",
+        "priority": "P2",
+        "axis": "soul_auto_evolution",
+        "created": "2026-09-19",
+        "detail": "再監査の実走 20260919T002710800208-0000（学習を有効にした CLI の本線）で、backend/agents/memory/VERIFIED_FACTS.md と verified_facts_index.json の事実が 10件 → 0件になった（dream_count 31 → 32）。消えた事実は 2026-06 の test.mp4 の実行などから学んだもので中身の価値は低いが、実走1回の学習で記憶が積み上がらずに消えるのは『自動進化』と逆向き。あわせて evolution_log.json は CLI の本線では更新されない（進化の発動は router の完了処理だけ）",
+        "found_by": "2026-09-19 の再監査（/vision-audit）",
+        "note": "監査の実走が書き換えた記憶ファイルはコミットせずに戻した（自分の実走で記憶を消したまま残さない）",
+        "triage_2026_11": {
+          "lane": "Opus",
+          "when": "2026-11-17 以降",
+          "note": "整理（学習が記憶を消す件。Soul の解凍設計の前提なので、解凍を決めたら最初に直す）",
+          "date": "2026-11-10"
+        }
+      },
+      {
+        "id": "D-45",
+        "title": "手動投稿用のメタデータに題が1つに決まらない（`titles` 候補のまま）",
+        "status": "open",
+        "priority": "P2",
+        "axis": "ux_guarantee_owner",
+        "created": "2026-09-24",
+        "detail": "実キーの実走 20260924T051804461600-0000 で観測。youtube_opt が出すのは `titles`（候補の配列）・`tags`・`description`・`chapters` で、**`title` が無い**。手動投稿用サイドカー（`*.youtube.json`）も題が欠けたまま出る。今回は承認のときに人が `title` を入れて埋めたが、**毎回手で足すのは承認工程の意味が薄い。**候補から1つ選ぶのは人の判断なので、R2-C5 の承認画面で選ばせるのが筋",
+        "found_by": "2026-09-24 の R2-C1〜C3 実走確認",
+        "triage_2026_11": {
+          "lane": "Opus",
+          "when": "2026-11-17 以降",
+          "note": "画面と API の不具合",
+          "date": "2026-11-10"
+        }
+      },
+      {
+        "id": "D-46",
+        "title": "`pytest`（素）が手元では collection error で止まる（テストが import 時に sys.modules['google'] を差し替える）",
+        "status": "open",
+        "priority": "P3",
+        "axis": "quality_assurance",
+        "created": "2026-09-24",
+        "detail": "`test_ai_proofreader.py` / `test_context_compressor.py` / `test_admin_channel_router.py` などが**モジュールの import 時に** `sys.modules['google']` などを MagicMock へ差し替えて戻さない。その後 `backend/tests/test_routers_health.py` が `import faster_whisper` を実行すると `pkg_resources.declare_namespace` が壊れたモックを辿って `TypeError: ('Not a package:', 'google')` になり、**収集の段で全体が止まる**（`Interrupted: 1 error during collection`）。CLAUDE.md は作業の締めに素の `pytest` を指示しているが、手元ではこれが通らない。`--continue-on-collection-errors` で回避できる。**CI は緑**（run 35409157620 の「Python テストスイート」）なので環境差（faster_whisper の有無）。D-29（テストの分離）の系列",
+        "found_by": "2026-09-24 の R2-C1〜C3 の締めの全体実行",
+        "note": "origin/main でも同じ（2fa8087 で再現）。R2 の変更が原因ではない",
+        "triage_2026_11": {
+          "lane": "Opus",
+          "when": "2026-11-17 以降",
+          "note": "テスト基盤",
+          "date": "2026-11-10"
+        }
+      },
+      {
+        "id": "D-47",
+        "title": "`render_mode` がラベルだけ（safe と production で同じエンコード設定）",
+        "status": "resolved",
+        "priority": "P2",
+        "axis": "quality_assurance",
+        "created": "2026-09-25",
+        "detail": "提案と書き出しの記録には `render_mode: production | safe` が載り、90点以上なら production になる（D-41 の条件はここを見ている）。**ただし `RenderWorker` は `ctx.render_mode` をどこからも読んでいない** — `_encode_video_production_quality` は常に `_get_encode_args(\"balanced\")` を使うので、safe と production の書き出しは同一設定。**モードは記録上の区別でしかない。**直すには production 用のエンコード設定（CRF・プリセット）を決める必要があり、画質と書き出し時間のトレードオフはユーザー判断なので R3 の品質の話として切り出す",
+        "found_by": "2026-09-24 の gate-verifier（R2-C1〜C3 の中間ゲート）",
+        "note": "2026-09-25 ユーザー決定: いまは直さず登録して先へ進む ／ 2026-11-12: RenderWorker が render_mode を読む（production=quality、safe=balanced・backend/config/render_modes.json）。使った設定は export.json の encode と --trace に残る。ロゴの焼き直しも同じ設定。実測は docs/evidence/v2_render_modes_20261110.json（V2・PR #109・docs/specs/2026-11-10-v2-program-approval.md・gate-verifier 2 周で ready）",
+        "resolved_date": "2026-11-12"
+      },
+      {
+        "id": "D-48",
+        "title": "Shorts の書き出しを承認の流れに載せ直す（いまは 409 で止めている）",
+        "status": "resolved",
+        "priority": "P1",
+        "axis": "ux_guarantee_owner",
+        "created": "2026-09-25",
+        "detail": "`POST /api/shorts/render` は承認を1件も見ずに 1080x1920 の完成動画を `vault-outputs/shorts/` へ書いていた（2026-09-24 の gate-verifier が実生成）。R2-C1 と正面から衝突するので **2026-09-25 に 409 で閉じた**。**Shorts は収益化の主軸（登録者1,000人を集める側）なので、消したのではなく止めただけ。**本線の提案 → 承認 → 書き出しに Shorts を載せる（切り出し1本ごとに実行記録と提案を作る）工事が要る。画面側（`ShortsGenerator.jsx`）は `SettingsPage.jsx` に props 無しで置かれていて `videoPath` が空なので、**閉じた時点で画面からは動いていなかった**",
+        "found_by": "2026-09-24 の gate-verifier（R2-C1〜C3 の中間ゲート）",
+        "note": "2026-09-25 ユーザー決定: 閉じる（承認の流れに載せるのは R3 以降） ／ 2026-11-12: Shorts は番組化の道具で切り出し、1 本ごとに 提案 → 承認 → 投稿用フォルダ。/api/shorts/render は閉じたまま、409 の案内をこの流れに変えた（V2・PR #109・docs/specs/2026-11-10-v2-program-approval.md・gate-verifier 2 周で ready）",
+        "resolved_date": "2026-11-12"
+      },
+      {
+        "id": "D-49",
+        "title": "model_governance.call() が raw client を使い、cost_guard の guard_before/after と台帳を通らない",
+        "status": "open",
+        "priority": "P2",
+        "axis": "pipeline_e2e",
+        "created": "2026-09-26",
+        "detail": "`quality_gate_ai`（品質ゲートの AIRuleCheck）が使う `model_governance.call()` は `GovernedModelsProxy` ではなく raw client で呼ぶため、cost_guard の予算チェックと台帳の行（課金・降格）が出ない。いま品質ゲートは `local:rule-based` 宣言なので R2-C5 には効かないが、AI を効かせた時点で (1) 課金の絞り口の外になる（憲法第3条・CLAUDE.md『本番の全モジュールは gemini_client_factory を通る』に反する）、(2) 実行記録が「未検証」と誤表示する。塞ぎ方: `call()` の呼び出しを proxy 経由にするか、`guard_before/after` を `call()` にも入れる",
+        "found_by": "R2-C5 gate-verifier 2周目（2026-09-26）",
+        "note": "うっかり型。R2 の後（M2 の品質ゲート整備）で塞ぐ",
+        "triage_2026_11": {
+          "lane": "Opus",
+          "when": "2026-11-17 以降",
+          "note": "うっかり型の穴（原因と行番号が特定済み）",
+          "date": "2026-11-10"
+        }
       }
     ],
     "structural": [
@@ -267,26 +636,85 @@
         "id": "D-09",
         "title": "レガシーコード二重構造の整理",
         "status": "open",
-        "priority": "P3"
+        "priority": "P3",
+        "triage_2026_11": {
+          "lane": "Opus",
+          "when": "2026-11-17 以降",
+          "note": "整理（旧コードの二重構造）",
+          "date": "2026-11-10"
+        }
       },
       {
         "id": "D-10",
         "title": "仕上げウィザードUI接続検証",
         "status": "open",
-        "priority": "P2"
+        "priority": "P2",
+        "triage_2026_11": {
+          "lane": "後送",
+          "why": "既存の画面は凍結中",
+          "resume_when": "React 画面を作り直す段階（既存の画面は 2026-09-26 から凍結）。デザインの統一と一緒に実現する",
+          "note": "優先度を下げるだけで、理想の形からは外さない（2026-11-10 北原さん承認）",
+          "date": "2026-11-10"
+        }
       },
       {
         "id": "D-11",
         "title": "GitHub Actions CI/CD設定確認",
         "status": "open",
-        "priority": "P2"
+        "priority": "P2",
+        "triage_2026_11": {
+          "lane": "Opus",
+          "when": "2026-11-17 以降",
+          "note": "台帳と CI",
+          "date": "2026-11-10"
+        }
       },
       {
         "id": "D-26",
         "title": "CI のマージゲートが正典を読まない",
         "detail": "scripts/check_merge_gate.py は vision_backlog.json を一切読まず、参照資料である phase_state.json から『45フェーズ体系: Phase 2 / M2.1』を現在地として注釈なしで出力し続けている。正典を読む機械は SessionStart フック1つだけで、CI には無い。台帳が2つあると片方が腐る問題の再発経路。",
         "found_by": "Phase 0 の gate-verifier",
-        "status": "open"
+        "status": "open",
+        "triage_2026_11": {
+          "lane": "Opus",
+          "when": "2026-11-17 以降",
+          "note": "台帳と CI",
+          "date": "2026-11-10"
+        }
+      },
+      {
+        "id": "D-30",
+        "title": "テスト基盤の抜本改修（第2段）— CI の testpaths 外ジョブ（約1時間46分）を無くす",
+        "status": "open",
+        "priority": "P2",
+        "axis": "test_coverage",
+        "created": "2026-09-19",
+        "detail": "--import-mode=importlib の導入と、tests/ と backend/tests/ の同一相対パス92件（うち90件が内容ドリフト）の整理。テスト間汚染を潰して testpaths を手書きの許可リストからディレクトリ指定に戻し、outside_testpaths_guard.py と約1時間46分の CI ジョブを消す。run_test_batches.py を pytest-xdist --dist loadfile に置き換える。テスト間汚染の実例（2026-09-19）: 単独で流すと落ちるテストが2ファイルにある（test_batch14_pipeline_ws_补完.py の test_ws_04・test_ws_17、test_batch8_pipeline_asset_director.py の test_pr_d01〜d05。R1.5 前の main 8eef716 でも落ちる。CI の8分割では緑）",
+        "found_by": "2026-09-12 のボトルネック調査",
+        "note": "ユーザー承認済み。R1.5 の完了後に着手する（2026-09-12 決定）。第1段（timeout = 60・-p no:randomly）は eae2de3 で実施済み",
+        "triage_2026_11": {
+          "lane": "Opus",
+          "when": "2026-11-17 以降",
+          "note": "テスト基盤",
+          "date": "2026-11-10"
+        }
+      },
+      {
+        "id": "D-33",
+        "title": "テストスイートが同じマシンの他の pytest プロセスを強制終了する",
+        "status": "open",
+        "priority": "P2",
+        "axis": "test_coverage",
+        "created": "2026-09-19",
+        "detail": "テストの一部が本物の run_health_check() に届き、resource_governor.kill_zombie_test_processes が起動から180秒を超えた pytest プロセスを全部終了させる（Windows では終了コード15。コマンド行に pytest を含む親シェルも殺す）。backend/tests/test_generate_subagent_reports.py を含むバッチで起きる",
+        "found_by": "R1.5-C4b の作業中（2026-09）",
+        "note": "直るまで長い pytest を2本並走させない",
+        "triage_2026_11": {
+          "lane": "Opus",
+          "when": "2026-11-17 以降",
+          "note": "テスト基盤",
+          "date": "2026-11-10"
+        }
       }
     ],
     "resolved": [
@@ -344,6 +772,18 @@
         "status": "resolved",
         "resolved_date": "2026-04-28",
         "note": "T-031テスト実装。score<90→safe_modeレンダリング。 ／ 2026-08-02: 重複エントリを統合"
+      },
+      {
+        "id": "D-39",
+        "title": "モデルの降格（フォールバック）の理由が実行記録に残らない",
+        "status": "resolved",
+        "priority": "P2",
+        "axis": "pipeline_e2e",
+        "created": "2026-09-19",
+        "detail": "2026-09-19 の AI あり実走（20260918T162232479754-0000）で、standard 段（gemini-3.6-flash）が2回とも再試行のあと batch 段（gemini-3.5-flash-lite）に降格した。run.json には model_mismatch: true と実際のモデルが残るが、理由はコンソールのログと揮発するイベントにしか出ない（model_governance.py 723-733 行・343-356 行）。今回は保存していたコンソール出力で 503（サーバー混雑）と確かめた — 429 ではないので C5 の前提（standard 段 RPD 1,000 → 166本/日）は崩れていない。429 が続くと前提が崩れるので、記録から判別できるようにする",
+        "found_by": "R1.5 29周目の gate-verifier（2026-09-19）",
+        "note": "モデル管理の方針『どの結果がどのモデルで出たかが常に分かる』の延長（なぜそのモデルになったか） ／ 2026-09-19: R2-C5 の条件に入れた（ユーザー決定） ／ 2026-09-26 解消（R2-C5 PR1・cc/r2-c5）: `cost_guard.record_fallback` が降格を `kind: fallback` で台帳に載せ、`RunRecorder._close_stage` が工程の `fallbacks` / `model_reason`（declared / fallback / observed）に結ぶ。`--trace` と `run_record --resume` が理由を出す。降格して成功した6経路（同期/非同期 × generate/embed・ゲートウェイ）すべてに入れた",
+        "resolved": "2026-09-26"
       }
     ]
   },
@@ -422,90 +862,90 @@
   },
   "canonical": "現在地の正典はこのファイル。北極星は `revenue_goal`、進め方は `roadmap`、停止規則は `verification_policy`。phase_state.json と docs/BACKLOG_MASTER.md は参照資料",
   "current_phase": {
-    "id": "R1.5",
-    "title": "本線を一本化し、AI の出力を成果物に届かせる",
+    "id": "R2.5",
     "axis": "pipeline_e2e",
-    "started_at": "2026-08-26",
-    "rationale": "**R1 で硬化したのは2つあるパイプラインの片方だった。** 2026-08-26 に両方を実走させて 本線を agents 側に決めた（invariants.mainline）。\n\n同時に、**モデル解決器が2つあって全工程で食い違う**ことが判明した。`model_config.json` の task_mapping は**段の名前**（\"standard\" / \"premium\"）を持つが、`model_governance._resolve_model()` はそれを生のまま返し、モデル ID として API に渡る:\n\n    404 NOT_FOUND: models/standard is not found for API version v1beta\n\n正しく解決するのは `model_policy.resolve()` だけで、使っているのは soul_feedback ほか2箇所。**製品の LLM 呼び出しは soul_feedback を除いてほぼ全部 404 している。**「21工程登録されているのに実走で1回しか呼ばれない」の原因はこれ。\n\nR2 の承認工程を先に作ると**承認する中身が無い画面**ができるので、順序としてここが先。",
-    "score_note": "**このフェーズは実現度を測り直す前提を作る。** R1 で実行層は開いたが、本線では LLM がほぼ全部 404 しており、いま pipeline_e2e を測ると『AI が働いていない状態』の数字が確定する。再監査（/vision-audit）は R1.5 の後に打つ（2026-08-26 ユーザー決定）",
+    "title": "G1: raw 4本を結合した1本目（結合＋カット＋字幕）",
+    "status": "in_progress",
+    "started_at": "2026-09-27",
     "budget_jpy": 1000,
-    "budget_id": "R1.5-mainline",
-    "budget_note": "ユーザー承認 ¥1,000（2026-08-26）。**見込みは ¥0** — 無料枠3段で足りる。呼び出し数は増えるが Flash 系の無料枠（約1,500 RPD / 15 RPM）の内側。**pro 昇格が要ると判断した時点で別途承認を取る**（憲法第3条）",
+    "budget_id": "plan-M2",
+    "budget_note": "18分素材 × 数回の実走（Gemini 音声入力＋Flash 系）。無料枠なら実費 ¥0 の見込み。上限は計画書 §4 の M2 枠",
     "limits": [
-      "**動画の良し悪しは判定しない。** ここで示すのは『AI の出力が成果物に到達している』ことであって、その提案が良い提案かどうかではない（品質の担保は R2）",
-      "**字幕の質は対象外。** MeCab 辞書が無く行分割が劣化する問題と、Whisper の固有名詞崩れは別軸",
-      "**投稿の自動化は対象外**（R5）。ここでやるのは偽の success を止めることだけ",
-      "**video_pipeline は凍結する。** 検証用の基準実装として残すが、機能追加はしない",
-      "**解決器の一致を保証する範囲は `model_policy` と `model_governance` の2者**（R1.5-C2 の検証で確定）。`backend/model_registry.py:99-101` の ImportError フォールバックは段の名前を生で返しうるが、到達には `backend/` が sys.path に無いことが要り、その状態では本線が import 時点で落ちる。塞がない",
-      "**突き合わせるのは宣言と deprecated 差替まで**（R1.5-C2 の検証で確定）。枠枯渇による降格は設計どおりの動きなので食い違いに数えない。`fallback_chain` の値はすべて実モデル ID で、段の名前は入っていない",
-      "**記録を閉じる経路の外側は保証しない**（R1.5-C1b の検証で確定）。`_notify` / `_ws_broadcast` / `verify` / `_fire_post_hook` に例外を上げるコールバックを**外から差した**場合、`execute()` ごと抜けて記録が `running` のまま残る。本番の注入元（`pipeline_router` / `PipelineWSManager` / `hook_system`）はいずれも例外を握るので到達しない。塞がない",
-      "**記録そのものが書けない場合は保証の外**（R1.5-C1b の検証で確定）。`_record_dead_stage` の書き出しが失敗すると `stages` の行は欠ける（`health.failed_stages` には残る）。記録は実行を止めない側に倒してあるので、これは設計どおり"
+      "1本目の範囲は結合＋カット＋字幕まで（2026-09-26 ユーザー決定）。見出し・Shorts・B ロール・サムネ・BGM は後のフェーズ",
+      "文字起こしの主は Gemini 音声入力、従は Whisper（2026-09-26 ユーザー決定）。クラウドのコンテナは GPU 無し",
+      "クラウド環境の Secrets には avs-prod-free のキーだけを置く（2026-09-26 ユーザー決定）。pro の昇格実走と画像生成はローカルで行う"
     ],
-    "user_tasks": [
-      "**実運用に近い尺（10分前後）の実写素材を1本置く**（C5 の測定用）。置き場は `output/testclips/`、mp4・音声トラックつき。**顔が映っていて構わない**（このリポジトリは公開だが `output/` は gitignore なので履歴には入らない）。用意できたらファイル名を教えてください"
-    ],
-    "note": "正典は `roadmap.phases.R1.5` と同じ内容を指す。**台帳は1つ**（憲法第5条）",
-    "cost_note": "**呼び出し数が増える。** R1 は1本あたり Gemini 1回だったが、提案の反映・テロップ配置・校正が入ると工程ごとに呼ぶことになる。無料枠の RPD を食い切らないかを実測で見る",
     "exit_criteria": [
       {
-        "id": "R1.5-C1a",
-        "condition": "**本線の実走の記録が、そのまま再開材料になっている。** 工程・使ったモデル（段の名前ではなく実モデル ID）・失敗の原因・再開に要る入力が、最新の実走の記録に残っている",
-        "verify": "python -m backend.revenue.artifact_gate --gate",
-        "met": true
+        "id": "R2.5-C1",
+        "met": true,
+        "verify": "python -m backend.revenue.approval_gate --gate",
+        "condition": "raw 4本を結合した素材（約18分）から、**承認済みの完成品**が置き場に出る（`--gate` exit 0）。人が見て『見せられる』と言える",
+        "rejudged_2026_11": {
+          "date": "2026-11-10",
+          "judgement": "達成（北原さんの目視）",
+          "evidence": "v61（2026-10-20）と v62 ロゴなし（2026-10-23）の確認用360pが Drive の 40_完成 に置かれ、北原さんが目視OK（qc_ledger.json・md5 つき）。承認した編集は edit_lock で固定済み",
+          "remaining": "`approval_gate --gate` は今回のクラウドでは走らせていない（実行記録 output/runs は git の外）。番組化の道具（仕上げ・Shorts・サムネ）の出力は承認の門を通っていない → V2（D-16・D-48）で門に通す ／ 2026-11-12 の V2 で番組化の承認の門（program_gate.py）ができ、D-16・D-48 は resolved。門を通した実物での確認は次の監査で"
+        }
       },
       {
-        "id": "R1.5-C1b",
-        "condition": "**動かなかった工程を成功に数えない。** 例外・Hook 拒否・記録の書き出し失敗・リトライ全滅のいずれで工程が結果を返さなくても `completed` にならず、落ちた工程が実行記録に残る。判定は**最後の試行**で行う（リトライで通ったものは失敗に数えない）",
-        "verify": "pytest backend/tests/test_pipeline_stage_failures.py backend/tests/test_agents_run_record.py",
-        "met": true
-      },
-      {
-        "id": "R1.5-C1c",
-        "condition": "**成果物ゲートが赤い実走を FAIL にする。** 最新の実走が `failed` / 動画を作っていない / 状態を判定できないとき、`--gate` は exit 0 を返さない。判定も動画も**最新の1本**で行う（過去の動画で緑にしない）。`degraded` は FAIL にしないが出力に必ず現れる（2026-08-27 ユーザー決定）。**PASS することではなく、赤を落とせることを条件にする**",
-        "verify": "pytest backend/tests/test_revenue_artifact_gate.py",
-        "met": true
-      },
-      {
-        "id": "R1.5-C1d",
-        "condition": "**本線が agents 側に一本化されている。** 本線の記録に対する再開の案内が agents 側の入口を指し、「実キーで動かす唯一の入口」を名乗る場所が1つしかない。`video_pipeline` は凍結した基準実装として残す",
-        "verify": "pytest backend/tests/test_run_record.py backend/tests/test_agents_run_record.py",
-        "met": true
-      },
-      {
-        "id": "R1.5-C2",
-        "condition": "**モデル解決器が1つになっている。** 全 task で `model_governance._resolve_model()` と `model_policy.resolve().model` が一致し、段の名前がモデル ID として API に渡らない。**食い違いが残っていたら FAIL する**",
-        "verify": "python -m backend.model_policy --audit",
-        "met": true
-      },
-      {
-        "id": "R1.5-C3",
-        "condition": "**AI の出力が成果物に届いている。** AI を効かせた場合と効かせない場合で成果物が異なることが機械判定できる（SHA256 が一致しない）。生成されたのに使われていない中間成果物の件数が実行記録に出て、**0 でなければ成果物ゲートが FAIL する**",
-        "verify": "python -m backend.revenue.artifact_gate --gate",
-        "met": false
-      },
-      {
-        "id": "R1.5-C4",
-        "condition": "**依存機能を1つずつ実際に動かした記録がある**（投稿・チャンネル統計・品質スコア・retention 分析）。動かないものは**偽の success を返さないように直っている** — `youtube_uploader.upload_video()` の placeholder_video_id、`admin_channel_router` の固定値（watch_time_hours: 15200 等）、常に 0.0 になる quality_score、`[STUB]` の retention 分析",
-        "verify": "docs/ 配下の実走記録",
+        "id": "R2.5-C2",
         "met": false,
-        "decision": "**youtube_uploader.upload_video() は未実装として失敗させる**（2026-08-26 ユーザー決定）。呼ばれたら明示的に例外で止める。投稿の自動化は R5 で最後尾、当面は手動投稿という既定方針に合わせる。実装も削除もしない — 削除は呼び出し元（ルーター・UI）に連鎖するため"
+        "verify": "python -m backend.revenue.approval_gate --trace <run_id>",
+        "condition": "品質ゲートが **90 以上で合格**して production で書き出される（safe ではない）。未実装機能の固定減点は `feature_gaps` の `gate_checks` で除外し、**除外した事実を品質サイドカーに残す**",
+        "rejudged_2026_11": {
+          "date": "2026-11-10",
+          "judgement": "一部（点は届いた。書き出しモードとサイドカーは未確認）",
+          "evidence": "61回目とその作り直しの品質は 91 点（スキル interview-edit 手順6）",
+          "remaining": "production で書き出されたか（safe でないか）と、除外した固定減点が品質サイドカーに残るかは確かめていない。ループが最終書き出しの後に回る件（D-41）と書き出しモード（D-47）が残る → V2 ／ 2026-11-12 の V2 で D-41（9月に修正済みと確認）・D-47（render_mode を読む）は resolved。production の実走記録での確認は次の監査で"
+        }
       },
       {
-        "id": "R1.5-C5",
-        "condition": "**AI が効いた状態で1本あたりの原価と所要時間が測り直され、無料枠に収まるかが判定されている。**1日に何本作れるかが RPD / RPM の両方から出る。R4 の総額試算はこの数字を使う（R1 の ¥0.45 は AI が働いていない状態の数字なので使わない）",
-        "verify": "python -m backend.cost_guard --status",
+        "id": "R2.5-C3",
         "met": false,
-        "decision": "**実運用に近い尺（10分前後）の実写素材で測る**（2026-08-26 ユーザー決定）。30秒クリップだと1日に何本作れるか（RPD/RPM）の答えが現実的にならないため。素材はユーザーが用意する（user_tasks）"
+        "verify": "python -m backend.revenue.artifact_gate --ai-effect",
+        "condition": "AI が編集に効いている（AI あり／なしの完成品の指紋が違い、差分が字幕とカットに出る）",
+        "rejudged_2026_11": {
+          "date": "2026-11-10",
+          "judgement": "一部（字幕とカットに AI の出力が入っている。AI あり／なしの指紋の比較は未実行）",
+          "evidence": "Gemini の文字起こし・校閲の控え（_gemini_*・_proofread_*）から字幕が作られ、台帳の有無で版を比べた（job の zero／ledger）",
+          "remaining": "`artifact_gate --ai-effect` で AI あり／なしの完成品を比べた記録が無い → 11/17 以降 Opus"
+        }
       },
       {
-        "id": "R1.5-C6",
+        "id": "R2.5-C4",
         "met": false,
-        "verify": "python -m backend.model_policy --sunset",
-        "condition": "**2026-10-16 に提供終了する 2.5 系への依存が、本番の実行経路から消えている。** `--sunset` が段・実行記録・**本番モジュール**のいずれにも 2.5 系が無いことを示し、残った参照（テスト・アーカイブ・到達不能な経路）は本番と区別して数えられている。区別できないうちは FAIL する"
+        "verify": "python -m backend.revenue.transcribe_check --gate",
+        "condition": "文字起こしが **Gemini 音声入力**で通り、Whisper との一致率（WER）が記録に残る。基準を下回ったら Whisper に切り替わる（切り替えの事実が記録に残る）",
+        "rejudged_2026_11": {
+          "date": "2026-11-10",
+          "judgement": "一部（主は Gemini 音声入力で通った。WER の記録と切り替えは未実装）",
+          "evidence": "本線を `--transcriber gemini` で走らせて完成（interview-edit）。ほかの聞き取りと食い違う字幕に印を付ける（review_flags の flag_with_readings）",
+          "remaining": "判定コマンド `backend.revenue.transcribe_check` がまだ無い。Whisper との一致率の記録と、基準割れでの切り替えも無い → 11/17 以降 Opus"
+        }
+      },
+      {
+        "id": "R2.5-C5",
+        "met": false,
+        "verify": "python -m backend.verify_account --projects",
+        "condition": "**クラウドのセッションだけで** C1〜C4 が再現する（素材は GCS 等の読み口、実キーは環境シークレット。raw は読み取り専用）",
+        "rejudged_2026_11": {
+          "date": "2026-11-10",
+          "judgement": "一部（C1 の道はクラウドだけで再現した。C2〜C4 が未達なので全体は未達）",
+          "evidence": "raw を Drive から読み取り専用で取り（backend/raw_source.py）、クラウドの作業場で書き出して確認用ファイルを置いた（interview-edit・out は /mnt/project-files）",
+          "remaining": "C2〜C4 が満ちた後に、同じくクラウドだけで通ることを確かめる"
+        }
       }
     ],
     "condition_notes": [
-      "**R1.5-C1 は 2026-08-27 に4つへ分割した**（ユーザー決定）。旧 C1 は「一本化／記録／握り潰さない／成果物ゲートが PASS する」を1条件に束ねており、gate-verifier の2周をここで使い切った。**最後の節が形として間違っていた** — 「ゲートが PASS すること」を条件にすると**ゲートを弱くするのが最短の達成手段**になり、実際そうなっていた（`--gate` が `status: failed` を一度も見ておらず、動画も全 run から集めていた）。C1c で「赤を FAIL にできること」に書き換えたので基準は下がっていない。旧 C1 の判定は not_met のまま歴史に残す"
+      "**2026-09-27 のユーザー決定（M1g・R2 ゲート）**: R2 を通して R2.5 に着手。保管場所は法人 Workspace の Google Drive（GCS on avs-prod-paid でも Cloudflare R2 でもない。環境の方針は「Workspace 優先・GCP は足りないときだけ・将来はスマホ1台で完結」）。C5 の『GCS 等の読み口』は Drive を指す。憲法の第1回仕分け表を承認し、環境の階層の条文を改訂に加える（改訂文は別 PR で提案）。C1〜C3 の本物の置き場の確認は R2.5 の最初のローカル実走に含める",
+      "**2026-11-10 の判定し直し（V0）**: 10月の実績（qc_ledger の目視OK・edit_lock・品質 91 点）で C1〜C5 を判定し直した。条件文は変えていない。C1 は北原さんの目視で達成、C2〜C5 は一部。残りは V2（承認の門・書き出しモード）と 11/17 以降の Opus（transcribe_check・--ai-effect）で埋める。あわせて、範囲外としていた見出し・Shorts・サムネ・BGM のうち、見出し（番組の仕上げ）・Shorts 8本・サムネ P1 は10月に本線の外で作った（canon_repair_2026_11）"
+    ],
+    "note": "計画書 docs/plans/2026-09-26-master-plan-100.md の M2。判定コマンドが未実装のもの（transcribe_check・verify_account --projects）は、このフェーズの最初の作業として作る",
+    "assumptions": [
+      "raw 4本（1.1GB）の保管場所は **法人 Workspace の Google Drive（共有ドライブ・読み取り専用の OAuth）**（2026-09-27 ユーザー決定・M1g。当初の Cloudflare R2 を同日「Workspace 優先」の方針で改めた）。トークンをクラウドの Secrets に置き、raw は読むだけ。置くまでの実走はローカル。手順書 docs/M2_STORAGE_SETUP_20260927.md",
+      "Gemini の音声入力（Flash 系）が 18 分の日本語音声をタイムスタンプ付きで起こせる。精度が足りなければ Whisper（ローカル）に切り替える",
+      "品質ゲートの閾値 90 は、未実装機能の固定減点を除けば到達できる（2026-08-27 の 30 分素材で 94 点の実績）"
     ]
   },
   "phase_history": [
@@ -940,6 +1380,252 @@
       "gate": "2026-08-26 ユーザー承認。gate-verifier 2周（1周目は C-4 を not_met と判定し、CI(Linux) で test_存在しない実行は再開しない が FileNotFoundError で FAIL していた。3コミット dc356ac→3a1c688 で修正し、2周目で met・overall: ready）",
       "note": "**7/7 met。** 証拠: CI run 32910606632（3ジョブ success・テスト 10,086件 失敗0・カバレッジ 75.9%）／mp4 は pipeline_work/job_20327f284f79/composed_output.mp4 29.53秒 h264+aac 3,377,043 bytes／完走3本の平均 56.5秒・¥0.3358（無料枠なので実費は ¥0、トークン実測にもとづく上限見積もり）。**この codebase で初めて動画が作られたフェーズ。** ただし硬化したのは video_pipeline 側で、本線に決まった agents 側には R1 の保証が効いていない（R1.5-C1）",
       "verification_rounds": 2
+    },
+    {
+      "id": "R1.5",
+      "title": "本線を一本化し、AI の出力を成果物に届かせる",
+      "why": "**R1 で硬化したのは2つあるパイプラインの片方だった。** 2026-08-26 に両方を実走させて 本線を agents 側に決めた（invariants.mainline）。\n\n同時に、**モデル解決器が2つあって全工程で食い違う**ことが判明した。`model_config.json` の task_mapping は**段の名前**（\"standard\" / \"premium\"）を持つが、`model_governance._resolve_model()` はそれを生のまま返し、モデル ID として API に渡る:\n\n    404 NOT_FOUND: models/standard is not found for API version v1beta\n\n正しく解決するのは `model_policy.resolve()` だけで、使っているのは soul_feedback ほか2箇所。**製品の LLM 呼び出しは soul_feedback を除いてほぼ全部 404 している。**「21工程登録されているのに実走で1回しか呼ばれない」の原因はこれ。\n\nR2 の承認工程を先に作ると**承認する中身が無い画面**ができるので、順序としてここが先。",
+      "budget_jpy": 1000,
+      "budget_note": "ユーザー承認 ¥1,000（2026-08-26）。**見込みは ¥0** — 無料枠3段で足りる。呼び出し数は増えるが Flash 系の無料枠（約1,500 RPD / 15 RPM）の内側。**pro 昇格が要ると判断した時点で別途承認を取る**（憲法第3条）",
+      "status": "completed",
+      "exit_criteria": [
+        {
+          "id": "R1.5-C1a",
+          "condition": "**本線の実走の記録が、そのまま再開材料になっている。** 工程・使ったモデル（段の名前ではなく実モデル ID）・失敗の原因・再開に要る入力が、最新の実走の記録に残っている",
+          "verify": "python -m backend.revenue.artifact_gate --gate",
+          "met": true
+        },
+        {
+          "id": "R1.5-C1b",
+          "condition": "**動かなかった工程を成功に数えない。** 例外・Hook 拒否・記録の書き出し失敗・リトライ全滅のいずれで工程が結果を返さなくても `completed` にならず、落ちた工程が実行記録に残る。判定は**最後の試行**で行う（リトライで通ったものは失敗に数えない）",
+          "verify": "pytest backend/tests/test_pipeline_stage_failures.py backend/tests/test_agents_run_record.py",
+          "met": true
+        },
+        {
+          "id": "R1.5-C1c",
+          "condition": "**成果物ゲートが赤い実走を FAIL にする。** 最新の実走が `failed` / 動画を作っていない / 状態を判定できないとき、`--gate` は exit 0 を返さない。判定も動画も**最新の1本**で行う（過去の動画で緑にしない）。`degraded` は FAIL にしないが出力に必ず現れる（2026-08-27 ユーザー決定）。**PASS することではなく、赤を落とせることを条件にする**",
+          "verify": "pytest backend/tests/test_revenue_artifact_gate.py",
+          "met": true
+        },
+        {
+          "id": "R1.5-C1d",
+          "condition": "**本線が agents 側に一本化されている。** 本線の記録に対する再開の案内が agents 側の入口を指し、「実キーで動かす唯一の入口」を名乗る場所が1つしかない。`video_pipeline` は凍結した基準実装として残す",
+          "verify": "pytest backend/tests/test_run_record.py backend/tests/test_agents_run_record.py",
+          "met": true
+        },
+        {
+          "id": "R1.5-C2",
+          "condition": "**モデル解決器が1つになっている。** 全 task で `model_governance._resolve_model()` と `model_policy.resolve().model` が一致し、段の名前がモデル ID として API に渡らない。**食い違いが残っていたら FAIL する**",
+          "verify": "python -m backend.model_policy --audit",
+          "met": true
+        },
+        {
+          "id": "R1.5-C3",
+          "condition": "**AI の出力が成果物に届いている。** AI を効かせた場合と効かせない場合で成果物が異なることが機械判定できる（SHA256 が一致しない）。生成されたのに使われていない中間成果物の件数が実行記録に出て、**0 でなければ成果物ゲートが FAIL する**",
+          "verify": "python -m backend.revenue.artifact_gate --gate かつ python -m backend.revenue.artifact_gate --ai-effect",
+          "met": true
+        },
+        {
+          "id": "R1.5-C4a",
+          "condition": "**依存機能を1つずつ実際に動かした記録がある**（投稿・チャンネル統計・品質スコア・retention 分析）。動かないものは**偽の success を返さない** — `youtube_uploader.upload_video()` の placeholder_video_id、`admin_channel_router` の固定値（watch_time_hours: 15200 等）、常に 0.0 になる quality_score、`[STUB]` の retention 分析。**実走記録は、その後に経路を書き換えたら取り直す**",
+          "verify": "docs/C4_DEPENDENCY_RUN_20260828.md（4件の実走記録）と、名指し4例の現在地",
+          "met": true,
+          "decision": "**youtube_uploader.upload_video() は未実装として失敗させる**（2026-08-26 ユーザー決定）。呼ばれたら `UploadResult(success=False, error=\"not_implemented\")` を返して止める。投稿の自動化は R5 で最後尾、当面は手動投稿という既定方針に合わせる。実装も削除もしない — 削除は呼び出し元（ルーター・UI）に連鎖するため。**2026-08-28 訂正**: 当初ここには「明示的に例外で止める」と書いていたが、実装は戻り値で失敗を返す形になっており、字義と食い違っていた（gate-verifier 2周目の指摘 C-2）。**戻り値のままにする**とユーザーが決定した — 例外にすると `UploadResult` を受ける呼び出し元が全部落ちるのに対し、戻り値なら「失敗した」を通常のエラー表示に載せられるため。条件文（偽の success を返さない）はどちらでも満たす"
+        },
+        {
+          "id": "R1.5-C4b",
+          "condition": "**4カテゴリの数字が外に出るとき、必ず出所を名乗る。** 判定はソースの形ではなく、**台帳に列挙した面**に対して行う。面 = 出力口＋入力条件で、`/api` の GET 全部を**6つの入力条件**（既定・実走後の採点済み（合格）・採点済み（不合格）・未採点・品質改善ループ（不合格）・品質改善ループ（未採点））で叩いた応答と、成果物ライタを**分岐ごと**に呼んで書かせた中身。**パス引数には合成の値と、台帳で対応づけた一覧 API が実際に返す値を入れる**（テンプレート付きのルートは全部、値の出どころか、出どころが無い理由を台帳に書く。書いていないものと、値が取れなくなった一覧は FAIL）。実走後の状態は**本番のコードに作らせる**（結果は `_build_result`、採点は `QualityGateWorker`、工程の状態は本番の通知の配線）。**面ごとに応答の鍵の集合（鍵の道と値の種類。HTML は見える文字の行）をまるごとラチェットする** — 面が増えた・消えた・出口（status と種類）が変わった・新しい鍵が出た・**出所の印が消えた**、のいずれも、査読して台帳に入れるまで FAIL。**応答に出る鍵名はすべて分類する**（4カテゴリか否か。未分類は FAIL）。4カテゴリの鍵（と、その下にある値）の数字・空でない文字列は、同じ場所か祖先に `data_source` と `is_real`（または `checked` / `scored` / `is_mock` 等の印）が要り、**印の無い値が1件でもあれば FAIL**。**実走後の条件では、点数だけを変えた2回の出力を比べ、点数に連れて動く値が印に覆われていなければ FAIL**（鍵名によらない。未採点では画面の文字・属性が動いただけで FAIL。採点した点を文字で見せてよい面は台帳に理由を書く）。対象外にするのは**面ごと・鍵ごと**に理由を書いたものだけ（面を丸ごと外す仕組みは持たない）。**`data_source` が `measured` を名乗るには面ごとに台帳の承認が要る** — この門は外部接続を遮断した環境で走るので、実測を名乗るなら「何をローカルで測ったか」が言えなければならない。`measured` 以外の値は自己申告でよい。副作用のあるメソッドと WebSocket は叩かず、内訳を毎回出して台帳に理由と一覧を固定する。**門は状態を書き換えない** — 追跡ファイルの複製の上でアプリを起こし、本物のリポジトリが変わったら FAIL",
+          "verify": "python -m backend.c4_response_gate --gate",
+          "met": true,
+          "decision": "**判定から意味の述語を無くし、面と鍵の列挙に置き換えた**（2026-09-17 ユーザー承認）。2026-09-13 の案A（静的述語から応答の観測へ）は書き方の無限性を消したが、gate-verifier 25周目は**母集団の定義が「意味」で書かれている限り無限性は残る**ことを、本番コードへの変異4つで示した — D-1 台帳で外したパスは印の検査ごと素通し / D-2 サイドカーは採点済みの1形でしか叩いていない / D-3 200 以外と HTML の本文を見ていない（しかも `unreadable` 37件のうち35件は読める JSON で、理由文が事実と違った）/ D-4 危険鍵が閉じた列挙で `total_views` などが不可視。加えて D-5 **門そのものが状態を書き換えていた**（`assets/asset_index.json` など4ファイル）、D-7 下限が「列挙したルート数」で本文を見た数ではなかった。そこで、**検出は機械的にし、意味の判断は査読（台帳への記入）にだけ残す**形にした。台帳は2つ — `backend/config/c4_response_faces.json`（観測した面の形。`--write-faces` で書き直して差分を査読する）と `backend/config/c4_response_gate.json`（人の判断: 鍵名の分類・面ごとの例外・`measured` の承認・副作用メソッドと盲点・下限）。鍵名は 2026-09-17 の実測 1,004 個を、`c4_inventory.RISK_KEY_RE` の 15 個（常に4カテゴリ）＋紛らわしい語に当たる 79 個（出現箇所つきで1つずつ確認し、58 個を4カテゴリ・19 個を対象外・2 個は印の鍵）＋それ以外 910 個（うち 4 個は印の鍵。残る 906 個は一括で対象外。一括にできるのは紛らわしい語に当たらない名前だけ）に分けた。この分類で実在の無印の数字が1件見つかり直した — `/api/v1/soul/dashboard` の業界ベンチマーク（CTR 3.5% / 維持率 40% など）が印なしで出ていた。入力条件の実走結果は**本番の `_build_result` に作らせ**、未採点では `quality_score` に番兵を入れて漏れを見る。**門は `git ls-files` の追跡ファイル（無視したものを除く）の複製の上で、子プロセスとしてアプリを起こす** — 書き込みは複製に閉じ、手元にしかないデータやキャッシュを読まないので**手元と CI が同じデータを測る**（2026-09-17 実測: 手元で依存の版を CI と同じ fastapi 0.141.1 / pydantic 2.13.5 にしても 1,019 面の形が完全一致・3回の実行で一致）。**OS と機材の差は残る** — 同日の CI（Linux）で2面に出た。`GET /api/render/gpu-detect` の `gpu_name` は GPU の有無で文字列と null が入れ替わるので、面の台帳に両方の形の和を載せた。`GET /api/pipeline/open-folder` は `os.startfile()` で**エクスプローラーを開く GET** で、Windows では門を走らせるたびに利用者のデスクトップに窓が開いていた（Linux は関数が無く失敗の形）。門の子プロセスは `os.startfile` と `webbrowser` をどの OS でも拒むようにし、形も揃った。下限は**本文を検査した既定の GET 面**で数える。副作用のあるメソッド（POST / PUT / DELETE）を叩かない原則と、盲点 55 件の固定は案A のまま引き継ぐ。`c4_inventory --gate`（台帳）は C-2 の十分条件から降格したまま CI に残す（4カテゴリの site の地図として）。**2つの門の補完関係は保証ではない** — `c4_inventory` はリテラル由来の値しか見ないので、応答側が踏めない経路（副作用メソッド・特定の値でだけ通る枝）の偽 success を必ず拾えるわけではない（25周目の指摘で主張を弱めた）。**26周目（2026-09-17）の対処**。verifier は面と鍵の条文の1周目で C4b を not_met とし、変異なしの実在の漏れを1件示した — **品質ゲートが合格した実走で、`GET /api/pipeline/status` の `stages[5].data.score` などが印なしで出る**（門の「実走後」は結果しか差さず、工程の進み方を再現していなかった）。直したもの: 本番の `QualityGateWorker` の data に `scored`、coordinator の通知を `_notify_result` に一本化して失敗でも data を渡す、router の `_update_stage` が印を工程の見出しにも写す。門は品質の工程を本番の Worker に採点させ、本番の配線で工程を進める。**未採点の番兵の完全一致は `:.1f` の書式や HTML の属性ですり抜けた**ので、点数だけを変えた2回を比べる形に置き換えた（時刻などの揺れは同じ点数でもう1回叩いて除く）。**一覧 API が返す ID（`ch-001`・MCP の `evolution_log`）でしか開かない面を見ていなかった**ので、入力条件を広げた（ユーザー承認）。既存の無印の数字2件（障害情報の見出しの「品質スコア85→72」、サムネイルの CTR 予測誤差）とテンプレートの CTR・維持率の目標に印を付け、`/api/thumbnail/history` の`is_real: true`（台帳の行は全件テストの行だった）を外した。**出所の印が消えるのを FAIL にした**（文字に埋まった点数は鍵名では見えないため）。契約の空振り3件（未採点の旗・封じる順序）を塞ぎ、WebSocket を内訳と盲点に出した。fastapi 0.141 の `_IncludedRouter` の中を辿っていなかった（openapi に出ないルートが CI の版で見えていなかった）のも直した。**27周目（2026-09-18）の対処**。新しい条文での2周目も not_met。verifier は**条文が FAIL と書いている形のうち3つが実装されていない**ことを実測で示した — M08 時刻と点数が同じ文字列に入ると、揺れの除去が点数の動きごと葉を捨てる／M09 生の本文が毎回揺れる面（キャッシュ避けの `?v=…`）では見えない所（属性）の点数を見なくなる／M11 一覧 API の値を上限で黙って打ち切るので、3件目以降（`calm`・`energetic`）に足した数字が見えない。加えて実在の漏れ2件 — 品質改善ループの「やり直し」の見出し（`stages[5].detail = \"品質改善 1/3 (前回:0点)\"`）が無印、WebSocket の `quality_gate_blocked` が無印の点数を配る（台帳の理由は「同じ data は `stages[]` で見ている」と書いていたが事実と違った）。直したもの: 揺れは**葉ごと捨てず、揺れた部分だけを伏せた型**に当てはめて見る（文字と HTML の生本文）。一覧が返す値は**全部叩く**（`limit` は歯止めで、超えたら落ちる）。点数の変種を**表示の閾値をまたぐ**ように選び直した（合格 92/97・不合格 85/79・未採点 0/97.3）。本番は、改善ループのやり直し（`_notify_retry`）と WS の2つの電文（`quality_gate_blocked`・`force_render_complete`）に印を足し、門はやり直しの通知も本番の配線で進める。門は結果の通知だけの状態と、やり直しまで進めた状態を**別の条件**として見る（畳むとやり直しが上書きし、結果の通知から印が消えても気づけない）。**28周目（2026-09-18）に met**（gate-verifier・HEAD `ad4c32c`）。verifier は27周目の反例を**自分で本番コードに当て直して**門が落とすことを確かめ（M08 の時刻＋点数・M09 の毎回揺れる HTML の属性・M11 の一覧の4件目・E1 のやり直しの印）、CI（Linux）の成果物と面の台帳を突き合わせた（429 面が一致。差は既知の `gpu_name` の和1件のみ）。増えた28面の中身も全数見て、無印の4カテゴリの数字が無いことを確かめている。宣言した限界の現物も実測 — 揺れる数値の葉は `uptime_seconds` ただ1つ、固定の真偽値は面の根が `sample` で覆われているか例外に理由がある。**残った指摘**: (a) 90点の閾値から作った表示は、選んだ点数の対（92/97・85/79）では動かないので門に見えない（`render_mode` が実例。条文は「点数だけを変えた2回」と定義しているので条文違反ではなく、limits #20(2) の一般形）。(b)(c) 台帳の記述のずれ（WS が配る電文の列挙漏れ・下限の実測値が古い）は同日に直した。**2026-09-19 ユーザー承認**（ゲート報告のエスカレ）: 入力条件を 4 → 6 に改めたこと（品質改善ループを結果の通知だけの状態と別の条件に分けた。私の判断で書き換えていた）を認めた。28周目の残指摘 (a)（90点の閾値から作る表示は門に見えない）は D-28 として R2 のバックログに置く（同日ユーザー決定）。"
+        },
+        {
+          "id": "R1.5-C5",
+          "condition": "**AI が効いた状態で1本あたりの原価と所要時間が測り直され、無料枠に収まるかが判定されている。**1日に何本作れるかが RPD / RPM の両方から出る。R4 の総額試算はこの数字を使う（R1 の ¥0.45 は AI が働いていない状態の数字なので使わない）",
+          "verify": "python -m backend.cost_guard --status かつ docs/C5_COST_MEASUREMENT_20260828.md（30分素材の実測）",
+          "met": true,
+          "decision": "**実運用に近い尺（10分前後）の実写素材で測る**（2026-08-26 ユーザー決定）。30秒クリップだと1日に何本作れるか（RPD/RPM）の答えが現実的にならないため。素材はユーザーが用意する（user_tasks）"
+        },
+        {
+          "id": "R1.5-C6",
+          "met": true,
+          "verify": "python -m backend.model_policy --sunset",
+          "condition": "**2026-10-16 に提供終了する 2.5 系への依存が、本番の実行経路から消えている。** `--sunset` が段・実行記録・**本番モジュール**のいずれにも 2.5 系が無いことを示し、残った参照（テスト・アーカイブ・到達不能な経路）は本番と区別して数えられている。区別できないうちは FAIL する"
+        }
+      ],
+      "limits": [
+        "**動画の良し悪しは判定しない。** ここで示すのは『AI の出力が成果物に到達している』ことであって、その提案が良い提案かどうかではない（品質の担保は R2）",
+        "**字幕の質は対象外。** MeCab 辞書が無く行分割が劣化する問題と、Whisper の固有名詞崩れは別軸",
+        "**投稿の自動化は対象外**（R5）。ここでやるのは偽の success を止めることだけ",
+        "**`progressive_review` の統一感スコアは対象外**（2026-08-28 ユーザー決定で R2 へ）。1つも測れていなくても 100.0/100 を出すが、`8eef716` から変わっておらず退行ではない。数えているのは「報告された問題の件数」で、品質ゲート未接続とは別の指標。C4 の条件文が名指ししているのは `quality_score` だけ",
+        "**video_pipeline は凍結する。** 検証用の基準実装として残すが、機能追加はしない",
+        "**解決器の一致を保証する範囲は `model_policy` と `model_governance` の2者**（R1.5-C2 の検証で確定）。`backend/model_registry.py:99-101` の ImportError フォールバックは段の名前を生で返しうるが、到達には `backend/` が sys.path に無いことが要り、その状態では本線が import 時点で落ちる。塞がない",
+        "**突き合わせるのは宣言と deprecated 差替まで**（R1.5-C2 の検証で確定）。枠枯渇による降格は設計どおりの動きなので食い違いに数えない。`fallback_chain` の値はすべて実モデル ID で、段の名前は入っていない",
+        "**記録を閉じる経路の外側は保証しない**（R1.5-C1b の検証で確定）。`_notify` / `_ws_broadcast` / `verify` / `_fire_post_hook` に例外を上げるコールバックを**外から差した**場合、`execute()` ごと抜けて記録が `running` のまま残る。本番の注入元（`pipeline_router` / `PipelineWSManager` / `hook_system`）はいずれも例外を握るので到達しない。塞がない",
+        "**記録そのものが書けない場合は保証の外**（R1.5-C1b の検証で確定）。`_record_dead_stage` の書き出しが失敗すると `stages` の行は欠ける（`health.failed_stages` には残る）。記録は実行を止めない側に倒してあるので、これは設計どおり",
+        "**4カテゴリの外にある admin デモ層は対象外**（2026-08-29 ユーザー決定）。C4 の条件文が名指ししているのは「投稿・チャンネル統計・品質スコア・retention 分析」の4つで、API 使用量（`admin_quota_router` 29経路）・セットアップ（`admin_setup_router` 26経路）・ツール連携と障害対応の残り（`admin_integration_router` 28経路 / `admin_incident_router` 24経路）＝ 約110経路は、収益化の判断に使う数字ではない。**印は付けないまま残す。6周目以降これを未達根拠にしない。**R2 送り",
+        "**開発プロセスの品質は「印」ではなく「実データへの接続」で扱う**（2026-08-29 ユーザー決定）。`admin_quality_router` 25経路は憲法 §7.3.2 の A-4「push時にテスト/リント/セキュリティが自動実行」の裏側で、**実体は GitHub Actions で動いている**。作り物だと札を貼るだけでは資産を捨てる側の選択になるので、「数字は出所を名乗る」規則（`measured` / `derived` / `sample`）を入れ、リポジトリに実体がある3経路（`/ratchet` → `snapshots/v8_baseline.json`、`/lint` → `.github/ruff-baseline.json`、`/vision-gap` → 正典）を繋いだ。**残り22経路は CI の実行結果が要るので `sample` のまま**で、そこは R2",
+        "**`is_acceptable` の失敗時の値は C4 の範囲**（2026-08-29）。`director_engine.calculate_quality_score()` は採点が落ちても `score: 50 / is_acceptable: True` を返しており、UI（`DirectorBriefing.jsx:531,552,554`）が緑の「制作開始 (Go)」を出していた。**採点が一度も走っていないのに合格に見える**のは条件文の「偽の success」そのものなので直した",
+        "**`YouTubeOptimizerPanel.jsx` の SEO 判定は対象外**（2026-09-06 ユーザー決定）。`optimizationData?.seo_metadata?.tags?.length >= 15 ? '良好' : '改善余地あり'` は、未取得のとき `undefined >= 15` が false になり**悲観側（改善余地あり）へ倒れる**。偽の success ではないので C4 の対象にしない（gate-verifier 19周目も同じ判定）。隣の2項目が `|| '-'` で未取得を出しているのと不揃いなのは UX の課題で、R2 で扱う",
+        "**`preview_report_generator.py:118` のリスク色は対象外**（2026-09-06 ユーザー決定）。リスクスコアを int にできない＝判定できていないのに緑（安全側）を塗るのは字義どおり fail-open だが、**出るのは数値ではなく色だけ**で、レポート本文には判定不能であることが残る。本番到達（`routers/preview.py:238` / `youtube_optimizer.py:1509`）は確認済みだが、収益化の判断を誤らせる大きさではないと判断した",
+        "**`subtitle_preview.py:620` の `allow_mock` は対象外**（2026-09-06 ユーザー決定）。`getattr(self, 'allow_mock', True)` の既定 True に落ちるが、`allow_mock` を代入する本番コードはリポジトリ全体で0件（唯一の代入はテスト）。gate-verifier 19周目が `main.py` 起点の静的到達グラフ（216モジュール）を作って**このモジュールが入らないこと**を確認しており、本番から到達しない",
+        "**`agents/advisor_gate.py` のフォールバック判定は対象外**（2026-09-06 ユーザー決定）。`self_review_engine.py:341` → `antigravity_api.py:274` → `main.py:244` で**本番から到達する**（当初『死蔵』と報告したのは誤りで、gate-verifier 19周目が訂正した）。ただし返り値の `warnings` に「AdvisorGate LLMレビューが実行できませんでした」、`reasoning` に「フォールバック許可」を載せており、**黙って success を名乗ってはいない**。残るのは `confidence: 0.5` の捏造だけで、かつコードレビューの判定は C4 が名指しする4カテゴリ（投稿・チャンネル統計・品質スコア・retention）の外",
+        "**C4 の C-2 は台帳で判定する**（2026-09-07 ユーザー承認・案D）。判定の単位は `backend/config/c4_inventory.json` に載った「4カテゴリ（投稿・チャンネル統計・品質スコア・retention）の数字を作る／永続化する本番 site」の全件で、`python -m backend.c4_inventory --gate` が exit 0 になることをもって C-2 を満たしたとする。**台帳の外にある偽 success は R2 のバックログに送り、not_met の根拠にしない。** 20周の `gate-verifier` が全部 not_met だったのは欠陥が尽きなかったからではなく、掃引していた母集団（`except` 3,869 + 既定値 2,986 + フロント式 1,787 ≒ 8,642）に対して「反例を1つ挙げよ」が**残存欠陥の密度と無関係に成功する**ため（`verification_policy` が想定していた状況そのもの）。問いを「反例はあるか」から**「台帳に漏れはあるか」**へ変えて有限にする。台帳は毎回ソースから候補を作り直して突き合わせ、関数の危険形の内訳（`fingerprint`）が変わったらその site を「再確認が要る」として落とすので、**修正が新しい既定値を持ち込めばその周のうちに赤くなる**（20周目の発見「掃引の完了宣言は修正コミットごとに無効化される」への対処）。",
+        "**C4 の判定器を「危険形の列挙」から「定義」へ置き換えた**（2026-09-12 ユーザー承認・案A）。limits #17 は『修正が新しい既定値を持ち込めばその周のうちに赤くなる』ことを exit 0 を十分条件とする根拠に掲げていたが、**それが成り立っていなかった。** gate-verifier 22周目は、条件文が名指しする第1例（`video_id=\"placeholder_video_id\"`）を含む5つの欠陥を戻しても `--gate` が exit 0 のままであることを実測で示した。原因は述語 `_is_number` が**数値リテラルしか見ていなかった**こと（文字列・真偽値・モジュール定数・定数への呼び出しが素通り）と、印を**有無でしか見ていなかった**こと（`is_real: False` を `True` へ反転しても、`is_mock: True` を消しても変化しない）。21周目も同じ形で、そのときは漏れた書き方を1つずつ足して塞いだ。**列挙を続けるかぎり次の書き方が残る。**そこで述語を『**呼び出しの入力に依存せず、かつ成功を名乗りうる値**』という定義に置き換えた（`False` / `None` / `\"\"` は「無い・分からない」なので除く。**`0` は除かない** — 条件文が名指しする「常に 0.0 になる quality_score」がそれ）。印は名前と値を指紋に載せ、`{**DATA_SOURCE, ...}` はモジュール定数の中身まで解決する。加えて『対象外』の理由は、**掃引スクリプトの生成文**と、危険形を持つ site での**理由の使い回し（上限5件）**を落とす（22周目の指摘 C-3。238件のうち76件が生成文1種類だった）。この結果、候補 423→425、**22周目の5変異はすべて検出**に変わった。この過程で実在の偽 success を2件見つけて直している — `quality_feedback_trigger.evaluate_and_trigger` が読めない score を**100点扱い**にして「全軸閾値以上」を返していた件と、`nhk_quality_scorer` の未計測軸2つが**満点**を名乗っていた件（同じ意味の分岐8つのうち6つは元から0点）。",
+        "**C4 の判定を静的述語から観測へ移した**（2026-09-13 ユーザー承認・案A）。台帳方式（limits #17）は母集団を 8,642 から有限にしたが、**各 site の中身が安全かの判定を静的述語に委ねた**ため、無限性が site の内側へ移った。gate-verifier は 21周目にキーワード引数・代入を、22周目に文字列・真偽値・モジュール定数を、23周目に**1段のローカル束縛・タプル返し・f-string・定数畳み込み**を突いてきた — 毎回「実在する反例」で、毎回**書き方**の話だった。`watch = 15200` と一度置くだけで `--gate` は緑になる（実測）。23周目はさらに、**対象外240件のうち fingerprint が空の137件が新設の2検査を免除されており、生成文が56件残っている**ことも示した（危険形の有無を同じ壊れた述語が決めていたため）。**「4カテゴリのどこにも偽の success が無い」を静的に示すことは、母集団が本番ソース全体である限り有界化できない。** そこで判定を「出ていく数字が出所を名乗るか」に置き換える。間接参照・タプル・f-string・定数畳み込みは**応答本文の前では消える**ので、決定可能になる。着手前の実測: アプリは実キー無しでマウントでき（653 ルート・net_guard 下で外部接続0件）、引数なし GET の /api 304 ルートのうち**4カテゴリの数字を返すのは42**、**うち40は既に `data_source` / `is_real` / `note` を名乗っている**。名指し4例（C4a）は3周連続で「現在地は全部 OK」と確認されており、そちらは有限なので条件文に残す。",
+        "**C4b の限界を宣言する**（2026-09-13 ユーザー承認・2026-09-17 改訂）。観測に移して決定可能になったが、観測できない範囲は残る。隠さずに書く:（1）**副作用のあるメソッド 286 件と WebSocket 2 本は叩かない。** うち4カテゴリの語に当たる 55 件と WebSocket は台帳の `side_effect_blind_spot` に一覧で固定してあり、**増えたらその周で落ちる**が、既にあるものの中に偽 success を置かれても C4b では止まらない（WebSocket が配る工程の data は、同じものを GET の `stages[]` で見ている）。（2）**入力は合成の値と、台帳で対応づけた一覧 API が返す値だけ。** 一覧に出てこない特定の値（`if category == \"live\"` など）でだけ通る分岐は踏めない。一覧を返す GET が無いルート（POST で作るジョブやタスク）は合成の値でしか叩けない（台帳の `path_values` に理由つきで列挙）。実走後の状態は、品質の工程だけ本番の Worker に作らせ、他の工程の data は再現しない（2026-09-17 のコードでは経路・件数・メタデータだけで、4カテゴリの数字を持たない）。**この範囲を `c4_inventory` が塞ぐという保証は無い**（inventory はリテラル由来の値しか見ない。gate-verifier 25周目の指摘で主張を弱めた）。（3）**`measured` 以外の値は自己申告。** `is_real: true` の嘘や、`data_source` の言い換え（\"実測\" など）は C4b では止まらない。（4）**エンドポイントもサイドカーも通らない内部の数字は対象外**（利用者に届かないため）。（5）**固定の真偽値は見ない**（2026-09-18 ユーザー決定）。条文が印を要るとしているのは「数字・空でない文字列」で、`{\"item\": \"品質スコアが90以上\", \"passed\": false}` のような**固定の旗**は C4b では止まらない。リテラル由来のものは `c4_inventory` が静的に数えており（`RISK_KEY_RE` に `passed` / `is_acceptable` / `is_ready` がある）、現物は悲観側（常に不合格）なので偽の success にはならない。**真偽値まで条文を広げるのは、無害な旗ごと印と例外を増やす**ので見送る。",
+        "**C4b を面と鍵の列挙で書き直した — その対価と残る判断**（2026-09-17 ユーザー承認）。検出は機械的になったが、次の3つは残る。（1）**churn。** API の応答形が変わるたびに面の台帳（`c4_response_faces.json`・約 200KB・401 面）の書き直しが要る。`--write-faces` は観測をそのまま台帳にするので、**書き直した差分を査読しなければ、ラチェットは何も止めない**（査読は人の仕事で、門は代われない）。（2）**分類・例外・`measured` の承認・点数を見せてよい面・パス引数の値の出どころは人の判断。** 鍵名 900 余りは「紛らわしい語に当たらない」ことだけを根拠に一括で対象外にしている。**既存の道**にこれから4カテゴリの数字（文字列の中に埋めたものを含む）を載せても、実走後の条件の比べ方で点数に連れて動かない限り門は止まらない（新しい道なら面のラチェット、印を消せば印の消失で止まる）。**いまある無印の数字はこの限界の対象ではなく、直す対象**（26周目に見つかった2件は直した）。紛らわしい語の辞書（`STRONG_VOCAB_RE`）は査読の深さを決めるだけで、検出には使っていない。（3）**形は OS と機材で変わりうる。** 手元（Windows）と CI（Linux）の差は CI の成果物`c4b-observed-faces.json`（または CI の違反一覧）で持ち帰り、面の台帳と和を取って差分を査読する。2026-09-17 時点では `gpu-detect` の `gpu_name` だけ（GPU の有無で null と文字列）。和を載せた鍵は、片方の環境では「出なくなった鍵」として情報に出るが違反ではない — **掃除する前に CI の形と突き合わせる**。HTML は見える文字の行と、日時を伏せた生の本文で比べる（採点済みの条件で点数が文字に出るのは、台帳で許した面だけ）。（4）**実行ごとに揺れる「数値」の葉は、点数の動きと分けられない**（2026-09-18）。点数だけを変えた2回と、同じ点数のもう1回を比べる作りなので、同じ葉が実行ごとに揺れ、かつ点数にも連れて動く場合（経過秒に点数を足した数など）は区別できない。**文字と HTML の生本文は揺れた部分だけを伏せて見る**ようにしたので（27周目 M08/M09）、この限界は数値の葉だけに残る。"
+      ],
+      "cost_note": "**呼び出し数が増える。** R1 は1本あたり Gemini 1回だったが、提案の反映・テロップ配置・校正が入ると工程ごとに呼ぶことになる。無料枠の RPD を食い切らないかを実測で見る",
+      "gates": [
+        "G1"
+      ],
+      "assumptions": [
+        "解決器を直せば、404 していた工程がそのまま動く（**未検証**。直して実走で確かめる）",
+        "AI が全工程で働いても無料枠（約1,500 RPD / 15 RPM）に収まる（**未検証**。R1.5-C5 で測る）",
+        "agents 側の worker は本物である（render_worker が実際に ffmpeg を叩くことは確認済み。他の worker は未検証）",
+        "2.5系の参照 71箇所は、解決器の統一で触る箇所と重なっている（**未検証**。重ならなければ別作業として切り出す）"
+      ],
+      "started_at": "2026-08-26",
+      "intermediate_gate": {
+        "_comment": "**C1+C2 で一度止めてゲート報告を出す**（2026-08-26 ユーザー決定）。本線一本化と解決器統一は前提工事で、ここが崩れると C3〜C5 の作業が丸ごと無駄になる。404 が止まった実走を見てから後半へ進む",
+        "after": [
+          "R1.5-C1",
+          "R1.5-C2"
+        ],
+        "decided_at": "2026-08-26",
+        "approved_at": "2026-08-27",
+        "approved_note": "**承認済み**（2026-08-27・ユーザー）。対象は C1a・C1b・C1c・C1d・C2 の5条件で、すべて gate-verifier が別コンテキストで met と判定した。CI run 33039964697（テスト 10,128件 失敗0 / カバレッジ 75.8%）。PR #80 は fast-forward で main にマージ済み（main = 8eef716）。**次は C3。ただし C3 の前に品質スコアが 2/100 で固まる問題を切り分ける**（2026-08-27 ユーザー決定）"
+      },
+      "budget_id": "R1.5-mainline",
+      "condition_notes": [
+        "**R1.5-C1 は 2026-08-27 に4つへ分割した**（ユーザー決定）。旧 C1 は「一本化／記録／握り潰さない／成果物ゲートが PASS する」を1条件に束ねており、gate-verifier の2周をここで使い切った。**最後の節が形として間違っていた** — 「ゲートが PASS すること」を条件にすると**ゲートを弱くするのが最短の達成手段**になり、実際そうなっていた（`--gate` が `status: failed` を一度も見ておらず、動画も全 run から集めていた）。C1c で「赤を FAIL にできること」に書き換えたので基準は下がっていない。旧 C1 の判定は not_met のまま歴史に残す",
+        "**2026-09-19 29周目（ユーザー決定の再検証）**: 中間ゲート（8/27）と 8/28 に met だった C1a〜C1d・C2・C3・C5 を、その後の変更（C5 の met 以降だけで関係6ファイルに +460/−89 行）を踏まえて HEAD `803bed2` に当て直した。gate-verifier は7条件すべて met・overall ready（判定を覆す反例なし）。変異で確かめた範囲: C1b は偽 worker で例外・リトライ全滅・記録の書き出し失敗を注入、C1c は最新の記録を failed / running / 状態なし / 動画なしに書き換え、C2 は25工程で解決器を突き合わせて3種の変異、C3 は SHA を揃える・consumed=false・intermediates 欠落。残った指摘はうっかり型3件と範囲外5件で、D-36〜D-43 としてバックログに登録した。コストは約47万トークン・約33分"
+      ],
+      "axis": "pipeline_e2e",
+      "rationale": "**R1 で硬化したのは2つあるパイプラインの片方だった。** 2026-08-26 に両方を実走させて 本線を agents 側に決めた（invariants.mainline）。\n\n同時に、**モデル解決器が2つあって全工程で食い違う**ことが判明した。`model_config.json` の task_mapping は**段の名前**（\"standard\" / \"premium\"）を持つが、`model_governance._resolve_model()` はそれを生のまま返し、モデル ID として API に渡る:\n\n    404 NOT_FOUND: models/standard is not found for API version v1beta\n\n正しく解決するのは `model_policy.resolve()` だけで、使っているのは soul_feedback ほか2箇所。**製品の LLM 呼び出しは soul_feedback を除いてほぼ全部 404 している。**「21工程登録されているのに実走で1回しか呼ばれない」の原因はこれ。\n\nR2 の承認工程を先に作ると**承認する中身が無い画面**ができるので、順序としてここが先。",
+      "score_note": "**このフェーズは実現度を測り直す前提を作る。** R1 で実行層は開いたが、本線では LLM がほぼ全部 404 しており、いま pipeline_e2e を測ると『AI が働いていない状態』の数字が確定する。再監査（/vision-audit）は R1.5 の後に打つ（2026-08-26 ユーザー決定）",
+      "user_tasks": [
+        "【完了 2026-08-28 — C5 を output/testclips/2025-09-22_16-34-33.mp4（30分）で実測】**実運用に近い尺（10分前後）の実写素材を1本置く**（C5 の測定用）。置き場は `output/testclips/`、mp4・音声トラックつき。**顔が映っていて構わない**（このリポジトリは公開だが `output/` は gitignore なので履歴には入らない）。用意できたらファイル名を教えてください"
+      ],
+      "note": "正典は `roadmap.phases.R1.5` と同じ内容を指す。**台帳は1つ**（憲法第5条）",
+      "completed_at": "2026-09-19",
+      "gate": "2026-09-19 ユーザー承認（ゲート報告 → 選択肢つきのエスカレで『R2 に進む』）。gate-verifier は通算29周。C4・C6 に28周（C4b の今の条文で3周。28周目に C4a・C4b・C6 が met・overall ready）。29周目はユーザー決定で、中間ゲートと 8/28 に met だった C1a〜C1d・C2・C3・C5 を HEAD 803bed2 に当て直し、7条件すべて met・overall ready",
+      "result": "**10/10 met。** 証拠: CI run 35367812183（3490468・4ジョブ success。Python テストスイートは失敗0 — ログの集計行9つの合計で 10,642 passed・13 skipped）と run 35300775648（22ad3e0・4ジョブ success）。今の HEAD での実走2本（AI なし 20260918T162132616119-0000・AI あり 20260918T162232479754-0000、どちらも degraded・品質 88 / 89点）で成果物ゲート・AI の効果・2.5 系の依存がすべて緑。予算 R1.5-mainline は ¥88.28 / ¥1,000（上限見積もり。呼び出しはすべて無料枠の対象）。PR #80（C1・C2）と #81（C3〜C6）。積み残しは D-28〜D-43。**ゲート報告の証拠集めで、テストが実走の証拠を汚し・消していたのを見つけて直した**（3490468・D-29）",
+      "verification_rounds": 29
+    },
+    {
+      "title": "承認工程を必須にする（品質の担保 + D-16 の解消）",
+      "why": "**当初は『量産型判定への対策』として最優先に置いたが、2026-08-15 に格下げした** — 実写・人物出演の自動編集は YouTube が名指ししている類型から外れる（`revenue_goal.policy_risk`）。それでも承認工程には独立した価値がある: (1) D-16 は CRITICAL の未解決負債、(2) 出す前に人が見る工程が無いと品質が担保できない、(3) 証跡が残ること自体が保険になる。**優先度は R3 との比較でユーザーが決める**",
+      "budget_jpy": 1000,
+      "status": "completed",
+      "exit_criteria": [
+        {
+          "id": "R2-C1",
+          "met": true,
+          "verify": "python -m backend.revenue.approval_gate --gate",
+          "condition": "**承認していない動画は書き出せない**（承認フラグが無い状態で書き出しコマンドが exit 1）。D-16 / D-07 の完成。**承認の対象は品質改善ループを終えた後の動画**で、ループで合格したのに safe モードの書き出しが残ることはない（D-41。2026-09-19 ユーザー決定で条件に入れた）　**この条件でいう「書き出し」は、投稿できる完成品を作ること**（`vault-outputs/final`・`vault-outputs/shorts` への出力、または手動投稿用サイドカーを伴う出力）。プレビュー・中間生成物（merged / edited / 色補正の試作）は含まない — **承認の材料そのものなので、止めると本線が動かない**（2026-09-25 ユーザー決定。定義が無いと反証を無限に出せるため、`verification_policy` の規則4に沿って条件文を見直した）　**この条件が守るのは、本線・テスト・エージェントの「うっかり」で、承認の無い完成品が置き場に出ることである。**ローカルのファイルシステムを意図して細工する相手（代替データストリーム・競合の窓を狙った差し替え・実行記録の手書きなど）は対象外（2026-09-26 ユーザー決定。gate-verifier の反証が6周目で「本線が起こしうるうっかり」から「ファイルを細工する相手」へ移ったため、`verification_policy` の規則4に沿って守る範囲を条件文に書いた）",
+          "evidence": "gate-verifier 10周目（HEAD 06570e2）で met。一時の置き場で本物の CLI と RenderWorker を通し、承認なし --export rc=1・承認後 rc=0・置き場の監査 rc=0。docs/GATE_R2_INTERIM_C1-C3_20260926.md。**本物の置き場（vault-outputs）での --gate はローカルの宿題**（R2.5 の最初の実走で確かめる。2026-09-27 ユーザー決定でゲートを通した）"
+        },
+        {
+          "id": "R2-C2",
+          "met": true,
+          "verify": "python -m backend.revenue.approval_gate --trace <video_id>",
+          "condition": "承認の証跡が動画ごとに残る（いつ・どの案を・どう直して承認したか。**人が手を入れた差分**が見える）",
+          "evidence": "同上。--trace に時刻・承認者・人が直した差分（unified diff）・開示・書き出し"
+        },
+        {
+          "id": "R2-C3",
+          "met": true,
+          "verify": "python -m backend.revenue.approval_gate --gate",
+          "condition": "AI 生成の開示に必要なメタデータが出力に含まれ、**欠けていたら書き出しが止まる**",
+          "evidence": "同上。サイドカーの書き込みに ENOSPC を注入すると rc=1・完成品は捨てられる。置き場の監査も開示を求める"
+        },
+        {
+          "id": "R2-C5",
+          "condition": "**承認画面から、その提案がどのモデルで出たかが見え、その場で昇格を指示できる。** 不満 → 昇格 → やり直しが1画面で完結する。あわせて**なぜそのモデルになったか**（段の宣言どおりか、降格ならその理由 — 503・429 など）が実行記録に残り、承認画面から見える（D-39。2026-09-19 ユーザー決定で条件に入れた）",
+          "met": true,
+          "verify": "python -m backend.model_policy --show かつ実行記録（run.json）の降格の理由",
+          "evidence": "gate-verifier 5周目（HEAD eccaca4）で met。実ブラウザで 見る→1段上げる→やり直す→新しい実走が premium で採用1件 を1画面（docs/evidence/r2c5_verifier5_one_screen_20260926.png）"
+        }
+      ],
+      "limits": [
+        "**YouTube の判定そのものは再現できない。** ここで測るのは『こちらの作り方が量産型に見えないこと』であって、審査の合否ではない",
+        "開示ラベルの要否はコンテンツによる。**判定は人間が行う**（機械はメタデータの有無だけを見る）",
+        "**議長のバイパス（憲法 §9.3 の緊急時のスキップ）は作らない。** C1「承認していない動画は書き出せない」を字義どおりに保つため（2026-09-19 の設計判断）",
+        "**門は「動画を書き出す主体」に置いてある** — 本線（agents）・画面の書き出し経路・`RenderWorker` の3層。2026-09-24 の gate-verifier が `POST /api/shorts/render` で**承認ゼロの 1080x1920 mp4 を実生成**して反証したので、`/api/shorts/render`・`/api/video/process`・worker 直呼び（harness の `render_final`）を塞いだ（2026-09-25）。**塞いでいないのは凍結した基準実装（`backend/video_pipeline/`）だけ** — 検証用に CLI を残しているだけで投稿には使わない",
+        "**承認は CLI と承認画面（`GET /r2/approve`・R2-C5 PR3）から。** 画面は CLI と同じ関数（`approval_gate.approve`）を呼び、承認者と合成メディアの判断を人が入れる。`POST /api/pipeline/force-render` は 409 で承認の手順を案内するだけ（旧: 承認は CLI だけ。2026-09-26 に画面を足した）",
+        "**`export.json` が無い実走は「門を通らなかった」と判定する。** R2 より前の実走はすべてこの形なので、`--gate` は最新の1本しか見ない（成果物ゲートと同じ考え方）",
+        "**承認の後に生成物を手で書き換えられたら分からない。** 手動投稿用サイドカー（`*.youtube.json`）は `export.json` がパスしか持たないので、bool の開示が入った別物に差し替えれば `--gate` は通る（2026-09-24 の gate-verifier）。**意図的な回避なので塞がない**（`verification_policy` の規則2）",
+        "**人が直せるのは手動投稿用のメタデータだけ**（`working/youtube_metadata.json`）。字幕・構成・カット位置に人が手を入れた差分は承認の証跡に出ない（R2-C2 の範囲）",
+        "**開示は AI を使った工程の「宣言」から作る。** 実際には失敗した AI 呼び出しも「AI を使った工程」に載る（過大申告側なので安全方向）",
+        "**非推奨の複製（`backend/agents/_deprecated/`）は塞いでいない。** 門を持たない `RenderWorker` の複製があり、直接 execute すれば書き出せる（2026-09-25 の gate-verifier が実生成）。本番コードからは import されておらず、参照はカバレッジ用のテストだけ。`backend/video_pipeline/` と同じ扱いにする（2026-09-25 ユーザー決定）",
+        "**C1 の保証は置き場の監査で、静的な走査ではない**（2026-09-25 ユーザー決定）。`approval_gate --gate` が `final/`・`shorts/`（と、置き場の外でも手動投稿用サイドカーが隣にある mp4）の完成品を1本残らず承認に辿れるか確かめる — **書き方に依らず結果を見る**。置き場に置けるのは承認済みの完成品と、その付属物（`*.youtube.json`・`*.quality.json`）だけで、**入れ物（拡張子）は列挙しない**（5周目の反証で裏返した）。`backend/export_sites.py` の走査は**早期警報**で網羅を保証しない（gate-verifier 3周目が `subprocess.run`・`open().write`・`os.replace`・`Path.rename` で拾えないことを実証した）",
+        "**開発用の単発スクリプト（サーバに載っておらず投稿の経路ではないもの）は、書き方の点検の対象外。**`backend/fix_video_quality.py`・`backend/quick_check.py`・`backend/run_self_improvement_loop.py`・`backend/scratch/`・`run_official_pipeline.py` など。置き場に書けば置き場の監査が捕まえる",
+        "**置き場の監査は「置き場の外に完成品を書き、サイドカーも付けずに手で投稿する」使い方は見えない。**正典の定義ではそれは「書き出し」に当たらない（置き場でもサイドカー付きでもない）ので、C1 の範囲外",
+        "**実行記録を手で書けば、置き場の監査は「承認に辿れた」と判定しうる。**本物の承認がある実走なら `export.json` を手で書くだけで、無ければ提案・承認（開示つき）・書き出しの記録をすべて作り込めば通る。監査が確かめるのは、書き出しの記録がその提案の承認（指紋が一致し、開示がそろい、書き出しの後も変わっていない）を指していること。**意図的な回避なので塞がない**（gate-verifier 4周目の反例C・5周目の所見で文言を実態に合わせた。`verification_policy` の規則2）",
+        "**手動投稿用サイドカーを伴う出力は `vault-outputs/` とリポジトリ直下の `output/` の下だけを探す。**サイドカーのあるフォルダは置き場として扱い、直下の中身を全部問う（名前で結ばない）。それ以外の場所（利用者のデスクトップなど）に書かれた完成品は見えない",
+        "**「見ていないものは承認できない」を機械が保証するのは、プレビューが実在し指紋が一致する提案でないと承認できない、までである。**人が実際に見たかどうかは保証できない（エージェントも CLI で `--approve` を打てる）。承認者は `--by` で必ず書き、**既定値で埋めない**（2026-09-25 ユーザー決定）。2026-09-24〜25 の承認5本はエージェント（Claude Code）が疎通確認で行ったもので、記録上はユーザーの名前になっている — `backend/config/approval_annotations.json` に注記し、`--trace` が証跡に出す",
+        "**NTFS の代替データストリームに入れた動画は、置き場の監査から見えない**（承認済みの動画の `:stream` に未承認の動画を入れる。gate-verifier 6周目の I3）。ファイルシステムを意図して細工する相手は C1 の守る範囲の外（条件文に宣言済み）",
+        "**門の確認と書き出しの間の窓**は、書き出しの前後でプレビューの指紋が同じかを見て狭めた（途中で変われば書いたものを捨てる）。ただし見直しの基準は**門の直後に取った指紋**で、提案の指紋ではない — 門の確認と最初の指紋の間の差し替え（A→B）や、確認の前後で元に戻す差し替え（A→B→A）は見えない。意図して窓を狙う相手は守る範囲の外（gate-verifier 7周目の L1 で文言を実態に合わせた）",
+        "**承認済みの完成品の隣に、別の名前の付け方の付属物（中身は正しい JSON）を足しても緑。**付属物は名前と JSON であることだけを見る。宣言済みの「承認後のサイドカー差し替え」の延長（gate-verifier 7周目の L2）",
+        "**書き出しを途中で止める（Ctrl-C・SIGINT）と、取った名前が完成品として残ることがある。**`RenderWorker` は名前を取った後、成功しなければ finally で消すが、本番品質のレンダリングは `run_in_executor` のスレッドで動くので、止めた後もスレッドが走り続けてロゴ重畳の `shutil.move` が名前を作り直す（gate-verifier 9周目の M1）。スレッドは Python から止められない。残ったファイルは承認に辿れないので**置き場の監査が赤で捕まえる**（安全側）",
+        "**`RenderWorker` の門は `ctx.run_dir` の承認を見るが、`ctx.preview_path` がその承認のプレビューかどうかは見ない。**本番の呼び出し元（coordinator の書き出し）は提案から文脈を組み立てるので一致する。worker を直接呼び、書き出し済みの実走と別の動画を渡せば書けるが、承認に辿れないので**置き場の監査が赤で捕まえる**（gate-verifier 9周目の M2。worker 単体のテスト数十本が承認の fixture と別のプレビューを使っており、門を足すと全部の移し替えになるため、C1 の保証は置き場の監査に置く — limits #11）",
+        "**承認済みの完成品の隣のサイドカーの開示は、形がそろっていれば承認の開示と一致するかを見ない。**合成メディアの判断を手で書き換えても置き場の監査は緑（gate-verifier 10周目の範囲外の所見）。書き手は常に承認の開示を書くのでうっかりでは起きない — #7（承認後のサイドカー差し替え）の延長",
+        "**並列に走る工程（Preview / YouTubeOpt / QualityGate を asyncio.gather で並べる箇所）では、台帳の行は位置だけで工程に割り当てる。** `calls` / `models_observed` / `fallbacks` は `caller` を見ないので、並列の相手（`quality_gate_ai` など）の呼び出しや降格が隣の工程の欄に載りうる（R2-C5 検証1周目の範囲外の所見。R1.5 からの性質で、D-39 より前から）。工程ごとの `caller` で絞るのは後送",
+        "**工程の途中で無料枠の使用率が閾値を超えると、実際には動いていない降格が記録に載りうる。** `_resolve_model` の事前の枠チェックは呼ばれるたびに降格を記録するので、宣言どおりに1回呼んだ後に同じ工程内でもう一度解決すると（ProofreadWorker の出口の `_get_current_model()`）、`fallbacks` に quota_precheck の行が載る。proxy 経路は使用率を数えないので、工程の途中で閾値を跨ぐには別の経路（`model_governance.call`・フック・別プロセス）が要る（R2-C5 検証2周目の M1・軽微）",
+        "**deprecated の差し替えで実際のモデルが変わった場合は「実測が宣言と違う（理由の記録なし）」になる。** 差し替えという理由は台帳に載せていない（R2-C5 検証2周目の M3・軽微。`validate_and_correct` は実行時に置換するだけ）",
+        "**スタブ／一部スタブの印は、worker がその実走で新しく積んだ `skipped_features` / `warnings` から拾う。** 実行前の ctx にすでに同じ文字列があると（ctx を使い回した場合）、同じ worker がもう一度積んでも印が立たない。本線は実走ごとに ctx を作るので現実の経路は無い（R2-C5 検証3周目の m2・軽微）",
+        "**「採用 N 件」は工程が採用した AI の出力の件数であって、提案（プレビュー）まで届いた件数ではない。** 後段のローカル工程が落とすと画面は「宣言どおり（採用 N 件）」のまま: (a) 字幕の焼き込みが全部失敗すると `smart_cut_engine._burn_subtitles_ffmpeg` は字幕なしの動画をコピーして成功扱いにし、`_subtitle_burn_failed.flag` を書くが誰も読まない（記録にも画面にも出ない — 人がプレビューを見れば気づける）、(b) SmartCut が AI の直した区間を切り落とす（編集判断で正常）。どちらも AI の応答を捨てたのではなく後段が落とす別の類（R2-C5 検証5周目の L-a・L-b。2026-09-26 ユーザー決定「別の類は limits に宣言して先へ」）",
+        "**「中身のある鍵」は値が空かどうかでしか見ない**（YouTube 最適化の `ai_accepted`）。空文字だけのリスト・null・\"none\" も数える。壊れた出力がそのまま提案に届く経路で、「届いていないのに宣言どおり」の類ではない（5周目の m-1・軽微）。バッチの中で一部の項目だけ捨てた場合の分母（何件中か）も画面に出ない（m-2）。`ai_accepted` の鍵が無い古い実走は「採用の証拠なし（件数を報告しない工程）」と出る（m-3・保守側）"
+      ],
+      "gates": [
+        "G1",
+        "G2"
+      ],
+      "assumptions": [
+        "承認する中身（AI の編集判断）が R1.5 で成果物に届いている。**届いていなければ『捨てられる提案を承認する画面』になる**",
+        "D-16 / D-07（Progressive Preview 承認フロー）の未実装部分が、承認工程の土台として使える（**未検証**。着手時に1回動かして確かめる） → **2026-09-19 に1回動かして確かめた — 崩れた**。承認の状態は ProgressiveReviewPlugin の辞書だけで、実走ごとに分かれず再起動で消える／採点の前は保留が0件になり、何も見ていないのに全部承認済みと読める／本線（agents の coordinator）の書き出しは承認を一切見ていない／/api/review は未登録で 404（D-23）。使えるのは段階の分け方と段階ごとのレポートの生成だけ。**承認の記録と書き出しの門は新しく作る**（docs/specs/2026-09-19-r2-approval-design.md）"
+      ],
+      "started_at": "2026-09-19",
+      "budget_id": "R2-approval",
+      "budget_note": "ユーザー承認 ¥1,000（2026-09-19）。**見込みは数十円〜数百円（上限見積もり）** — 30秒素材の AI あり実走は1本あたり上限見積もり ¥0.3〜¥4.6（段と降格で変わる）で、呼び出しはすべて無料枠の対象。pro 昇格が要ると判断した時点で別途承認を取る（憲法第3条）",
+      "condition_notes": [
+        "**2026-09-19 のユーザー決定（R2 の定義）**: R2-C4（テンプレ度）を R3 へ移した（R3-C5）。D-41 を R2-C1 に、D-39 を R2-C5 に入れた。D-43（工程表示が running のまま）と D-28（C4b の90点の盲点）は条件にせずバックログで扱う。予算 ¥1,000。軸は ux_guarantee_owner（再監査の重み×余地が最大の 750）",
+        "**2026-09-25 のユーザー決定（中間ゲート1・2周目の反証を受けて）**: R2-C1 の条文に「書き出し」の定義を足した（完成品のみ。プレビュー・中間物は対象外）。網羅は手作業ではなく走査ゲートで担保する。`_deprecated` の門なし複製は limits に宣言。`render_mode` がラベルだけの件は D-47 に登録して先へ進む",
+        "**2026-09-25 のユーザー決定（中間ゲート3・4周目の反証を受けて）**: C1 の保証は**置き場の監査**（`approval_gate --gate` が完成品の置き場を1本残らず承認に辿る）とし、静的な走査は早期警報に格下げした。置き場にあったテストの偽物55本は隔離（消さない）、門の前の本物20本は基準線に記録。**見ていないものは承認できない** — プレビューが無い提案は承認も書き出しもできず、素材の指紋を提案に残して書き出しの前に照合する（プレビューが落ちた実走は直して走り直す。T-022 の退避で書き出す道は閉じた）。gate-verifier の5周目を1回だけ回す",
+        "**2026-09-26 のユーザー決定（中間ゲート6周目の反証を受けて）**: うっかり型の U1（置き場の取り違えで緑に倒れる）・U2（サイドカーの名前の付け方）・U3（書き手に残っていた T-022 の退避）を塞ぎ、安い I1（付属物の名前をかぶせる）・I2（リンク）・I4（末尾ドットの名前）も塞いだ。I3（代替データストリーム）は limits に宣言。**守る範囲を条件文に書いた** — 本線・テスト・エージェントのうっかりを防ぎ、ファイルを意図して細工する相手は対象外。gate-verifier の7周目を回す",
+        "**2026-09-26 のユーザー決定（中間ゲート7周目の反証を受けて）**: 範囲内の F1（名前の違うサイドカーと未承認の動画が同じフォルダにあると緑）は**サイドカーのあるフォルダを置き場として扱う**（名前で結ばない）で、F2（承認済みの書き出しを同じ秒に並べると完成品の名前が衝突する）は**完成品とプレビューの名前を実走ごとに一意にし、名前を排他的に取り、同じ実走の二重書き出しを印で排他する**で、どちらも類ごと塞いだ。範囲外の L1・L2 は limits の文言を実態に合わせた。gate-verifier の8周目を回す",
+        "**2026-09-26（クラウド・中間ゲート9周目の反証を受けて）**: C1・C2 は met（本物の置き場での `--gate` はローカルで確かめる）。C3 は範囲内の C3-1（開示のサイドカーの書き込みが I/O で落ちても書き出しが completed で終わり、開示の無い完成品が置き場に残る。次の実走を書き出すと `--gate` が緑に戻る）で not_met。**書き手と結果の両側で塞いだ** — 書き出しはサイドカーを書いた後に開示を確かめ、欠けていたら完成品を捨てて失敗で閉じる（`export.json` を書かない）。置き場の監査は、承認に辿れる完成品にも**隣に開示つきのサイドカーがあること**を求める。軽微な M3（`--gate` の文言がサイドカーの欠けを「開示の判断が無い」と取り違える）も直した。M1・M2 は安全側なので limits に宣言した。§6 の事前承認で gate-verifier の10周目を回す",
+        "**2026-09-26（クラウド・中間ゲート10周目）**: gate-verifier が **C1・C2・C3 とも met**（overall: ready。範囲内の反証なし）。一時の置き場で本物の CLI と本物の `RenderWorker`（ffmpeg）を通して確かめた。**本物の置き場（`vault-outputs/`・`output/runs/`）での `--gate` exit 0 はローカルで確かめる** — 10周目の注記: 開示のサイドカーの無い承認済みの完成品が本物の置き場にあると、監査の強化で赤になる。範囲外の1件を limits に宣言。軽微な m1（途中まで書けたサイドカーが残る）・m2（壊れた JSON のサイドカーで `--gate` が例外で落ちる）は安全側で、積み残し。`met` は本物の置き場の確認の後に立てる（ユーザーの判断）",
+        "**2026-09-26（クラウド・M1 = R2-C5）**: PR1 で D-39（降格の理由を `run.json` の `fallbacks` / `model_reason` に）、PR2 で読み取り API と依存なしの承認画面（`/r2/approve`・Playwright で確認）、PR3 で画面からの承認（人が直す現物の保存 → 差分が承認に残る → CLI と同じ門）。証拠は `docs/evidence/r2c5_*.png`。PR4 で工程ごとの「1段上げる」（見積もり → 理由 → `model_policy.escalate`。課金の段は予算が無ければ 402）と「同じ素材でやり直す」（`pipeline_router.start_pipeline` を呼び、`rerun.json` と inputs.session_id で前後を結ぶ）。残るは gate-verifier",
+        "**2026-09-26（クラウド・R2-C5 gate-verifier 1周目）**: not_met。範囲内 U1（事前の枠チェックでの降格が記録されず「宣言どおり」になる）・U2（全段 503 で一度も呼べなかった工程が「宣言どおり」になる）を塞いだ — `_resolve_model` の枠枯渇の降格も台帳に載せ、`model_reason` を fallback → mismatch → unverified → declared の順で決め、画面と `--trace` は実際に動いたモデルを出す。範囲外（並列工程の割り当て）は limits #23。2周目を回す",
+        "**2026-09-26（クラウド・R2-C5 gate-verifier 2周目）**: not_met。U1・U2 は塞がったことを実物（枠枯渇の降格・全段 503・実行時の 503）で確認。範囲内 R1（呼び出しは成功したが応答を捨ててスタブで success にした工程が「宣言どおり」）を塞いだ — coordinator が `skipped_features` に積まれた AI の印（AI校閲／YouTube最適化）を見て工程に `ai_skipped` を立て、`model_reason` は stub が最優先。画面と `--trace` は「スタブ（この提案はこのモデルが出したものではない）」と出し、画面に提案の skipped_features も出す。軽微 M1・M3 は limits #24・#25、M2（`model_governance.call()` が guard を通らず台帳に出ない — quality_gate_ai が AI を効かせた時点で「未検証」と誤表示・課金の絞り口の外）は D-49 に登録。§6 の事前承認で3周目を回す（条件文は変えない）",
+        "**2026-09-26（クラウド・R2-C5 gate-verifier 3周目）**: not_met。範囲内 P1（校閲の応答を JSON として解析できず全バッチを捨てても「宣言どおり」）を塞いだ — `ai_proofreader` は list でない応答も失敗に数え、`ProofreadWorker` は全バッチ失敗なら「AI校閲(Gemini)」を積む（stub）。一部だけ失敗（警告に印）は coordinator が `ai_partial` を立て `model_reason: partial`（一部スタブ）。画面は提案の warnings も出す。m2 は limits #26。§6 の事前承認で4周目を回す（条件文は変えない — 反証は3周とも同じ類「AI の出力が提案に届いていないのに宣言どおり」で、経路ごとに塞いでいる。次に同じ類が出たら条件文か作りを見直してユーザーへ）",
+        "**2026-09-26（クラウド・R2-C5 gate-verifier 4周目）**: not_met。同じ類（AI の出力が提案に届いていないのに「宣言どおり」）の3例目 R4-1（校閲の応答がリスト形で中身を全部捨てた — バッチ内の番号で答えた2バッチ目など）。塞いだ: **採用できた項目がゼロのバッチは失敗に数える**（形に依らない規則。空リスト・鍵違い・範囲外・dict でない、すべて同じ扱い）。m3（全バッチ失敗の警告が「枠制限」と決めつけていた）も直した。m1（YouTubeOpt が dict なら鍵が違っても採用）・m2 は軽微。**同じ類が3周続いたので、5周目に入る前にユーザーへ**（条件文か作りの見直し — 選択肢つき）",
+        "**2026-09-26 のユーザー決定（R2-C5・4周目の後）**: 作りを変えてから5周目。**「宣言どおり」は断定ではなく証拠で決める** — 工程が採用した AI の出力の件数（`ai_accepted`）を記録に残し、ゼロなら経路に依らず stub、報告しない工程は「採用の証拠なし」と表示する。校閲は `accepted_items`（採用した項目数）、YouTube 最適化は中身のある鍵の数。次に別の類の反証が出たら limits に宣言して先へ進む",
+        "**2026-09-26（クラウド・R2-C5 gate-verifier 5周目）**: **met（overall: ready）**。4周目までの反証はすべて塞がっていることを実物で再確認（校閲の3経路・バッチ内の番号・429 の降格）。実ブラウザで「見る → 1段上げる → 同じ素材でやり直す → 新しい実走が premium で採用 1 件」まで1画面で通った（scratchpad/v5/ui.png）。範囲内の反証なし。範囲外 L-a・L-b は limits #27、軽微 m-1〜m-3 は #28。R2-C5 の `met` を立てる（C1〜C3 は本物の置き場の確認がローカルに残るので据え置き）"
+      ],
+      "intermediate_gate": {
+        "_comment": "**C1〜C3 の後で一度止めてゲート報告を出す**（2026-09-19 ユーザー決定）。前提が崩れて R2 が想定より大きくなったため。C1〜C3 は CLI とファイルで完結する。承認画面（C5）に進むか、R3 を先にするかは中間ゲートで決める",
+        "after": [
+          "R2-C1",
+          "R2-C2",
+          "R2-C3"
+        ],
+        "decided_at": "2026-09-19"
+      },
+      "id": "R2",
+      "axis": "ux_guarantee_owner",
+      "note": "**2026-09-19 に着手。** 先に再監査（58.55%・docs/vision_audit_20260919.md）を終え、終了条件・軸・予算をユーザーと決めた。積み残しのうち R2 で扱うもの: D-41（R2-C1）・D-39（R2-C5）・D-43・D-28（バックログ）。R2 の前提『D-16 / D-07 の未実装部分が承認工程の土台として使える』は未検証 — 着手時に1回動かして確かめる ／ 2026-09-19: 前提を確かめたら崩れていた（承認の土台はほぼ使えない）。ユーザー決定で **C1〜C3 の後に中間ゲート**を置く。設計 docs/specs/2026-09-19-r2-approval-design.md・計画 docs/plans/2026-09-19-r2-approval-c1-c3.md",
+      "completed_at": "2026-09-27",
+      "gate": "ユーザー承認 2026-09-27（選択肢: 「通して R2.5 へ進む」）。ゲート報告 docs/GATE_R2_20260926.md。同時に raw の保管場所＝Cloudflare R2 無料枠、憲法の第1回仕分け表を承認",
+      "result": "本線は提案で止まり、承認（CLI と画面の同じ門）→ 書き出し → 置き場の監査。証跡・開示・工程ごとのモデルと理由（採用件数で決める）・昇格とやり直しが入った。PR #85（24コミット）・#86（14コミット）。課金 ¥4.71 / ¥1,000",
+      "verification_rounds": {
+        "C1-C3": 10,
+        "C5": 5,
+        "note": "C5 の2〜4周目は同じ類（AI の出力が提案に届いていないのに宣言どおり）。ユーザー決定で作りを変えて5周目 met"
+      }
     }
   ],
   "revenue_goal": {
@@ -1045,167 +1731,18 @@
     "decided_at": "2026-08-15",
     "decided_by": "ユーザー（収益化から引き直す・承認工程を必須にする・予算¥3,000・停止規則）",
     "order": [
-      "R1.5",
-      "R2",
+      "R2.5",
       "R3",
       "R4",
       "R5"
     ],
     "phases": {
-      "R1.5": {
-        "title": "本線を一本化し、AI の出力を成果物に届かせる",
-        "why": "**R1 で硬化したのは2つあるパイプラインの片方だった。** 2026-08-26 に両方を実走させて 本線を agents 側に決めた（invariants.mainline）。\n\n同時に、**モデル解決器が2つあって全工程で食い違う**ことが判明した。`model_config.json` の task_mapping は**段の名前**（\"standard\" / \"premium\"）を持つが、`model_governance._resolve_model()` はそれを生のまま返し、モデル ID として API に渡る:\n\n    404 NOT_FOUND: models/standard is not found for API version v1beta\n\n正しく解決するのは `model_policy.resolve()` だけで、使っているのは soul_feedback ほか2箇所。**製品の LLM 呼び出しは soul_feedback を除いてほぼ全部 404 している。**「21工程登録されているのに実走で1回しか呼ばれない」の原因はこれ。\n\nR2 の承認工程を先に作ると**承認する中身が無い画面**ができるので、順序としてここが先。",
-        "budget_jpy": 1000,
-        "budget_note": "ユーザー承認 ¥1,000（2026-08-26）。**見込みは ¥0** — 無料枠3段で足りる。呼び出し数は増えるが Flash 系の無料枠（約1,500 RPD / 15 RPM）の内側。**pro 昇格が要ると判断した時点で別途承認を取る**（憲法第3条）",
-        "status": "in_progress",
-        "exit_criteria": [
-          {
-            "id": "R1.5-C1a",
-            "condition": "**本線の実走の記録が、そのまま再開材料になっている。** 工程・使ったモデル（段の名前ではなく実モデル ID）・失敗の原因・再開に要る入力が、最新の実走の記録に残っている",
-            "verify": "python -m backend.revenue.artifact_gate --gate",
-            "met": true
-          },
-          {
-            "id": "R1.5-C1b",
-            "condition": "**動かなかった工程を成功に数えない。** 例外・Hook 拒否・記録の書き出し失敗・リトライ全滅のいずれで工程が結果を返さなくても `completed` にならず、落ちた工程が実行記録に残る。判定は**最後の試行**で行う（リトライで通ったものは失敗に数えない）",
-            "verify": "pytest backend/tests/test_pipeline_stage_failures.py backend/tests/test_agents_run_record.py",
-            "met": true
-          },
-          {
-            "id": "R1.5-C1c",
-            "condition": "**成果物ゲートが赤い実走を FAIL にする。** 最新の実走が `failed` / 動画を作っていない / 状態を判定できないとき、`--gate` は exit 0 を返さない。判定も動画も**最新の1本**で行う（過去の動画で緑にしない）。`degraded` は FAIL にしないが出力に必ず現れる（2026-08-27 ユーザー決定）。**PASS することではなく、赤を落とせることを条件にする**",
-            "verify": "pytest backend/tests/test_revenue_artifact_gate.py",
-            "met": true
-          },
-          {
-            "id": "R1.5-C1d",
-            "condition": "**本線が agents 側に一本化されている。** 本線の記録に対する再開の案内が agents 側の入口を指し、「実キーで動かす唯一の入口」を名乗る場所が1つしかない。`video_pipeline` は凍結した基準実装として残す",
-            "verify": "pytest backend/tests/test_run_record.py backend/tests/test_agents_run_record.py",
-            "met": true
-          },
-          {
-            "id": "R1.5-C2",
-            "condition": "**モデル解決器が1つになっている。** 全 task で `model_governance._resolve_model()` と `model_policy.resolve().model` が一致し、段の名前がモデル ID として API に渡らない。**食い違いが残っていたら FAIL する**",
-            "verify": "python -m backend.model_policy --audit",
-            "met": true
-          },
-          {
-            "id": "R1.5-C3",
-            "condition": "**AI の出力が成果物に届いている。** AI を効かせた場合と効かせない場合で成果物が異なることが機械判定できる（SHA256 が一致しない）。生成されたのに使われていない中間成果物の件数が実行記録に出て、**0 でなければ成果物ゲートが FAIL する**",
-            "verify": "python -m backend.revenue.artifact_gate --gate",
-            "met": false
-          },
-          {
-            "id": "R1.5-C4",
-            "condition": "**依存機能を1つずつ実際に動かした記録がある**（投稿・チャンネル統計・品質スコア・retention 分析）。動かないものは**偽の success を返さないように直っている** — `youtube_uploader.upload_video()` の placeholder_video_id、`admin_channel_router` の固定値（watch_time_hours: 15200 等）、常に 0.0 になる quality_score、`[STUB]` の retention 分析",
-            "verify": "docs/ 配下の実走記録",
-            "met": false,
-            "decision": "**youtube_uploader.upload_video() は未実装として失敗させる**（2026-08-26 ユーザー決定）。呼ばれたら明示的に例外で止める。投稿の自動化は R5 で最後尾、当面は手動投稿という既定方針に合わせる。実装も削除もしない — 削除は呼び出し元（ルーター・UI）に連鎖するため"
-          },
-          {
-            "id": "R1.5-C5",
-            "condition": "**AI が効いた状態で1本あたりの原価と所要時間が測り直され、無料枠に収まるかが判定されている。**1日に何本作れるかが RPD / RPM の両方から出る。R4 の総額試算はこの数字を使う（R1 の ¥0.45 は AI が働いていない状態の数字なので使わない）",
-            "verify": "python -m backend.cost_guard --status",
-            "met": false,
-            "decision": "**実運用に近い尺（10分前後）の実写素材で測る**（2026-08-26 ユーザー決定）。30秒クリップだと1日に何本作れるか（RPD/RPM）の答えが現実的にならないため。素材はユーザーが用意する（user_tasks）"
-          },
-          {
-            "id": "R1.5-C6",
-            "met": false,
-            "verify": "python -m backend.model_policy --sunset",
-            "condition": "**2026-10-16 に提供終了する 2.5 系への依存が、本番の実行経路から消えている。** `--sunset` が段・実行記録・**本番モジュール**のいずれにも 2.5 系が無いことを示し、残った参照（テスト・アーカイブ・到達不能な経路）は本番と区別して数えられている。区別できないうちは FAIL する"
-          }
-        ],
-        "limits": [
-          "**動画の良し悪しは判定しない。** ここで示すのは『AI の出力が成果物に到達している』ことであって、その提案が良い提案かどうかではない（品質の担保は R2）",
-          "**字幕の質は対象外。** MeCab 辞書が無く行分割が劣化する問題と、Whisper の固有名詞崩れは別軸",
-          "**投稿の自動化は対象外**（R5）。ここでやるのは偽の success を止めることだけ",
-          "**video_pipeline は凍結する。** 検証用の基準実装として残すが、機能追加はしない",
-          "**解決器の一致を保証する範囲は `model_policy` と `model_governance` の2者**（R1.5-C2 の検証で確定）。`backend/model_registry.py:99-101` の ImportError フォールバックは段の名前を生で返しうるが、到達には `backend/` が sys.path に無いことが要り、その状態では本線が import 時点で落ちる。塞がない",
-          "**突き合わせるのは宣言と deprecated 差替まで**（R1.5-C2 の検証で確定）。枠枯渇による降格は設計どおりの動きなので食い違いに数えない。`fallback_chain` の値はすべて実モデル ID で、段の名前は入っていない",
-          "**記録を閉じる経路の外側は保証しない**（R1.5-C1b の検証で確定）。`_notify` / `_ws_broadcast` / `verify` / `_fire_post_hook` に例外を上げるコールバックを**外から差した**場合、`execute()` ごと抜けて記録が `running` のまま残る。本番の注入元（`pipeline_router` / `PipelineWSManager` / `hook_system`）はいずれも例外を握るので到達しない。塞がない",
-          "**記録そのものが書けない場合は保証の外**（R1.5-C1b の検証で確定）。`_record_dead_stage` の書き出しが失敗すると `stages` の行は欠ける（`health.failed_stages` には残る）。記録は実行を止めない側に倒してあるので、これは設計どおり"
-        ],
-        "cost_note": "**呼び出し数が増える。** R1 は1本あたり Gemini 1回だったが、提案の反映・テロップ配置・校正が入ると工程ごとに呼ぶことになる。無料枠の RPD を食い切らないかを実測で見る",
-        "gates": [
-          "G1"
-        ],
-        "assumptions": [
-          "解決器を直せば、404 していた工程がそのまま動く（**未検証**。直して実走で確かめる）",
-          "AI が全工程で働いても無料枠（約1,500 RPD / 15 RPM）に収まる（**未検証**。R1.5-C5 で測る）",
-          "agents 側の worker は本物である（render_worker が実際に ffmpeg を叩くことは確認済み。他の worker は未検証）",
-          "2.5系の参照 71箇所は、解決器の統一で触る箇所と重なっている（**未検証**。重ならなければ別作業として切り出す）"
-        ],
-        "started_at": "2026-08-26",
-        "intermediate_gate": {
-          "_comment": "**C1+C2 で一度止めてゲート報告を出す**（2026-08-26 ユーザー決定）。本線一本化と解決器統一は前提工事で、ここが崩れると C3〜C5 の作業が丸ごと無駄になる。404 が止まった実走を見てから後半へ進む",
-          "after": [
-            "R1.5-C1",
-            "R1.5-C2"
-          ],
-          "decided_at": "2026-08-26"
-        },
-        "budget_id": "R1.5-mainline",
-        "condition_notes": [
-          "**R1.5-C1 は 2026-08-27 に4つへ分割した**（ユーザー決定）。旧 C1 は「一本化／記録／握り潰さない／成果物ゲートが PASS する」を1条件に束ねており、gate-verifier の2周をここで使い切った。**最後の節が形として間違っていた** — 「ゲートが PASS すること」を条件にすると**ゲートを弱くするのが最短の達成手段**になり、実際そうなっていた（`--gate` が `status: failed` を一度も見ておらず、動画も全 run から集めていた）。C1c で「赤を FAIL にできること」に書き換えたので基準は下がっていない。旧 C1 の判定は not_met のまま歴史に残す"
-        ]
-      },
-      "R2": {
-        "title": "承認工程を必須にする（品質の担保 + D-16 の解消）",
-        "why": "**当初は『量産型判定への対策』として最優先に置いたが、2026-08-15 に格下げした** — 実写・人物出演の自動編集は YouTube が名指ししている類型から外れる（`revenue_goal.policy_risk`）。それでも承認工程には独立した価値がある: (1) D-16 は CRITICAL の未解決負債、(2) 出す前に人が見る工程が無いと品質が担保できない、(3) 証跡が残ること自体が保険になる。**優先度は R3 との比較でユーザーが決める**",
-        "budget_jpy": 0,
-        "status": "blocked_by_R1",
-        "exit_criteria": [
-          {
-            "id": "R2-C1",
-            "met": false,
-            "verify": "python -m backend.revenue.approval_gate --gate",
-            "condition": "**承認していない動画は書き出せない**（承認フラグが無い状態で書き出しコマンドが exit 1）。D-16 / D-07 の完成"
-          },
-          {
-            "id": "R2-C2",
-            "met": false,
-            "verify": "python -m backend.revenue.approval_gate --trace <video_id>",
-            "condition": "承認の証跡が動画ごとに残る（いつ・どの案を・どう直して承認したか。**人が手を入れた差分**が見える）"
-          },
-          {
-            "id": "R2-C3",
-            "met": false,
-            "verify": "python -m backend.revenue.approval_gate --gate",
-            "condition": "AI 生成の開示に必要なメタデータが出力に含まれ、**欠けていたら書き出しが止まる**"
-          },
-          {
-            "id": "R2-C4",
-            "met": false,
-            "verify": "python -m backend.revenue.similarity --gate",
-            "condition": "**動画間の類似度（テンプレ度）が機械的に測れ**、閾値を超えたら警告が出る（構成・ナレーション・サムネの3面で測る）"
-          },
-          {
-            "id": "R2-C5",
-            "condition": "**承認画面から、その提案がどのモデルで出たかが見え、その場で昇格を指示できる。** 不満 → 昇格 → やり直しが1画面で完結する",
-            "met": false,
-            "verify": "python -m backend.model_policy --show"
-          }
-        ],
-        "limits": [
-          "**YouTube の判定そのものは再現できない。** ここで測るのは『こちらの作り方が量産型に見えないこと』であって、審査の合否ではない",
-          "開示ラベルの要否はコンテンツによる。**判定は人間が行う**（機械はメタデータの有無だけを見る）"
-        ],
-        "gates": [
-          "G1",
-          "G2"
-        ],
-        "assumptions": [
-          "承認する中身（AI の編集判断）が R1.5 で成果物に届いている。**届いていなければ『捨てられる提案を承認する画面』になる**",
-          "D-16 / D-07（Progressive Preview 承認フロー）の未実装部分が、承認工程の土台として使える（**未検証**。着手時に1回動かして確かめる）"
-        ]
-      },
       "R3": {
         "title": "投稿して、収益化の現在地と残量を計測する",
         "why": "収益化は外部の実績で決まる。**測っていない状態で走り続けない。** 期限（2027-02-01）に対する必要ペースが出れば、以降の判断が数字でできる",
         "budget_jpy": 0,
         "budget_note": "YouTube Data API / Analytics API は無料枠。Gemini は使わない想定",
-        "status": "blocked_by_R2",
+        "status": "blocked_by_R2.5",
         "exit_criteria": [
           {
             "id": "R3-C1",
@@ -1230,6 +1767,12 @@
             "met": false,
             "verify": "python -m backend.revenue.channel_state --retention <video_id>",
             "condition": "1本あたりの視聴維持率が取得でき、**改善の対象が特定できる**（どこで離脱しているか）"
+          },
+          {
+            "id": "R3-C5",
+            "met": false,
+            "verify": "python -m backend.revenue.similarity --gate",
+            "condition": "**動画間の類似度（テンプレ度）が機械的に測れ**、閾値を超えたら警告が出る（構成・ナレーション・サムネの3面で測る）（**2026-09-19 に R2-C4 から移した** — サムネイルが未実装で3面のうち1面が測れず、複数本の動画がそろうのは投稿が始まる R3 から。ユーザー決定）"
           }
         ],
         "limits": [
@@ -1238,7 +1781,7 @@
         "gates": [
           "G3"
         ],
-        "note": "**投稿の自動化は R5 に移した**（2026-08-26 ユーザー決定）。収益化に必要なのは『動画が投稿されること』であって『システムが投稿すること』ではないので、当面は手動で投稿する。R3 に残るのは YouTube Data API の**読み取りだけ**（チャンネル統計）。OAuth + resumable upload の塊が丸ごと後ろに回る",
+        "note": "**投稿の自動化は R5 に移した**（2026-08-26 ユーザー決定）。収益化に必要なのは『動画が投稿されること』であって『システムが投稿すること』ではないので、当面は手動で投稿する。R3 に残るのは YouTube Data API の**読み取りだけ**（チャンネル統計）。OAuth + resumable upload の塊が丸ごと後ろに回る ／ 2026-09-26: 計画書の M3（C1〜C4）と M4（C5・D-48・見出し）に対応。G4 の到達確率を初回の pace で実数にする（見直し点 V2）",
         "assumptions": [
           "YouTube Data API の読み取りだけで G3 が満たせる（投稿は手動）",
           "`admin_channel_router` の現在の実装は**固定値を返す偽物**なので、土台にならない（確認済み）"
@@ -1279,7 +1822,8 @@
         ],
         "assumptions": [
           "R1.5-C5 で測り直した原価が、必要本数を掛けても予算内に収まる（**未検証**）"
-        ]
+        ],
+        "note": " ／ 2026-09-26: 計画書の M5。4週の運用で G2。ゲートで憲法の第2回改訂（V3）"
       },
       "R5": {
         "title": "投稿を自動化する",
@@ -1308,6 +1852,96 @@
         ],
         "limits": [
           "**Google の OAuth 審査は範囲外。** 自分のチャンネルに投稿するだけなら審査は要らない想定だが、一次情報の確認は着手時に行う"
+        ],
+        "note": " ／ 2026-09-26: 計画書の M7。M6（feature_gaps: B ロール・サムネ・BGM）の後"
+      },
+      "R2.5": {
+        "title": "G1: raw 4本を結合した1本目（結合＋カット＋字幕）",
+        "why": "出せる物が無ければ何も始まらない（G1）。承認工程（R2）の上に、**人に見せられる完成品**を1本置く。以降の機能（見出し・Shorts・B ロール・サムネ・BGM）は動く1本に順次足す進化型",
+        "budget_jpy": 1000,
+        "budget_note": "18分素材 × 数回の実走（Gemini 音声入力＋Flash 系）。無料枠なら実費 ¥0 の見込み。上限は計画書 §4 の M2 枠",
+        "status": "in_progress",
+        "exit_criteria": [
+          {
+            "id": "R2.5-C1",
+            "met": true,
+            "verify": "python -m backend.revenue.approval_gate --gate",
+            "condition": "raw 4本を結合した素材（約18分）から、**承認済みの完成品**が置き場に出る（`--gate` exit 0）。人が見て『見せられる』と言える",
+            "rejudged_2026_11": {
+              "date": "2026-11-10",
+              "judgement": "達成（北原さんの目視）",
+              "evidence": "v61（2026-10-20）と v62 ロゴなし（2026-10-23）の確認用360pが Drive の 40_完成 に置かれ、北原さんが目視OK（qc_ledger.json・md5 つき）。承認した編集は edit_lock で固定済み",
+              "remaining": "`approval_gate --gate` は今回のクラウドでは走らせていない（実行記録 output/runs は git の外）。番組化の道具（仕上げ・Shorts・サムネ）の出力は承認の門を通っていない → V2（D-16・D-48）で門に通す ／ 2026-11-12 の V2 で番組化の承認の門（program_gate.py）ができ、D-16・D-48 は resolved。門を通した実物での確認は次の監査で"
+            }
+          },
+          {
+            "id": "R2.5-C2",
+            "met": false,
+            "verify": "python -m backend.revenue.approval_gate --trace <run_id>",
+            "condition": "品質ゲートが **90 以上で合格**して production で書き出される（safe ではない）。未実装機能の固定減点は `feature_gaps` の `gate_checks` で除外し、**除外した事実を品質サイドカーに残す**",
+            "rejudged_2026_11": {
+              "date": "2026-11-10",
+              "judgement": "一部（点は届いた。書き出しモードとサイドカーは未確認）",
+              "evidence": "61回目とその作り直しの品質は 91 点（スキル interview-edit 手順6）",
+              "remaining": "production で書き出されたか（safe でないか）と、除外した固定減点が品質サイドカーに残るかは確かめていない。ループが最終書き出しの後に回る件（D-41）と書き出しモード（D-47）が残る → V2 ／ 2026-11-12 の V2 で D-41（9月に修正済みと確認）・D-47（render_mode を読む）は resolved。production の実走記録での確認は次の監査で"
+            }
+          },
+          {
+            "id": "R2.5-C3",
+            "met": false,
+            "verify": "python -m backend.revenue.artifact_gate --ai-effect",
+            "condition": "AI が編集に効いている（AI あり／なしの完成品の指紋が違い、差分が字幕とカットに出る）",
+            "rejudged_2026_11": {
+              "date": "2026-11-10",
+              "judgement": "一部（字幕とカットに AI の出力が入っている。AI あり／なしの指紋の比較は未実行）",
+              "evidence": "Gemini の文字起こし・校閲の控え（_gemini_*・_proofread_*）から字幕が作られ、台帳の有無で版を比べた（job の zero／ledger）",
+              "remaining": "`artifact_gate --ai-effect` で AI あり／なしの完成品を比べた記録が無い → 11/17 以降 Opus"
+            }
+          },
+          {
+            "id": "R2.5-C4",
+            "met": false,
+            "verify": "python -m backend.revenue.transcribe_check --gate",
+            "condition": "文字起こしが **Gemini 音声入力**で通り、Whisper との一致率（WER）が記録に残る。基準を下回ったら Whisper に切り替わる（切り替えの事実が記録に残る）",
+            "rejudged_2026_11": {
+              "date": "2026-11-10",
+              "judgement": "一部（主は Gemini 音声入力で通った。WER の記録と切り替えは未実装）",
+              "evidence": "本線を `--transcriber gemini` で走らせて完成（interview-edit）。ほかの聞き取りと食い違う字幕に印を付ける（review_flags の flag_with_readings）",
+              "remaining": "判定コマンド `backend.revenue.transcribe_check` がまだ無い。Whisper との一致率の記録と、基準割れでの切り替えも無い → 11/17 以降 Opus"
+            }
+          },
+          {
+            "id": "R2.5-C5",
+            "met": false,
+            "verify": "python -m backend.verify_account --projects",
+            "condition": "**クラウドのセッションだけで** C1〜C4 が再現する（素材は GCS 等の読み口、実キーは環境シークレット。raw は読み取り専用）",
+            "rejudged_2026_11": {
+              "date": "2026-11-10",
+              "judgement": "一部（C1 の道はクラウドだけで再現した。C2〜C4 が未達なので全体は未達）",
+              "evidence": "raw を Drive から読み取り専用で取り（backend/raw_source.py）、クラウドの作業場で書き出して確認用ファイルを置いた（interview-edit・out は /mnt/project-files）",
+              "remaining": "C2〜C4 が満ちた後に、同じくクラウドだけで通ることを確かめる"
+            }
+          }
+        ],
+        "limits": [
+          "1本目の範囲は結合＋カット＋字幕まで（2026-09-26 ユーザー決定）。見出し・Shorts・B ロール・サムネ・BGM は後のフェーズ",
+          "文字起こしの主は Gemini 音声入力、従は Whisper（2026-09-26 ユーザー決定）。クラウドのコンテナは GPU 無し",
+          "クラウド環境の Secrets には avs-prod-free のキーだけを置く（2026-09-26 ユーザー決定）。pro の昇格実走と画像生成はローカルで行う"
+        ],
+        "gates": [
+          "G1"
+        ],
+        "note": "計画書 docs/plans/2026-09-26-master-plan-100.md の M2。判定コマンドが未実装のもの（transcribe_check・verify_account --projects）は、このフェーズの最初の作業として作る",
+        "assumptions": [
+          "raw 4本（1.1GB）の保管場所は **法人 Workspace の Google Drive（共有ドライブ・読み取り専用の OAuth）**（2026-09-27 ユーザー決定・M1g。当初の Cloudflare R2 を同日「Workspace 優先」の方針で改めた）。トークンをクラウドの Secrets に置き、raw は読むだけ。置くまでの実走はローカル。手順書 docs/M2_STORAGE_SETUP_20260927.md",
+          "Gemini の音声入力（Flash 系）が 18 分の日本語音声をタイムスタンプ付きで起こせる。精度が足りなければ Whisper（ローカル）に切り替える",
+          "品質ゲートの閾値 90 は、未実装機能の固定減点を除けば到達できる（2026-08-27 の 30 分素材で 94 点の実績）"
+        ],
+        "started_at": "2026-09-27",
+        "budget_id": "plan-M2",
+        "condition_notes": [
+          "**2026-09-27 のユーザー決定（M1g・R2 ゲート）**: R2 を通して R2.5 に着手。保管場所は法人 Workspace の Google Drive（GCS on avs-prod-paid でも Cloudflare R2 でもない。環境の方針は「Workspace 優先・GCP は足りないときだけ・将来はスマホ1台で完結」）。C5 の『GCS 等の読み口』は Drive を指す。憲法の第1回仕分け表を承認し、環境の階層の条文を改訂に加える（改訂文は別 PR で提案）。C1〜C3 の本物の置き場の確認は R2.5 の最初のローカル実走に含める",
+          "**2026-11-10 の判定し直し（V0）**: 10月の実績（qc_ledger の目視OK・edit_lock・品質 91 点）で C1〜C5 を判定し直した。条件文は変えていない。C1 は北原さんの目視で達成、C2〜C5 は一部。残りは V2（承認の門・書き出しモード）と 11/17 以降の Opus（transcribe_check・--ai-effect）で埋める。あわせて、範囲外としていた見出し・Shorts・サムネ・BGM のうち、見出し（番組の仕上げ）・Shorts 8本・サムネ P1 は10月に本線の外で作った（canon_repair_2026_11）"
         ]
       }
     },
@@ -1315,7 +1949,52 @@
       "_comment": "**凍結＝作業しない。壊さない。** 既存の静的ゲート群は回帰防止としてそのまま CI で動かし続けるが、これ以上磨かない（各軸 50% が天井で、収益化に寄与しないため）。",
       "P6": "Admin UX 保証。収益化に寄与しないので凍結。運用で必要になったら解凍する",
       "static_gates": "P1〜P5 で作った claim_audit / executor / ui_api / ui_api_closure / dead_code のゲートとラチェットは CI で動かし続ける（回帰防止）。**新しい検証機構は作らない**",
-      "trinity_roadmap": "trigger_score 70 に対して current 71.2 だが、収益化とは独立。凍結"
+      "trinity_roadmap": "trigger_score 70 に対して current 71.2 だが、収益化とは独立。凍結 ／ **2026-11-10 に検討中へ戻した**（roadmap.reconsider.trinity_council）"
+    },
+    "plan": {
+      "_comment": "**完成度 100% 計画書（2026-09-26 ユーザー承認）。** フェーズ M0〜M8 と正典の R の対応。計画書は説明と見積もりで、正典が勝つ",
+      "doc": "docs/plans/2026-09-26-master-plan-100.md",
+      "approved_at": "2026-09-26",
+      "budget_total_jpy": 10000,
+      "budget_rule": "**¥10,000 は絶対の天井。** どんな理由でも超えない。見込みがユーザーの認識（フェーズ枠）と違いそうになった時点で追加承認を取る。事故（Google 側の従量課金の暴走）を仕組みで止める — spend cap・予算アラート・請求先を Free tier の本番プロジェクトに付けない",
+      "mapping": {
+        "M0": "前提（クラウド主環境）",
+        "M1": "R2-C5",
+        "M1g": "R2 ゲート＋憲法の第1回改訂",
+        "M2": "R2.5",
+        "M2g": "G1 ゲート",
+        "M3": "R3-C1〜C4",
+        "M4": "R3-C5・D-48・見出し",
+        "M5": "R4",
+        "M5g": "G2 ゲート＋憲法の第2回改訂",
+        "M6": "feature_gaps（B ロール・サムネ・BGM）",
+        "M7": "R5",
+        "M8": "運用・上位目標の見直し"
+      },
+      "definition_of_100": "G1〜G3 が met、週に長尺1本＋Shorts 2本を4週連続で実測維持、憲法の全条文が『必達で met』か『後送／削除で承認済み』。G4（YPP 到達）は北極星として残し到達目標",
+      "constitution_revision": "ゲートごとに達成度で改訂（M1g・M5g・M8）。§6 議長権限は『承認が要るのは完成品の書き出し・投稿・課金』へ絞る方向で承認済み（2026-09-26）。**第1回の仕分け表は 2026-09-27 に承認**（docs/specs/2026-09-26-constitution-triage-draft.md）。改訂文は docs/specs/2026-09-27-constitution-revision-1.md に置き、憲法本文への適用はユーザー承認の PR で行う。**2026-09-27 追加**: 「環境の階層」（目標: スマホ1台で完結・Workspace 優先・GCP は足りないときだけ／現段階: PC＋ローカル、開発はクラウド）を新条文とし、§11・§13.1・§19.2・§19.4 のローカル前提を現段階の記述に格下げする"
+    },
+    "reconsider": {
+      "_comment": "**凍結から「検討中」に戻したもの**（2026-11-10 北原さん決定「いま技術的にできるなら検討に戻してよい」）。凍結の理由は「技術的に難しい」ではなく「収益化に効かない」（2026-08-15）で、10月に前提が変わった。本当の壁は『作れない』ではなく『効いたかを測れない』で、測る材料は久木田回でそろった。**解凍そのもの（フェーズに入れる順番）は北原さんが決める**",
+      "decided_at": "2026-11-10",
+      "items": {
+        "soul_auto_evolution": {
+          "status": "検討中",
+          "was": "凍結（収益化に効かない・2026-08-15）。加えて実走で検証済みの事実を 10件 → 0件にした（D-44）。学習の副作用は AVS_SKIP_LEARNING_SIDE_EFFECTS=1 で止めてある（feature_gaps の dream_learning）",
+          "why_now": "学ぶ材料ができた: 編集の決まり30件（edit_standards.json）、字幕の校正台帳（reviews/）、見本から選んだ理由の記録（スキル program-style）",
+          "prerequisite": "D-44 を「消さず足すだけ」の学習に直す。直すまで学習は止めたまま",
+          "next": "11/16（予備日・Fable）に解凍設計を作る",
+          "measure": "2本目の対談で『1本目の直しが最初から効いている』か。物差しは北原さんの直しの回数と作業時間（1本目は61回の書き出し）"
+        },
+        "trinity_council": {
+          "status": "検討中",
+          "was": "凍結（trinity_roadmap: 収益化とは独立）。本線の実走に含まれず、本番では一度も実行されていない",
+          "why_now": "評議する対象ができた: Shorts の場面・キャッチ、サムネ案、題など『案から選ぶ』場面",
+          "role": "北原さんに見せる前に案を評議して絞る役として、V2 の承認フローの手前に置く案",
+          "next": "11/16（予備日・Fable）に、何を評議して何を北原さんに渡すかの設計を作る",
+          "billing": "実行のたびに AI を複数回呼ぶので無料枠の範囲で試す。課金が要る形になるなら先に予算を相談する（憲法第3条）"
+        }
+      }
     }
   },
   "verification_policy": {
@@ -1372,5 +2051,26 @@
       "why": "両方を実走させて決めた。agents 側は preview+final の2段レンダリング・カテゴリ別品質評価・7つの実 worker を持ち、HTTP API が呼ぶのもこちら。video_pipeline（R1 で硬化）は速い（53秒 vs 113秒）が作り込みが浅い。**R1 のガード（実行記録・_require_success・成果物ゲート）は本線へ移植する。**video_pipeline は検証用の基準実装として凍結する",
       "evidence": "agents 実走: 10工程完走 / 113.4秒 / final 23.17秒 video+audio 2.9MB + preview 6.6MB / 品質スコア50点（カテゴリ別内訳あり）/ **LLM は全て 404 で台帳の増分 0 bytes**"
     }
+  },
+  "canon_repair_2026_11": {
+    "_comment": "**2026-11-10 の正典の修復（V0）。** 最終監査（2026-09-19）のあと、10月の実績が正典に入っていなかった。憲法第5条（台帳が食い違ったら実装を止めて正典の修復を優先する）により、V1 の前に直す。**実現度スコアは再計算していない**（次の /vision-audit で測る）。条件文は変えていない。変えたのは判定・優先度・再開条件だけで、マージ＝北原さんの承認",
+    "date": "2026-11-10",
+    "source": "診断書「動画スタジオ 完成見込み診断（F1）」2026-11-10（main 3034371 を読んで作成）",
+    "approved_by": "北原さん（PR のマージで承認。未マージの間は案）",
+    "october_results": [
+      "久木田ヒロノブ回（raw 4本の結合・約43分）を 2026-10-05〜19 に61回書き出し、v61 を 2026-10-20、v62（ロゴなし）を 2026-10-23 に北原さんが目視OK（backend/config/qc_ledger.json）",
+      "承認した編集を固定し、AI を呼ばずに raw から同じ字幕で作り直せる（backend/subtitle_engine/edit_lock.py）。61回目を控えから作り直して字幕が1字も違わず、品質も同じ 91 点（スキル interview-edit 手順6）",
+      "編集の決まり30件を台帳とテストにした（backend/config/edit_standards.json）",
+      "番組の仕上げ v63〜v66（番組 OP・章の見出し・名前のポップ・補足テロップ・ED）、Shorts 8本と投稿順、サムネ P1 構成を AI なし・0円で作成（backend/program_package/）",
+      "手順を8つのスキルにした（interview-edit・caption-review・edit-standards・program-package・shorts-cut・episode-finish・program-style・drive-layout）",
+      "予算: 累計 ¥740 前後。R2.5 の枠（plan-M2・¥1,500）のうち ¥638.97 を使用（.claude/budget.json）"
+    ],
+    "gap_found": "10月の成果は本線（pipeline_coordinator と7つの worker）の外に、番組化の道具として積み上がった。道具の入力（backend/config/episode・shorts・thumbnails の指定ファイル）は、人と Claude が映像を見て手で書いている。ここを機械の目に置き換えるのが V1〜V5（2026-11-11〜15）",
+    "deferral_rule": "**「やめる」「削除で閉じる」は使わない**（2026-11-10 北原さん決定）。優先度を下げる（後送）のは可。後送には必ず再開のきっかけ（resume_when）を書き、理想の形・最高品質の目標からは何も外さない",
+    "triage_counts": {
+      "feature_gaps": "未実装14件 = Fable 2 / Opus 6 / 後送 6（intentional の dream_learning は数えない）",
+      "backlog": "2026-11-10 時点の未解決36件（open 34・tested 2）= Fable 7（V2）/ Opus 19 / 後送 10。Fable の7件は V2（2026-11-12〜14）で resolved になったので、triage_2026_11 は残り29件に付いている"
+    },
+    "next": "V1〜V5（Fable・2026-11-11〜15）→ 11/16 予備日に Soul と評議会の解凍設計 → 11/17 以降 Opus"
   }
 }

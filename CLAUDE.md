@@ -201,7 +201,9 @@ python -m backend.model_policy --audit      # 検知（要 exit 0）
 1. **Cloud Console** でプロジェクトを作る（AI Studio 内で作らない）。
    AI Studio 内だと**プロジェクト ID が `gen-lang-client-XXXXX` の自動生成**になる。
    **ID は作成時にしか決められず、後から絶対に変更できない**
-   （表示名は変えられる）。`avs-prod-free` は ID もその名前で取れた
+   （表示名は変えられる）。**削除済みも含めて一度使われた ID は二度と取れない。**
+   `avs-prod-free` は ID が既に使用済みで、2026-10-04 に `avs-prod-free-kb` で作り直した
+   （表示名は `avs-prod-free`）。当初ここに「ID もその名前で取れた」と書いていたが誤りだった
 2. **作った後に請求先のリンクを解除する**
    （`console.cloud.google.com/billing/linkedaccount?project=<ID>` → 課金を無効にする）。
    **API キーは消えない。** リンクを切るだけ
@@ -216,16 +218,19 @@ python -m backend.model_policy --audit      # 検知（要 exit 0）
 |---|---|
 | 個人 `video-automation-489607`（Tier 1・`...KqrA`） | **R1 の間だけ暫定で昇格用の代役。** 法人側が通ったら閉じる（前払い移行の警告もこれで消える。残高 ¥0 なので没収なし） |
 | 個人 `gen-lang-client-0733068258`（Jigyokei・`...U6uw`） | **触らない。jigyokei-app 専用のまま。AVS に流用しない** |
-| 法人 `antigravity-pipeline-504015` | `avs-prod-free` に改名して使う。**請求先を付けない**ので Free tier のまま |
+| 法人 `antigravity-pipeline-504015`（表示名 `avs-prod-paid`・無料トライアルの請求先あり） | **`avs-prod-free` ではない**（2026-10-04 に実画面で確認。当初「`avs-prod-free` に改名して使う」と書いていたが、実際は `avs-prod-paid` になっていた）。名前が `avs-prod-free` のキー `...4LVQ` が入っていて紛らわしかったので、2026-10-04 に削除した。**今はキーが無い。** pro で使うときは `avs-prod-paid` の名前で1本作る |
+| 法人 `avs-prod-free-kb`（表示名 `avs-prod-free`） | **本番・通常運転の実体。** 2026-10-04 に新規作成し、請求先のリンクを解除。キーは `...s50Q`（無料枠）。Drive API と OAuth 同意画面（内部・`avs-raw-reader`）もここ |
 
-### 未実装（R1 の後に入れる・2026-08-17 ユーザー決定）
+### 台帳と突き合わせ（2026-09-27 実装。残りは R2.5 の中で）
 
-- 台帳 `backend/config/api_projects.json`（**キー本体は入れない**）
-- `python -m backend.verify_account --projects` — 台帳と `.env` の実態を突き合わせ、
-  **食い違いを FAIL で出す**（台帳にないキー／請求先の想定違い／旧式の変数名）
-- 段ごとにキーを選ぶ層。`gemini_client_factory.py` の `_get_api_key()` が唯一の読み口なので
+- **済** 台帳 `backend/config/api_projects.json`（**キー本体は入れない**・末尾4文字だけ）。
+  raw の保管（法人 Workspace の Google Drive・読み取り専用の OAuth）の行もここ
+- **済** `python -m backend.verify_account --projects` — 台帳と `.env` / クラウドの Secrets の実態を
+  突き合わせ、**食い違いを FAIL で出す**（台帳にないキー／請求先の想定違い／旧式の変数名／
+  クラウドに置いてはいけない `GOOGLE_API_KEY_PRO`／保管のトークンの不揃い）。外には出ない
+- 未: 段ごとにキーを選ぶ層。`gemini_client_factory.py` の `_get_api_key()` が唯一の読み口なので
   そこに寄せる。工程側は無変更
-- **`GEMINI_API_KEY` を `GOOGLE_API_KEY` に一本化する。** `backend/agents/council_graph.py` が
+- 未: **`GEMINI_API_KEY` を `GOOGLE_API_KEY` に一本化する。** `backend/agents/council_graph.py` が
   旧名を読んでいて、変数名が2種類混在している。**これも混乱の一因**
 
 ## 完了の定義（DoD）— **利用者に見える成果で示す**
@@ -247,7 +252,9 @@ python -m backend.model_policy --audit      # 検知（要 exit 0）
 3. うっかり型は塞ぐ。ただし**同一条件への `gate-verifier` は最大2周**
 4. 3周目に入る前に、条件文そのものを見直してユーザーに上げる
 
-実測コスト: `gate-verifier` 1周 = 約11万トークン / 修正込みで 30〜60分。
+実測コスト: `gate-verifier` 1周 = **23万〜42万トークン・所要 6〜36分**（R1.5-C4b の 26〜28周目・2026-09-17〜18 の実測）/ 修正込みで数時間。
+条文が複雑になるほど重くなる。周回の続行をエスカレするときは1周 約40万トークンで見積もる
+（2026-09-19 に「約11万」から改めた — ユーザー承認）。
 
 ## 検証（作業の締めに必ず実行）
 
@@ -257,6 +264,11 @@ pytest tests/test_ux_ratchet.py     # UX検証ラチェット（連動率85%以�
 ```
 
 テストが 3 回連続で FAIL したら、そのまま続けず状況を報告して止まる。
+
+**全件テストは GitHub の結果で確かめる**（2026-11-14 北原さん）。作業の中では変更に関わるテストだけを流し、
+全件は PR の CI（8 束）に任せて、報告に実行番号（run ID）を書く。全件を 1 回で流すとメモリ不足で止まる。
+手元で全件が要るときは `python scripts/run_test_batches.py --batches 16 --no-cov`（1 束 約2分・12,052 件を流しきれる）。
+新しいテストは、すでに testpaths にあるファイルへ足す（1 行足すと束の区切りがずれて、関係ないテストが落ちることがある）。
 
 ## 触ってはいけないもの
 
@@ -276,6 +288,8 @@ pytest tests/test_ux_ratchet.py     # UX検証ラチェット（連動率85%以�
    **次のフェーズには入らない。**
 3. **自律の対象外は課金判断のみ。** それ以外は main への push も含めて私が単独で実行してよい。
    **1円でも請求されるものはすべて対象。**
+   **ただし PR のマージは、北原さんのチャットでの承認の後**（2026-10-31 北原さん。PR は draft で出し、
+   チャットで OK が出たら Claude が draft を外してマージする）。
 
    **相談は「計画段階」でする。実行の直前ではない。**
    フェーズを設計する時点で有料利用を洗い出し、内訳と上限を示して予算を取る。
@@ -309,6 +323,15 @@ pytest tests/test_ux_ratchet.py     # UX検証ラチェット（連動率85%以�
    `phase_state.json` と `docs/BACKLOG_MASTER.md` は参照資料。
    **台帳が食い違ったら実装を止めて正典の修復を優先する。**
 6. **実装は Claude Code に一本化。** `.agent/` と `GEMINI.md` は読むが書かない。
+7. **クラウド優先**（2026-11-13 北原さん・dev-records 0012）。北原さんはスマホで確認・指示・判断だけを行う。
+   正本は GitHub と Google Drive に置き、**PC にしか無い状態を作らない**。PC を使うのはクラウドでできないときだけ。
+   PC 待ちになりそうなら、待ち時間とクラウドでの代わりの道を北原さんに一言出す。
+   - **権限は広く、記録は必ず残す。** Drive と Apps Script は全体の権限で触ってよい。変更は台帳・GitHub・
+     Drive の版に必ず残し、削除はゴミ箱まで（完全削除はしない）。課金と外部への送信は北原さん
+   - 鍵（OAuth トークン）は**クラウド環境の秘密の設定**と PC の `.env` だけ。ファイルに書き出さず環境変数から読む
+   - Apps Script は `python -m backend.gas_deploy push|deploy <名前>`（台帳 `backend/config/gas_projects.json`、
+     鍵 `AVS_SCRIPT_TOKEN_JSON`）。PC の clasp は予備
+   - 動画の本番書き出しはクラウドで作った物を正とする（ffmpeg 7.1.1・BIZ UDPゴシック）。PC は予備
 
 手順の本体は `.claude/skills/`（`/phase-run`・`/vision-audit`・`/gate-report`）にある。
 

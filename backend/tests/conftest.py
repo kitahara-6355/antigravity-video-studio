@@ -9,6 +9,8 @@
 import sys
 import types
 # Pydantic hacks removed to avoid breaking RootModel construction in modern Pydantic v2.
+from pathlib import Path
+
 import pytest
 import sys
 import os
@@ -26,6 +28,40 @@ def _norm(p):
 
 tests_dir = os.path.dirname(os.path.abspath(__file__))
 
+
+# 2026-10-18: **下の3つの一時フォルダが、テストを流すたびに /tmp に残っていた。**
+# 10-05〜10-18 の2週間で `antigravity_writable_*` などが各 2,922 個・計約20GB たまり、
+# クラウドの作業場の空きが 2.5GB まで減った（撮影データを取り込めなくなった）。
+# 作った process が終わるときに消す。設定済み（親の process が作って渡した）なら作らないので
+# 消しもしない。fork した子の終わりでも消さない（親がまだ使っている）。
+# `test_conftest_tempdirs.py` が、3つの conftest とも片付くことを見る。
+def _remove_at_exit(path):
+    import atexit
+    import shutil
+    owner = os.getpid()
+
+    def _remove():
+        if os.getpid() == owner:
+            shutil.rmtree(path, ignore_errors=True)
+
+    atexit.register(_remove)
+
+
+# 2026-09-25: **テストが本番の完成品の置き場（vault-outputs/final/）に偽物を書いていた。**
+# `safe_io.VAULT_OUTPUTS_DIR` は import の時点で `ANTIGRAVITY_VAULT_OUTPUTS` から決まるのに、
+# どの conftest もこれを差し替えていなかった。RenderWorker のテストが 2MiB ちょうどの偽の
+# 「完成品」を `vault-outputs/final/` に書き、76本中52本がテストの偽物になっていた
+# （R2-C1 の置き場の監査で見つけた）。**人が投稿する動画を選ぶ置き場に偽物を混ぜない。**
+# 3系統（リポジトリ直下 / backend/tests / tests）で同じ向き先になるよう、設定済みなら尊重する。
+# 末尾を `vault-outputs` にしてあるのは、置き場の名前を確かめているテストがあるため。
+if not os.environ.get("ANTIGRAVITY_VAULT_OUTPUTS"):
+    import tempfile as _tempfile_vault
+    _vault_root = _tempfile_vault.mkdtemp(prefix="antigravity_vault_")
+    _remove_at_exit(_vault_root)
+    os.environ["ANTIGRAVITY_VAULT_OUTPUTS"] = os.path.join(_vault_root, "vault-outputs")
+    os.makedirs(os.environ["ANTIGRAVITY_VAULT_OUTPUTS"], exist_ok=True)
+
+
 # 2026-07-26: テストが本番の VERIFIED_FACTS.md を汚染するのを防ぐ。
 # 記録されていた9件中8件が session-123 等のユニットテスト由来だった。
 # GEMINI.md がこのファイルを「現在地を導出するソース」に指定しているため、
@@ -37,6 +73,7 @@ if not os.environ.get("ANTIGRAVITY_VERIFIED_FACTS_DIR"):
     os.environ["ANTIGRAVITY_VERIFIED_FACTS_DIR"] = tempfile.mkdtemp(
         prefix="antigravity_facts_"
     )
+    _remove_at_exit(os.environ["ANTIGRAVITY_VERIFIED_FACTS_DIR"])
 
 # 2026-07-31: テストが本番ファイルを書き換えるのを防ぐ。fs_guard の計測で、
 # Git 追跡下の7ファイルが上書きされていた（backend/branding/ のブランド画像を含む）。
@@ -51,6 +88,7 @@ if not os.environ.get("ANTIGRAVITY_VERIFIED_FACTS_DIR"):
 if not os.environ.get("ANTIGRAVITY_WRITABLE_ROOT"):
     import tempfile
     _writable_root = tempfile.mkdtemp(prefix="antigravity_writable_")
+    _remove_at_exit(_writable_root)
     os.environ["ANTIGRAVITY_WRITABLE_ROOT"] = _writable_root
     # 書き込み先の親ディレクトリをここで作る。本番コード側で mkdir すると、
     # Path.stat を差し替えているテスト（test_apply_full_premium_telop）で
@@ -459,6 +497,59 @@ def _block_external_network(request):
         yield
     finally:
         uninstall()
+
+
+# ---------------- 本番の課金台帳を守る（2026-08-27）----------------
+#
+# **テストが `.claude/cost_ledger.jsonl` と `.claude/budget.json` を書いていた。**
+# CI run 33079706782 の fs-guard で、`test_shared/test_model_governance.py` の
+# 統治プロキシ系5件が `open(a)` / `open(w)` していた。台帳は**実費の記録**で、
+# 憲法第3条のキルスイッチが読む先でもあるので、テストの数字が混ざると
+# 「いくら使ったか」が分からなくなる。
+#
+# 経路: `cost_guard.guard_before()` は**ダミーキーなら None を返して書かない**が、
+# 何らかの経路で非ダミーのキーが見えていると本物のガードを作って書き込む
+# （`mock_api_key` のように `dummy` / `test` で始まらない値は非ダミー扱い）。
+# **どのテストが漏らしたかに関わらず塞ぐ**ため、書き込み先そのものを退避する。
+#
+# 個別のテストが `monkeypatch.setattr(cost_guard, "LEDGER_PATH", ...)` で
+# 上書きするのは従来どおり効く（このフィクスチャより後に走るため）。
+@pytest.fixture(autouse=True)
+def _課金台帳を退避する(tmp_path_factory, monkeypatch):
+    # **`cost_guard` と `backend.cost_guard` は sys.modules 上で別物。**
+    # 裸 import が50箇所超あるリポジトリなので、片方だけ差し替えても
+    # もう片方を使うコードが本番へ書く（`backend/revenue/run_record.py:44` は
+    # `from backend import cost_guard`）。**両方に同じ退避先を入れる。**
+    実体 = []
+    for 名 in ("cost_guard", "backend.cost_guard"):
+        try:
+            実体.append(__import__(名, fromlist=["*"]))
+        except ImportError:
+            pass
+    if not 実体:
+        yield
+        return
+    退避先 = tmp_path_factory.mktemp("cost_guard", numbered=True)
+    # **空でも必ず作る。** 「無い」と「空」を行き来すると、
+    # `is_file()` で守ってから `stat()` を呼ぶ既存テストが競合で落ちる
+    # （CI run 33094086222 の `test_台帳を渡さなければ本番を触らない`）。
+    台帳 = 退避先 / "cost_ledger.jsonl"
+    台帳.touch()
+    # **予算そのものは複製して持っていく。** 空にすると、非ダミーのキーが
+    # 見えているときに `guard_before()` が「承認済みの予算がない」で
+    # 例外を上げ、**汚染がテスト失敗にすり替わるだけ**になる。
+    # 見せる中身は本番と同じ、書き込み先だけ違う、という状態にする。
+    複製 = 退避先 / "budget.json"
+    try:
+        元 = Path(実体[0].BUDGET_PATH)
+        if 元.is_file():
+            複製.write_text(元.read_text(encoding="utf-8"), encoding="utf-8")
+    except OSError:
+        pass
+    for mod in 実体:
+        monkeypatch.setattr(mod, "LEDGER_PATH", 台帳, raising=False)
+        monkeypatch.setattr(mod, "BUDGET_PATH", 複製, raising=False)
+    yield
 
 
 # ---------------- 本番ファイル書き込みの検出 ----------------

@@ -55,6 +55,25 @@ def test_現フェーズの終了条件が2箇所で一致する(canon):
     )
 
 
+def test_現フェーズの写しは両方にある鍵がすべて一致する(canon):
+    """**exit_criteria だけを揃えても、ほかの写しが腐る。**
+
+    gate-verifier 26周目（2026-09-17）の指摘: `current_phase.limits` が
+    `roadmap.phases.R1.5.limits` の先頭9件のままで、#10〜#21 が無かった。
+    `current_phase.note` は「同じ内容を指す」と書いているので、
+    両方にある鍵（limits・budget・condition_notes など）はすべて一致させる。
+    """
+    phase_id = canon["current_phase"]["id"]
+    here = canon["current_phase"]
+    there = canon["roadmap"]["phases"][phase_id]
+    共有 = sorted(set(here) & set(there))
+    assert "limits" in 共有, 共有
+    違う = [k for k in 共有 if here[k] != there[k]]
+    assert not 違う, (
+        f"current_phase と roadmap.phases.{phase_id} で食い違っている鍵: {違う}。"
+        f"片方だけ更新していませんか")
+
+
 def test_終了条件のidが重複しない(canon):
     for phase_id, phase in canon["roadmap"]["phases"].items():
         ids = [c["id"] for c in phase.get("exit_criteria") or []]
@@ -147,7 +166,11 @@ def test_前提が宣言されている(canon):
     前提を書いておくと、新事実が出たときに「どのフェーズが影響を受けるか」が
     予測できる。R1 で「実測原価が本番を代表している」という前提を誰も書いて
     いなかったので、それが崩れたときに R4 への波及が見えなかった。
+
+    **ロードマップに残っているフェーズを全部見る。** 以前は ("R1.5", "R5") と名前で
+    決め打ちしていて、R1.5 を phase_history へ移したとき（2026-09-19）に KeyError で落ちた。
+    完了したフェーズは order から外れるので、残りはすべて未着手か準備中。
     """
-    for pid in ("R1.5", "R5"):
+    for pid in canon["roadmap"]["order"]:
         phase = canon["roadmap"]["phases"][pid]
         assert phase.get("assumptions"), f"{pid} が賭けている前提を宣言していない"

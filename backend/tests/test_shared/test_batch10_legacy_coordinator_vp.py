@@ -122,7 +122,8 @@ class TestLegacyEndpoints:
             r = client.post("/api/video/process/start", json={
                 "video_paths": [], "mood": "elegant"
             })
-            assert r.status_code in (200, 400, 404, 500)
+            # R2-C1: 承認を通さない書き出しの経路は閉じた（2026-09-25）
+            assert r.status_code == 409
 
     def test_lp_19_preview_session_create(self, client):
         r = client.post("/api/preview/session", json={})
@@ -194,6 +195,9 @@ class TestCoordinatorHelpers:
         assert result["quality_gate_report"] is None
 
     def test_pc_09_build_result_quality_blocked(self, coord, ctx):
+        # **「測った」は値ではなく旗で表す**（R1.5-C4）。`quality_gate_report` は
+        # `> 0` の番兵値ではなく旗で組み立てる
+        ctx.quality_scored = True
         ctx.quality_score = 70
         ctx.quality_feedback = ["音声が小さい"]
         ctx.stage_results = []

@@ -1,0 +1,25 @@
+{
+  "_doc": "運用の画面（.claude/skills/ops-console/webapp）と backend/ops_state.py が読む設定（段取り10・2026-12-16）。columns は案件台帳のシートの列の名前（仮の形。左が中の名前、右がシートの見出し）。画面側の既定は Code.js の DEFAULT_COLUMNS で、この columns と同じにしておく（テストで確かめる）。画面の設定はスクリプトのプロパティで変える（下の script_properties）。鍵や id の本物はここに書かない。",
+  "columns": {
+    "episode": "回",
+    "stage": "今の工程",
+    "turn": "誰の番",
+    "due": "締切",
+    "detail": "ひとこと",
+    "updated": "更新"
+  },
+  "files": {
+    "state": "ops_state.json",
+    "plan": "publish_plan.json",
+    "ok": "publish_ok.json"
+  },
+  "script_properties": {
+    "SOURCE": "files（回のフォルダの ops_state.json を探す・既定）か sheet（案件台帳のシート）",
+    "LEDGER_SHEET_ID": "SOURCE が sheet のときの案件台帳のスプレッドシートの id",
+    "LEDGER_TAB": "案件台帳のタブの名前（無ければ最初のタブ）",
+    "LEDGER_COLUMNS": "列の名前を変えるときの JSON（例 {\"episode\": \"案件\"}）。書いた所だけ上書き",
+    "CAPTION_URL": "字幕の確認と選ぶ画面のウェブアプリの URL（caption-review の公開 URL）。次の画面へのリンクに使う",
+    "MONTHLY_FOLDER_ID": "月1の報告（growth_<月>.html・monthly_<月>.json）を置いた Drive のフォルダの id",
+    "APPROVERS": "投稿の表の OK を押せる人の名前（読点かカンマ区切り・既定 北原）"
+  }
+}

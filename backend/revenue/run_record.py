@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import argparse
 import itertools
+import hashlib
 import json
 import logging
 import os
@@ -54,6 +55,21 @@ LOCAL_PREFIX = "local:"
 
 # JSON にできなかった値に付ける印。**再開の可否をここで判定する。**
 UNSERIALIZABLE_MARK = "<記録できない値:"
+
+
+def _sha256(path: str | Path) -> str | None:
+    """成果物の指紋。**読めなければ `None`。**
+
+    「確かめられなかった」を「一致した」にしない。
+    """
+    try:
+        h = hashlib.sha256()
+        with open(path, "rb") as fh:
+            for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+                h.update(chunk)
+        return h.hexdigest()
+    except OSError:
+        return None
 
 
 def _now() -> str:
@@ -121,6 +137,8 @@ class RunRecorder:
         self._summary_to_ledger = ledger_path is not None
         self._started = time.monotonic()
         self._ledger_start = self._ledger_offset()
+        # 開き直したとき（`reopen`）に、前半の分をここへ持ち越す
+        self._carried: dict[str, float] = {"calls": 0, "cost_jpy": 0.0, "duration_sec": 0.0}
         self._record: dict[str, Any] = {
             "run_id": self.run_id,
             "started_at": _now(),
@@ -130,15 +148,49 @@ class RunRecorder:
             "stages": [],
             "models_used": [],
             "artifacts": [],
+            "artifact_digests": {},
             "duration_sec": 0.0,
             "cost_jpy": 0.0,
             "calls": 0,
         }
         self._write()
 
+    @classmethod
+    def reopen(cls, run_id: str, runs_dir: Path = RUNS_DIR,
+               ledger_path: Path | None = None) -> RunRecorder:
+        """**同じ実行の記録を開き直す**（R2: 承認の後の書き出し）。
+
+        本線は提案で止まって記録を `awaiting_approval` で閉じる。書き出しは
+        同じ記録に工程を足す — 1本の動画の記録が2つに割れると、成果物ゲートが
+        「使ったモデル」か「動画」の欠けた記録を見ることになる。
+        呼び出し回数・原価・所要時間は前半の分に**足し込む**（上書きすると消える）。
+        """
+        path = Path(runs_dir) / run_id / "run.json"
+        if not path.is_file():
+            raise FileNotFoundError(f"実行記録がありません: {path}")
+        self = cls.__new__(cls)
+        self.run_id = run_id
+        self.dir = path.parent
+        self.ledger_path = Path(
+            ledger_path if ledger_path is not None else cost_guard.LEDGER_PATH)
+        self._summary_to_ledger = ledger_path is not None
+        self._started = time.monotonic()
+        self._ledger_start = self._ledger_offset()
+        self._record = json.loads(path.read_text(encoding="utf-8"))
+        self._carried = {k: float(self._record.get(k) or 0)
+                         for k in ("calls", "cost_jpy", "duration_sec")}
+        self._record["status"] = "running"
+        self._write()
+        return self
+
     @property
     def path(self) -> Path:
         return self.dir / "run.json"
+
+    @property
+    def record(self) -> dict:
+        """いまの記録の写し（読むだけ）。"""
+        return json.loads(json.dumps(self._record, ensure_ascii=False))
 
     # --- 台帳（実測） -------------------------------------------------------
 
@@ -177,7 +229,13 @@ class RunRecorder:
         「呼び出していないのに呼び出したことになる」。除外はここ1箇所。
         """
         return [r for r in self._ledger_rows(offset)
-                if r.get("kind") != "run_summary"]
+                if r.get("kind") not in ("run_summary", "fallback")]
+
+    def _fallbacks_since(self, offset: int) -> list[dict]:
+        """`offset` 以降の**降格の行**（D-39）。なぜそのモデルになったかの材料。"""
+        return [{"from": r.get("requested", ""), "to": r.get("model", ""),
+                 "reason": r.get("reason", ""), "attempts": int(r.get("attempts") or 0)}
+                for r in self._ledger_rows(offset) if r.get("kind") == "fallback"]
 
     # --- 工程 ---------------------------------------------------------------
 
@@ -202,6 +260,16 @@ class RunRecorder:
             "model_source": "",
             "models_observed": [],
             "model_mismatch": False,
+            # **なぜそのモデルになったか**（D-39・R2-C5）: declared（宣言どおり）/
+            # fallback（降格。理由は fallbacks）/ observed（宣言なし・実測だけ）
+            "model_reason": "",
+            "fallbacks": [],
+            # 呼び出しは成功したが応答を捨ててスタブに替えた（呼び出し側が立てる）
+            "ai_skipped": False,
+            # 一部のバッチだけ捨てた（モデルの出力と元の入力が混ざっている）
+            "ai_partial": False,
+            # 採用した AI の出力の件数（工程が報告する。None = 報告なし = 証拠なし）
+            "ai_accepted": None,
             "calls": 0,
             "cost_jpy": 0.0,
             "duration_sec": 0.0,
@@ -252,6 +320,29 @@ class RunRecorder:
         # 別の段に落ちたことが、ここでだけ見える。
         entry["model_mismatch"] = bool(
             observed and declared and observed != [declared])
+        # **なぜそのモデルになったか**を記録に残す（D-39）。降格は台帳の `kind: fallback`
+        # の行から拾う — 以前はメモリ上のイベントとコンソールにしか無く、実走の後に追えなかった
+        entry["fallbacks"] = self._fallbacks_since(offset)
+        local = bool(declared) and str(declared).startswith(LOCAL_PREFIX)
+        採用 = entry.get("ai_accepted")
+        if entry.get("ai_skipped") or (採用 is not None and int(採用) == 0 and not local):
+            # 応答を捨ててスタブにした（R2-C5 検証2周目の R1）／採用した出力がゼロ（経路に依らない規則・
+            # 2026-09-26 ユーザー決定）。**どのモデルでも「出した」とは言わない**
+            entry["model_reason"] = "stub"
+        elif entry.get("ai_partial"):
+            entry["model_reason"] = "partial"
+        elif entry["fallbacks"]:
+            entry["model_reason"] = "fallback"
+        elif entry["model_mismatch"]:
+            # 降格の行が無いのに実測が違う（理由は記録に無い）。**「宣言どおり」とは言わない**（U1）
+            entry["model_reason"] = "mismatch"
+        elif declared and not local and not observed:
+            # 宣言があって一度も呼ばれていない（2026-08-20 の 503 → スタブ → success と同じ形・U2）
+            entry["model_reason"] = "unverified"
+        elif declared:
+            entry["model_reason"] = "declared"
+        elif observed:
+            entry["model_reason"] = "observed"
         # **宣言しただけで一度も動いていないモデルに印を付ける。**
         # 2026-08-20 の実走で 503 を踏み、soul_feedback は2回再試行して
         # 諦め、スタブにフォールバックして success を返した。記録には
@@ -269,25 +360,51 @@ class RunRecorder:
         value = str(path)
         if value not in self._record["artifacts"]:
             self._record["artifacts"].append(value)
+        # **成果物の指紋を残す**（R1.5-C3）。AI を効かせた場合と効かせない場合で
+        # 成果物が違うことを、あとから機械で確かめられるようにする。
+        # 実測（2026-08-27）: 同じ入力で走らせた実走どうしは最終 mp4 の
+        # SHA256 が完全一致する（エンコーダは決定的）。**リポジトリ内の
+        # 記録で裏が取れるのは `20260827T133041787764` と
+        # `20260827T135054796267` の組**（final / preview とも一致）。
+        # だから AI あり／なしの差は **AI に起因すると言い切れる。**
+        self._record.setdefault("artifact_digests", {})[value] = _sha256(value)
+        self._write()
+
+    def intermediates(self, rows: list) -> None:
+        """**中間成果物が下流で使われたか**（R1.5-C3）。
+
+        作られたのに誰にも読まれていないものを、あとから件数で出せるようにする。
+        """
+        self._record["intermediates"] = list(rows)
         self._write()
 
     # --- 締め ---------------------------------------------------------------
+
+    def models_so_far(self) -> list[str]:
+        """ここまでの工程で使ったモデル（宣言と実測の和）。
+
+        締める前にも要る — 承認工程（R2）の提案は、書き出しの前に
+        「どのモデルの提案か」を残す。
+        """
+        used: set[str] = set()
+        for stage in self._record["stages"]:
+            if stage.get("model"):
+                used.add(stage["model"])
+            used.update(stage.get("models_observed") or [])
+        return sorted(used)
 
     def finish(self, status: str | None = None,
                health: dict | None = None) -> dict:
         # **要約の行は呼び出しではない。** `_close_stage` では除外していたのに
         # ここだけ除外し忘れていた（2026-08-21 の指摘）。除外を1箇所に寄せる。
         rows = self._calls_since(self._ledger_start)
-        used: set[str] = set()
-        for stage in self._record["stages"]:
-            if stage.get("model"):
-                used.add(stage["model"])
-            used.update(stage.get("models_observed") or [])
-        self._record["models_used"] = sorted(used)
-        self._record["calls"] = len(rows)
+        self._record["models_used"] = self.models_so_far()
+        # 開き直した記録では、提案までの分（`_carried`）に足し込む
+        self._record["calls"] = int(self._carried["calls"]) + len(rows)
         self._record["cost_jpy"] = round(
-            sum(float(r.get("jpy") or 0) for r in rows), 4)
-        self._record["duration_sec"] = round(time.monotonic() - self._started, 3)
+            self._carried["cost_jpy"] + sum(float(r.get("jpy") or 0) for r in rows), 4)
+        self._record["duration_sec"] = round(
+            self._carried["duration_sec"] + time.monotonic() - self._started, 3)
         self._record["finished_at"] = _now()
         self._record["status"] = status or (
             "failed" if failed_stage(self._record) else "completed")
@@ -359,7 +476,9 @@ def _format_list(runs_dir: Path) -> str:
         return f"実行記録がありません（{runs_dir}）"
     lines = [f"実行記録 {len(runs)} 件", ""]
     for run in runs:
-        mark = {"completed": "✅", "failed": "🚫"}.get(run.get("status"), "…")
+        mark = {"completed": "✅", "failed": "🚫",
+                # 承認待ち（R2-C1）は走っている途中（…）とは違う
+                "awaiting_approval": "⏸"}.get(run.get("status"), "…")
         lines.append(
             f"  {mark} {run.get('run_id')}  "
             f"{len(run.get('stages') or [])} 工程 / "
@@ -398,6 +517,19 @@ def _format_resume(runs_dir: Path, run_id: str) -> tuple[str, int]:
     except (OSError, ValueError) as e:
         return f"🚫 実行記録を読めません: {path}（{e}）", 1
     stage = failed_stage(run)
+    if stage is None and run.get("status") == "awaiting_approval":
+        # **承認待ちは「やることが無い」ではない**（R2-C1）。工程はどれも落ちていないので
+        # 失敗の案内は出せないが、止まっている理由と次の手を出す
+        return ("\n".join([
+            f"⏸ {run_id} は**承認待ち**です（提案までで止まっています。工程の失敗はありません）",
+            "",
+            "  プレビューと提案を見る:",
+            f"    python -m backend.revenue.approval_gate --trace {run_id}",
+            "",
+            "  承認してから書き出す:",
+            f"    python -m backend.revenue.approval_gate --approve {run_id} --synthetic yes|no",
+            f"    python -m backend.revenue.approval_gate --export {run_id}",
+        ]), 1)
     if stage is None:
         return f"✅ {run_id} に失敗した工程はありません（status={run.get('status')}）", 0
     done = [s["name"] for s in run["stages"] if s.get("status") == "success"]
@@ -406,6 +538,8 @@ def _format_resume(runs_dir: Path, run_id: str) -> tuple[str, int]:
         f"  原因: {stage.get('error') or '(記録なし)'}",
         f"  モデル: {stage.get('model') or '(記録なし)'}"
         f"（実測: {', '.join(stage.get('models_observed') or []) or 'なし'}）",
+        *[f"  降格: {f.get('from')} → {f.get('to')}（{f.get('reason')}・{f.get('attempts')}回目で）"
+          for f in stage.get("fallbacks") or []],
         f"  完了済み: {', '.join(done) or 'なし'}", "",
         "  再開に使う入力:",
         json.dumps(stage.get("input", {}), ensure_ascii=False, indent=4),

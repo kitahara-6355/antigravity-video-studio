@@ -49,6 +49,9 @@ router = APIRouter(prefix="/api/pipeline", tags=["pipeline"])
 
 _pipeline_state = get_initial_pipeline_state()
 
+# 工程の見出しに写す出所の印（`_update_stage`）。リセットでは消す（`_reset_state`）
+_出所の印 = ("scored", "is_real", "data_source")
+
 
 def _reset_state():
     """パイプライン状態をリセット"""
@@ -69,6 +72,11 @@ def _reset_state():
     for stage in _pipeline_state["stages"]:
         stage["status"] = "pending"
         stage["detail"] = ""
+        # **前の実走の点数と印を、新しい実走の工程に残さない**（R1.5-C4b・27周目の前）。
+        # 以前は status と detail しか戻さず、「待機中」の工程に前回の data（点数）と
+        # 写した印が残っていた。初期の工程は name / icon / status / detail だけを持つ
+        for 鍵 in ("progress", "data", *_出所の印):
+            stage.pop(鍵, None)
 
 
 def _update_stage(index: int, status: str, detail: str = "", progress: int = -1, data: dict = None):
@@ -80,6 +88,12 @@ def _update_stage(index: int, status: str, detail: str = "", progress: int = -1,
             _pipeline_state["stages"][index]["progress"] = progress
         if data is not None:
             _pipeline_state["stages"][index]["data"] = data
+            # **見出し（detail）にも点数が載るので、印を工程そのものにも写す**
+            # （R1.5-C4b・26周目）。品質ゲートの detail は「スコア: 96点」で、
+            # 印は data の中にしか無かった
+            for 鍵 in _出所の印:
+                if 鍵 in data:
+                    _pipeline_state["stages"][index][鍵] = data[鍵]
         _pipeline_state["current_stage"] = index
 
 
@@ -774,7 +788,7 @@ async def approve_checkpoint():
 
 
 # ============================================================
-# T-034/T-035: 強制レンダリング API（品質ゲート実効化）
+# T-034/T-035: 強制レンダリング API → R2-C1 で閉じた（承認を通す）
 # ============================================================
 
 class ForceRenderRequest(BaseModel):
@@ -784,93 +798,33 @@ class ForceRenderRequest(BaseModel):
 
 @router.post("/force-render")
 async def force_render(req: ForceRenderRequest):
-    """品質不合格時の強制レンダリング (憲法§8.2 バイパス権限)
+    """**承認していない動画は書き出せない**（R2-C1・2026-09-19）。
 
-    品質スコア<90のパイプライン完了後に、ユーザー判断で本番品質レンダリングを実行。
-    理由は evolution_log.json に記録される。
+    ここは憲法§8.2 のバイパスとして、承認を経ずにプレビューを本番品質で書き出していた
+    （T-034/T-035）。R2 で本線を「提案 → 承認 → 書き出し」にしたので、**この経路は
+    書き出さない。** CLI だけ塞いでも画面から抜けられるなら門が無いのと同じ。
+
+    **品質が低いまま出すという判断は、バイパスではなく承認そのもの。** 承認すれば出せる
+    （誰が・いつ・何を承認し、合成メディアを開示したかが `approval.json` に残る）。
+    議長のバイパスは作らない（`vision_backlog.json` の R2 limits）。
+    画面からの「承認して書き出す」は R2-C5 で作る。
     """
-    if _pipeline_state["status"] != "completed":
+    # 実走していないときの言い方は変えない（従来の 400 のまま）
+    if _pipeline_state["status"] not in ("completed", "awaiting_approval", "degraded"):
         raise HTTPException(400, "パイプラインが完了していません")
 
-    result = _pipeline_state.get("result", {})
-    quality_report = result.get("quality_gate_report")
-    if not quality_report:
-        raise HTTPException(400, "品質ゲート不合格レポートが存在しません（品質合格済みの可能性）")
-
-    preview_path = result.get("preview_path", "")
-    if not preview_path or not Path(preview_path).exists():
-        raise HTTPException(404, "プレビューファイルが見つかりません")
-
-    # --- 本番品質レンダリング実行 ---
-    try:
-        from safe_io import VAULT_OUTPUTS_DIR
-        final_dir = VAULT_OUTPUTS_DIR / "final"
-    except ImportError:
-        final_dir = Path("output/final")
-    final_dir.mkdir(parents=True, exist_ok=True)
-
-    ts = datetime.now().strftime("%Y%m%d_%H%M%S")
-    final_path = str(final_dir / f"force_render_{ts}.mp4")
-
-    try:
-        import shutil
-        # 本番品質エンコード
-        try:
-            from video_editor_engine import video_editor
-            ffmpeg = video_editor.ffmpeg
-            if ffmpeg.is_available():
-                encode_args = ffmpeg._get_encode_args("balanced")
-                cmd = ["-y", "-i", preview_path] + encode_args + [final_path]
-                success, output = ffmpeg.run_command(cmd, timeout=1800)
-                if not success:
-                    logger.warning(f"Force render encode failed, copying: {output[:200]}")
-                    shutil.copy(preview_path, final_path)
-            else:
-                shutil.copy(preview_path, final_path)
-        except ImportError:
-            shutil.copy(preview_path, final_path)
-
-        size_mb = Path(final_path).stat().st_size / 1024 / 1024
-
-        # T-035: evolution_log に強制レンダリング理由を記録
-        await _record_force_render(
-            reason=req.reason or "理由未記入",
-            quality_score=quality_report.get("score", 0),
-        )
-
-        # パイプライン結果を更新
-        _pipeline_state["result"]["final_path"] = final_path
-        _pipeline_state["result"]["force_rendered"] = True
-
-        # WebSocket 通知
-        await pipeline_ws.broadcast({
-            "type": "force_render_complete",
-            "final_path": final_path,
-            "size_mb": round(size_mb, 1),
-            "quality_score": quality_report.get("score", 0),
-            "reason": req.reason,
-        })
-
-        logger.info(
-            f"✅ [T-034] 強制レンダリング完了: {final_path} "
-            f"({size_mb:.1f}MB, score={quality_report.get('score', 0)})"
-        )
-
-        return {
-            "status": "force_rendered",
-            "final_path": final_path,
-            "size_mb": round(size_mb, 1),
-            "reason": req.reason,
-            "quality_score": quality_report.get("score", 0),
-        }
-
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error(f"❌ 強制レンダリング失敗: {e}", exc_info=True)
-        raise HTTPException(500, f"強制レンダリング失敗: {e}")
+    run_id = (_pipeline_state.get("result") or {}).get("run_id") or "<run_id>"
+    raise HTTPException(
+        409,
+        "強制書き出しは廃止しました（R2-C1: 承認していない動画は書き出せない）。"
+        "品質が低いまま出す判断は承認そのものなので、承認を通してください: "
+        f"python -m backend.revenue.approval_gate --approve {run_id} --synthetic yes|no\n"
+        f"python -m backend.revenue.approval_gate --export {run_id}",
+    )
 
 
+# **いまは誰も呼んでいない。** 経路を閉じたので（上の 409）、残しているのは
+# R2-C5 の承認画面で「低品質と分かったうえで承認した理由」を残すため。
 async def _record_force_render(reason: str, quality_score: int):
     """T-035: evolution_log に強制レンダリング理由を記録"""
     try:
@@ -1348,6 +1302,22 @@ async def toggle_proofreading_skip(req: ProofreadingSkipRequest):
 # O-6: 品質チェックステージ API
 # ============================================================
 
+# **この品質スコアは動画を見て出した点ではない**（R1.5-C4・2026-08-28 ユーザー決定）。
+# `pipeline_default_states.INITIAL_QUALITY_GATE_STATE` の定数（音声88 / 映像82 /
+# 字幕90 / 構成80 → 加重平均 85）を返しているだけで、音声も映像も一切読まない。
+# **本線（`agents.pipeline_coordinator`）の品質ゲートとは別物。**
+# あちらは実走で 89・94 点を出しており、そちらが本物。
+#
+# ここは UI（`frontend/src/components/QualityGate.jsx`）が「QUALITY SCORE」として
+# 表示する経路なので、**印を付けないと画面上は実測値と区別が付かない。**
+# 台帳: `backend/config/feature_gaps.json` の `pipeline_quality_gate_ui`
+QUALITY_GATE_DATA_SOURCE = {
+    "data_source": "sample",
+    "is_real": False,
+    "note": "**動画を見て出した点ではありません。**この経路は UI の足場で、"
+            "定数を返しています。本物の品質ゲートは本線（agents）側にあります",
+}
+
 _quality_gate_state = get_initial_quality_gate_state()
 
 
@@ -1355,6 +1325,7 @@ _quality_gate_state = get_initial_quality_gate_state()
 async def get_quality_gate_status():
     """O6-01: 品質ゲートの状態取得"""
     return {
+        **QUALITY_GATE_DATA_SOURCE,
         "status": _quality_gate_state["status"],
         "overall_score": _quality_gate_state["overall_score"],
         "threshold": _quality_gate_state["threshold"],
@@ -1369,6 +1340,7 @@ async def get_quality_gate_scores():
     """O6-02: カテゴリ別スコア詳細"""
     categories = _quality_gate_state["categories"]
     return {
+        **QUALITY_GATE_DATA_SOURCE,
         "overall_score": _quality_gate_state["overall_score"],
         "threshold": _quality_gate_state["threshold"],
         "passed": _quality_gate_state["overall_score"] >= _quality_gate_state["threshold"],
@@ -1395,6 +1367,7 @@ async def get_quality_gate_drilldown(category: str):
     for c in _quality_gate_state["categories"]:
         if c["id"] == category:
             return {
+                **QUALITY_GATE_DATA_SOURCE,
                 "category": c["id"],
                 "name": c["name"],
                 "score": c["score"],
@@ -1469,6 +1442,7 @@ async def get_quality_improvement(req: QualityImproveRequest):
 
     suggestions.sort(key=lambda s: s["estimated_improvement"], reverse=True)
     return {
+        **QUALITY_GATE_DATA_SOURCE,
         "suggestions": suggestions,
         "count": len(suggestions),
         "estimated_total_improvement": sum(s["estimated_improvement"] for s in suggestions[:3]),
@@ -1479,6 +1453,7 @@ async def get_quality_improvement(req: QualityImproveRequest):
 async def get_quality_gate_history():
     """O6-05: 品質スコア履歴"""
     return {
+        **QUALITY_GATE_DATA_SOURCE,
         "history": _quality_gate_state.get("history", []),
         "count": len(_quality_gate_state.get("history", [])),
         "initial_score": _quality_gate_state["history"][0]["score"] if _quality_gate_state.get("history") else 0,
@@ -1493,7 +1468,9 @@ async def get_quality_gate_history():
 async def run_quality_check():
     """O6-06: 品質チェック実行"""
     _quality_gate_state["status"] = "checking"
-    _quality_gate_state["checked_at"] = datetime.now().isoformat()
+    # **検査していないのに「いま検査した」時刻を打たない**（R1.5-C4）。
+    # 下でやっているのは定数の加重平均を取り直すことだけで、動画は見ていない。
+    # 2周目・4周目で直した `last_sync = datetime.now()` と同型
 
     # 各カテゴリの重み付き平均を計算
     total_weighted = sum(c["score"] * c["weight"] for c in _quality_gate_state["categories"])
@@ -1507,6 +1484,7 @@ async def run_quality_check():
         _quality_gate_state["status"] = "failed"
 
     return {
+        **QUALITY_GATE_DATA_SOURCE,
         "status": _quality_gate_state["status"],
         "overall_score": overall,
         "threshold": _quality_gate_state["threshold"],
@@ -1518,6 +1496,21 @@ async def run_quality_check():
 # O-7: 品質改善ループ API
 # ============================================================
 
+# **このループは動画を直していない**（R1.5-C4）。
+# `apply` がやっているのは `current_score` に定数 +4 を足すことだけで、
+# 音量正規化もビットレート最適化も実際には走らない。初期値の 72 も
+# `pipeline_default_states` の定数であって、何かを測った点ではない。
+#
+# 上の O-6（`QUALITY_GATE_DATA_SOURCE`）と**同じ定数群を出所にしている**のに、
+# 5周目はこちらへ印を付け忘れた。O-6 の 190 行下にある。
+# 台帳: `backend/config/feature_gaps.json` の `pipeline_quality_gate_ui`
+IMPROVEMENT_DATA_SOURCE = {
+    "data_source": "sample",
+    "is_real": False,
+    "note": "**動画を直した結果ではありません。**この改善ループは UI の足場で、"
+            "加点をシミュレートしています。本物の品質ゲートは本線（agents）側にあります",
+}
+
 _improvement_state = get_initial_improvement_state()
 
 
@@ -1525,6 +1518,7 @@ _improvement_state = get_initial_improvement_state()
 async def get_improvement_status():
     """O7-01: 改善ループ進捗"""
     return {
+        **IMPROVEMENT_DATA_SOURCE,
         "status": _improvement_state["status"],
         "iteration": _improvement_state["iteration"],
         "max_iterations": _improvement_state["max_iterations"],
@@ -1540,6 +1534,7 @@ async def get_improvement_status():
 async def get_improvement_actions():
     """O7-02: アクション一覧"""
     return {
+        **IMPROVEMENT_DATA_SOURCE,
         "actions": _improvement_state["actions"],
         "count": len(_improvement_state["actions"]),
         "applied": _improvement_state["applied_actions"],
@@ -1576,6 +1571,7 @@ async def apply_improvement_action(action_id: str):
             })
 
             return {
+                **IMPROVEMENT_DATA_SOURCE,
                 "status": "applied",
                 "action_id": action_id,
                 "action_name": action["name"],
@@ -1592,6 +1588,7 @@ async def apply_improvement_action(action_id: str):
 async def get_improvement_score_change():
     """O7-04: スコア変化推移"""
     return {
+        **IMPROVEMENT_DATA_SOURCE,
         "score_history": _improvement_state["score_history"],
         "initial_score": _improvement_state["initial_score"],
         "current_score": _improvement_state["current_score"],
@@ -1604,7 +1601,8 @@ async def get_improvement_score_change():
 async def abort_improvement_loop():
     """O7-05: 改善ループ中止"""
     if _improvement_state["status"] == "aborted":
-        return {"status": "already_aborted", "message": "改善ループは既に中止されています"}
+        return {**IMPROVEMENT_DATA_SOURCE,
+                "status": "already_aborted", "message": "改善ループは既に中止されています"}
 
     _improvement_state["status"] = "aborted"
     # 未完了アクションをスキップ
@@ -1615,6 +1613,7 @@ async def abort_improvement_loop():
             skipped_count += 1
 
     return {
+        **IMPROVEMENT_DATA_SOURCE,
         "status": "aborted",
         "message": "改善ループを中止しました",
         "skipped_actions": skipped_count,
@@ -1640,4 +1639,5 @@ async def reset_improvement_loop():
         action["score_after"] = None
     _improvement_state["actions"][0]["score_before"] = 72
 
-    return {"status": "reset", "message": "改善ループをリセットしました"}
+    return {**IMPROVEMENT_DATA_SOURCE,
+            "status": "reset", "message": "改善ループをリセットしました"}
