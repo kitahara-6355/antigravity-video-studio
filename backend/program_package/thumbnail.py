@@ -116,6 +116,35 @@ def head_of(mask: np.ndarray) -> tuple[int, float]:
     return top, (cols[0] + cols[-1]) / 2
 
 
+HEAD_ROWS = 110  # 収録 720p で頭（髪の上からあごまで）がおさまる行数
+EDGE = 3  # 枠の端から何ピクセルまでを「端」とみなすか
+EDGE_ROWS = 6  # 端に人がかかっている行がこれ以上あれば切れているとみなす
+
+
+def face_cut(person: Image.Image) -> list[str]:
+    """切り抜いたコマで、頭が枠の端で切れている側を返す（上・左・右）。切れていなければ空。
+    2026-12-17 第2回: 上野さんの右顔とメガネが枠の左端で切れたサムネを3枚とも出してしまった。"""
+    m = np.asarray(wall_mask(person)) > 128
+    top, _ = head_of(m)
+    head = m[top:top + HEAD_ROWS]
+    cut = []
+    if top <= EDGE:
+        cut.append("上")
+    if int(head[:, :EDGE].any(axis=1).sum()) >= EDGE_ROWS:
+        cut.append("左")
+    if int(head[:, -EDGE:].any(axis=1).sum()) >= EDGE_ROWS:
+        cut.append("右")
+    return cut
+
+
+def require_whole(person: Image.Image, who: str) -> None:
+    """頭が枠の端で切れていたら止める。枠（指定ファイルの "sides"）を広げてから組み直す。"""
+    cut = face_cut(person)
+    if cut:
+        raise ValueError(f"{who}の頭が切り抜き枠の{'・'.join(cut)}の端で切れています。"
+                         f"指定ファイルの sides で枠を広げてください")
+
+
 def cutout(im: Image.Image, k: float = 2.0):
     """人物を抜いて k 倍にし、(絵, 透明度, 頭の上端, 頭の中心) を返す。下端は背景に溶かす。"""
     m = keep_faces(wall_mask(im), faces_in(im))
@@ -230,6 +259,8 @@ def catch_width(spec: dict) -> float:
 def compose(spec: dict, left: Image.Image, right: Image.Image, board: Image.Image) -> Image.Image:
     """P1 の構成で1枚に組む。left/right はその人の側を切った収録のコマ、board は色紙の所。"""
     t = spec["text"]
+    require_whole(left, "左の人")
+    require_whole(right, "右の人")
     im = background(spec["theme"])
     place(im, left, 290)
     place(im, right, 990)
@@ -287,7 +318,9 @@ def options(spec: dict, raw: Path) -> Image.Image:
             x, y = i * 320 + 10, r * 400 + 44
             sheet.paste(tile.resize((300, 347), Image.LANCZOS), (x, y))
             mm, ss = divmod(int(at), 60)
-            d.text((x, y - 40), f"{key}（{mm}:{ss:02d}）", font=lab, fill="white")
+            cut = face_cut(side(spec, raw, at, which))
+            note = f" {'・'.join(cut)}で切れ" if cut else ""
+            d.text((x, y - 40), f"{key}（{mm}:{ss:02d}）{note}", font=lab, fill=(255, 120, 120) if cut else "white")
     return sheet
 
 
