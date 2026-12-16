@@ -889,6 +889,7 @@ def test_yc_check_reads_only_the_comments_env(monkeypatch, tmp_path, capsys):
     monkeypatch.setenv("AVS_YOUTUBE_TOKEN_JSON", _json.dumps(
         {"scopes": ["https://www.googleapis.com/auth/youtube.force-ssl"]}))
     monkeypatch.delenv("AVS_YOUTUBE_COMMENTS_TOKEN_JSON", raising=False)
+    monkeypatch.delenv("GOOGLE_API_KEY", raising=False)   # CI は dummy を入れている。API キーの口は別のテスト
     assert yc._cli(["check"]) == 2            # 投稿の鍵には落ちない
     monkeypatch.setenv("AVS_YOUTUBE_COMMENTS_TOKEN_JSON", _json.dumps(
         {"scopes": ["https://www.googleapis.com/auth/youtube.force-ssl"]}))
