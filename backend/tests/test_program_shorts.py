@@ -82,3 +82,10 @@ def test_every_short_has_a_post_text_in_posting_order():
     t = kit.post_text(s, "S1")
     assert "#Shorts" in t["description"] and "【本編の公開後に URL を入れる】" in t["description"]
     assert kit.post_text({**s, "posts": {**s["posts"], "main_url": "https://youtu.be/x"}}, "S1")["description"].count("https://youtu.be/x") == 1
+
+
+def test_filter_path_windows():
+    """Windows のパスは ffmpeg のフィルタの中で / と \\: に直す（2026-12-16 PC で止まった）。"""
+    from backend.program_package.shorts import _filter_path
+    assert _filter_path(r"C:\Users\PC_User\AppData\Local\Temp\x\subs.ass") == "C\\:/Users/PC_User/AppData/Local/Temp/x/subs.ass"
+    assert _filter_path("/tmp/a/subs.ass") == "/tmp/a/subs.ass"
