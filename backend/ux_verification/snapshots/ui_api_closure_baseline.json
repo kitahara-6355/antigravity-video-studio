@@ -143,7 +143,7 @@
     "vite.config.js"
   ],
   "unscanned_assets": {
-    "package-lock.json": "9ef0e31cf4c1b86c36fb4bee6906616f3bdaaf27b921eecf139a1cbb4f7f2a0c",
+    "package-lock.json": "a9cd99fb64cef51dedeb1a89fe1c6761e3e15a9e34cc03755b81c3c4c36e1796",
     "public/assets/samples/sample_ending.png": "15e2166150adfd75ced2b7485c324adacd0b6d1da4e2447e29ff2da7383da4d0",
     "public/assets/samples/sample_talk.png": "457afd59f1906a9d38f5377732d875a302c6d7a31722b8357b129eb3e70cde76",
     "public/assets/samples/sample_thumbnail.png": "004f454761eb996ba360777a359d92943bdcbb79b8cca6b841f9b39fff109097"
@@ -422,6 +422,12 @@
       "was": "3a802c632c99fe1295ee954b6ec6691f83515ae2454df19e416466033690efd8",
       "now": "9ef0e31cf4c1b86c36fb4bee6906616f3bdaaf27b921eecf139a1cbb4f7f2a0c",
       "reason": "依存の更新 brace-expansion 1.1.18→1.1.21（dependabot #96）。北原さんが 2026-12-17 にマージを承認"
+    },
+    {
+      "file": "package-lock.json",
+      "was": "9ef0e31cf4c1b86c36fb4bee6906616f3bdaaf27b921eecf139a1cbb4f7f2a0c",
+      "now": "a9cd99fb64cef51dedeb1a89fe1c6761e3e15a9e34cc03755b81c3c4c36e1796",
+      "reason": "依存の更新 source-map-js 1.2.1→1.2.2（dependabot #95）。北原さんが 2026-12-17 にマージを承認"
     }
   ]
 }
