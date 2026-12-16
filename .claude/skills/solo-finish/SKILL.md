@@ -49,10 +49,10 @@ PYTHONPATH=./backend python -m backend.solo_finish plan <回のフォルダ> [--
 - 好みカルテで並べる。`--karte` が無ければ生の声の記録から作る。回をまたいで同じ種類の問い（`s1_scene`・`s2_scene`…）の好みを足し合わせる
 - 切る強さの既定は、美麗さんが前の回で選んだ強さのまん中（記録が無ければ 50）
 - 出る物: `solo/choices_spec.json`（選ぶ画面の問い）・`solo/plan.json`（段の控え）
-- 問いの型: 場面とサムネは `image`、タイトルは `text`、切る強さは `slider`（選ぶ画面の新しい型。別の担当が画面を作っている）
+- 問いの型: 場面とサムネは `image`、タイトルは `text`、切る強さは `slider`（選ぶ画面の型。2026-12-16 の #131 で画面に入った）
 
 続けて `choice_pack make solo/choices_spec.json <小分けのフォルダ>` → `upload`（caption-review の選ぶ画面と同じ）。
-`text`・`slider` は選ぶ画面の新しい型が入るまで `choice_pack make` が通らない。
+`plan` は全部の問い（`image`・`text`・`slider`）を選ぶ画面の決まり（`choice_pack.check`）で確かめてから書き出す。
 
 ### 2. 美麗さんに知らせる
 
