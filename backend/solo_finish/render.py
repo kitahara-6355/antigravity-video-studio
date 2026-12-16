@@ -20,11 +20,13 @@ from backend.solo_finish import folder as fd
 PY = "python"
 
 
-def _post_item(item: dict, scene: dict) -> dict:
+def _post_item(item: dict, scene: dict, common: list[str]) -> dict:
+    """1本の投稿文。どの回にも付くハッシュタグ（common）と同じものは外す（shorts_kit が重なりで止めるため）。"""
     title = item["title"]["text"].replace("／", " ").replace("/", " ")
     body = scene.get("body") or []
     label = scene.get("post_label") or scene.get("label") or item["key"]
-    return {"title": " ".join(title.split()), "body": body, "tags": scene.get("tags") or [],
+    tags = [t for t in dict.fromkeys(scene.get("tags") or []) if t not in common]
+    return {"title": " ".join(title.split()), "body": body, "tags": tags,
             "label": label.replace("／", "_").replace("/", "_").replace(" ", "_")}
 
 
@@ -32,26 +34,28 @@ def spec_for(folder: Path, doc: dict, plan: dict, ep: dict) -> tuple[dict, list[
     """shorts.py と shorts_kit.py がそのまま読める指定ファイル。出せない1本は理由つきで外す。"""
     scenes = {s["key"]: s["scenes"] for s in plan["shorts"]}
     clips, items, held = [], {}, []
+    posts = ep.get("posts") or {}
+    common = posts.get("tags") or ["#Shorts"]
     for it in doc["shorts"]:
         if not it["ready"]:
             held.append({"short": it["key"], "why": "・".join(it["problems"]) or "まだ答えがそろっていません"})
             continue
         clips.append({"key": it["key"], "title": it["title"]["lines"], "parts": it["parts"], "layout": it["layout"]})
-        items[it["key"]] = _post_item(it, scenes[it["key"]][it["scene"]["key"]])
-    posts = ep.get("posts") or {}
+        items[it["key"]] = _post_item(it, scenes[it["key"]][it["scene"]["key"]], common)
     spec = {
         "recording": ep["recording"],
         "lock": str(fd.resolve(folder, ep.get("lock")) or ""),
         "names": ep.get("names", ""),
         "layout": ep["layout"],
         **{k: ep[k] for k in ("speaker_side", "channels", "background", "frame") if ep.get(k)},
-        "note": "solo_finish render が美麗さんの答え（生の声の記録）から作った。時刻は完成版の秒",
+        "note": "solo_finish render が美麗さんの答え（生の声の記録）から作った。時刻は完成版の秒"
+                + ("。仮の答え（いちばん上の案）を含む" if doc.get("provisional") else ""),
         "clips": clips,
         "trials": {it["key"]: it["trial"] for it in doc["shorts"] if it.get("trial") and it["key"] in items},
         "post_order": {"order": [c["key"] for c in clips], "pace": posts.get("pace", "本編の翌日から2日おき"),
                        "decided": "下書き（北原さんが投稿の表を見て決める）"},
         "posts": {"main_url": posts.get("main_url"), "footer": posts.get("footer") or [],
-                  "tags": posts.get("tags") or ["#Shorts"], "items": items},
+                  "tags": common, "items": items},
     }
     return spec, held
 
@@ -86,6 +90,10 @@ def post_table(doc: dict, spec: dict, *, main_at: datetime, deadline: date, hour
     trials = spec.get("trials", {})
     if trials:
         table += "\n\n試し: " + "、".join(f"{k} は{v}" for k, v in trials.items()) + "。美麗さんの感想と再生の数を見て、次の回の既定を決めます。"
+    prov = [it["key"] for it in doc["shorts"] if it.get("provisional") and it["key"] in order]
+    if prov:
+        table += ("\n\n仮の答え: " + "・".join(prov) + " は、美麗さんがまだ選んでいない所を、選ぶ画面でいちばん上の案で"
+                  "埋めています。美麗さんが選んだら、変わった1本だけ書き出し直します。")
     return table
 
 
