@@ -322,7 +322,41 @@ def test_pipeline_completion_check_success():
     )
     r = PipelineCompletionCheck().analyze(ctx)
     assert r["deductions"] == 0
-    assert "✅ 全ステージ正常完走" in r["feedback"]
+    # 工程の成否の記録が無いときは「正常完走」と言わない（D-42）
+    assert not any("正常完走" in f for f in r["feedback"])
+    assert any("見ていません" in f for f in r["feedback"])
+
+
+def test_pipeline_completion_check_looks_at_stage_outcomes():
+    """D-42: 成果物がそろっていても、工程が落ちていれば「正常完走」ではない。"""
+    from types import SimpleNamespace as R
+
+    def ctx_with(*results, skipped=()):
+        c = _MockCtx(segments=[{"text": "ok"}], selected_segments=[{"text": "ok"}],
+                     metadata={"titles": ["ok"]}, thumbnail_path="ok.png")
+        c.stage_results = list(results)
+        c.skipped_features = list(skipped)
+        return c
+
+    ok = PipelineCompletionCheck().analyze(ctx_with(R(stage_name="文字起こし", success=True),
+                                                    R(stage_name="校閲", success=True)))
+    assert ok["deductions"] == 0 and any("全ステージ正常完走（ここまでの 2 工程" in f for f in ok["feedback"])
+
+    bad = PipelineCompletionCheck().analyze(ctx_with(R(stage_name="文字起こし", success=True),
+                                                     R(stage_name="校閲", success=False)))
+    assert bad["deductions"] == 15 and bad["stages_failed"] == ["校閲"]
+    assert not any("正常完走" in f for f in bad["feedback"])
+
+    # 同じ工程は最後の試行が答え。品質チェック自身の結果は数えない
+    retried = PipelineCompletionCheck().analyze(ctx_with(R(stage_name="校閲", success=False),
+                                                         R(stage_name="校閲", success=True),
+                                                         R(stage_name="品質チェック", success=False)))
+    assert retried["deductions"] == 0 and retried["stages_seen"] == 1
+
+    # 飛ばした機能があれば、減点はしないが「正常完走」とは言わない
+    skipped = PipelineCompletionCheck().analyze(ctx_with(R(stage_name="校閲", success=True), skipped=["BGM"]))
+    assert skipped["deductions"] == 0 and not any("正常完走" in f for f in skipped["feedback"])
+    assert any("飛ばした機能" in f for f in skipped["feedback"])
 
 def test_gpu_health_check_success():
     ctx = _MockCtx(segments=[{"text": "abcdefghij"}] * 10) # 100 chars
@@ -367,3 +401,31 @@ def test_thumbnail_quality_check_corrupted_image_handling(tmp_path):
         r = ThumbnailQualityCheck().analyze(_MockCtx(thumbnail_path=str(f_corrupt)))
         assert r["deductions"] == 25
         assert "画像が破損しているか" in r["feedback"][0]
+
+
+def _speech(spans, total):
+    from subtitle_engine import sync
+    return sync.SpeechMap(onsets=[a for a, _ in spans], offsets=[b for _, b in spans], duration=total)
+
+
+def test_dead_air_is_measured_on_the_output_sound_not_on_caption_gaps(tmp_path):
+    # raw 4本（2026-10-18）: 字幕のすき間は 9か所が3秒を超えたが、焼き込まない相づちの声が入っていて、
+    # 出力の音で3秒を超える無音は字を書く場面の中だけだった。音で数え、動作の場面（10秒以上）は数えない
+    preview = tmp_path / "preview.mp4"
+    preview.write_bytes(b"x")
+    segs = [{"start": float(i * 10), "end": float(i * 10 + 2)} for i in range(10)]
+    ctx = _MockCtx(preview_path=str(preview), segments=segs)
+    # 声は 0〜95 秒で切れ目なく続き、95〜120 秒が字を書く場面（25 秒）、120〜125 の後に 4 秒の間
+    ctx._coverage_cache = {("sync", str(preview)): _speech([(0, 95), (120, 125), (129, 140)], 140)}
+    r = DeadAirCheck().analyze(ctx)
+    assert r["deductions"] == 3
+    assert r["feedback"] == ["⚠ [業界標準] 無音区間注意: 1箇所（2:05）"]
+
+
+def test_dead_air_falls_back_to_caption_gaps_when_the_sound_cannot_be_read(tmp_path):
+    preview = tmp_path / "preview.mp4"
+    preview.write_bytes(b"not a video")
+    segs = [{"start": float(i * 10), "end": float(i * 10 + 2)} for i in range(10)]
+    with patch("subtitle_engine.sync.speech_map", side_effect=RuntimeError("ffmpeg が無い")):
+        r = DeadAirCheck().analyze(_MockCtx(preview_path=str(preview), segments=segs))
+    assert r["deductions"] == 10 and "無音区間超過" in r["feedback"][0]
