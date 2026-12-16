@@ -10,7 +10,8 @@
     "カット",
     "名前と用語",
     "書き出し",
-    "再現"
+    "再現",
+    "曲"
   ],
   "rules": [
     {
@@ -633,6 +634,72 @@
         "backend/tests/test_review_flags.py::test_a_caption_two_other_readings_disagree_with_is_flagged_with_their_words_as_options",
         "backend/tests/test_review_flags.py::test_one_reading_alone_other_than_the_recogniser_does_not_flag",
         "backend/tests/test_review_flags.py::test_the_review_sheet_flags_with_the_readings_when_given"
+      ],
+      "check": null
+    },
+    {
+      "id": "S31",
+      "group": "曲",
+      "rule": "番組 OP の曲は、1秒目から厚く鳴り、途中でやせず、番組名で一段はっきり上がる（理想は「ため」てから開く）15秒を使う。番組名の直前 6.5 秒の中で静かになるのは「ため」として認めるが、番組名の後で、ための前と同じくらいまで開くときだけ",
+      "from": {
+        "day": "2026-11-15",
+        "by": "北原",
+        "said": "しっくりくる。これはルール化しても良いと思う"
+      },
+      "failure": "Vids の OP 案5〜8 は曲単体では良く聞こえたが、映像と合わせると前の案より劣った。静かに始まって育つ曲を15秒で切ると、育つ途中を使うので薄く聞こえる（G は6秒目で14dB やせ、J は番組名で下がった）",
+      "where": [
+        "backend/program_package/music.py::shape",
+        "backend/program_package/music.py::scan",
+        "backend/program_package/finish.py::finish"
+      ],
+      "tests": [
+        "backend/tests/test_program_music.py::test_OPの形_頭から厚く途中でやせず番組名で上がる曲は合格",
+        "backend/tests/test_program_music.py::test_OPの形_頭が静かな曲は不合格",
+        "backend/tests/test_program_music.py::test_OPの形_番組名の直前のためは元より大きく開けば合格",
+        "backend/tests/test_program_music.py::test_OPの形_ためた後に元より小さくしか開かなければやせるとみなす",
+        "backend/tests/test_program_music.py::test_OPの形_途中でやせる曲は不合格",
+        "backend/tests/test_program_music.py::test_OPの形_番組名で上がらない曲は不合格",
+        "backend/tests/test_program_music.py::test_長い曲から決まりを満たす15秒を探す",
+        "backend/tests/test_program_finish.py::test_通しで作ると曲が入り確かめと控えが残る"
+      ],
+      "check": null
+    },
+    {
+      "id": "S32",
+      "group": "カット",
+      "rule": "撮り直す前のオープニング（「始まりました」が頭の3割に2回以上）と、終わりの3割の「オッケーです」の後の撮影外のやり取りは、機械が自動でカットの候補に出す。入れるのは人（確認画面で「切る・残す」）",
+      "from": {
+        "day": "2026-12-08",
+        "by": "北原",
+        "said": "撮り直しのオープニングや、OKの後のやり取りは、カット候補として自動で出す。意訳は候補として出すだけで、入れるかどうかは人が決める。（以上2つはあった方が良かったです）"
+      },
+      "failure": "第2回の最初の確認用では、撮り直し前の約2分と OK 後の約2分が無音詰めだけで残り、カットの候補にも出ていなかった",
+      "where": [
+        "backend/subtitle_engine/prereview.py::auto_cuts",
+        "backend/subtitle_engine/prereview.py::build"
+      ],
+      "tests": [
+        "backend/tests/test_review_sheet.py::test_S32_retake_opening_and_after_ok_become_cut_candidates",
+        "backend/tests/test_review_sheet.py::test_S32_one_opening_and_no_ok_give_no_cut_candidates",
+        "backend/tests/test_review_sheet.py::test_S32_auto_cut_candidates_reach_the_sheet_unless_claude_already_has_them"
+      ],
+      "check": null
+    },
+    {
+      "id": "S33",
+      "group": "字幕の字",
+      "rule": "意訳は候補として出すだけで、字幕には入れない。入れるかどうかは人が決める（S07 の「話したとおり」が既定）",
+      "from": {
+        "day": "2026-12-08",
+        "by": "北原",
+        "said": "撮り直しのオープニングや、OKの後のやり取りは、カット候補として自動で出す。意訳は候補として出すだけで、入れるかどうかは人が決める。（以上2つはあった方が良かったです）"
+      },
+      "failure": "第1回で「意訳OK」の場面があったが決まりが無く、S07（話したとおり）と衝突していた",
+      "where": [
+        "backend/subtitle_engine/prereview.py::build"
+      ],
+      "tests": [
+        "backend/tests/test_review_sheet.py::test_S33_paraphrase_is_only_an_option_and_never_replaces_the_caption"
       ],
       "check": null
     }
