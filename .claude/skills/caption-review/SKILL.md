@@ -95,7 +95,7 @@ python -m backend.soul.voice_ledger summary --root /mnt/project-files/soul/voice
 ```
 
 - 記録は `<root>/<お客様>/<人>.jsonl`。形B（お客様の Workspace に入れる）を見すえ、最初から分けて持つ
-- `Code.js` を直したら、北原さんの PC で `clasp push` → `clasp update-deployment` で同じ URL に出す（手順 3b の 2）
+- `Code.js` を直したら、手順 3b の 2 で同じ URL に出す（クラウドから `gas_deploy`。予備は PC の clasp かブラウザのエディタ）
 
 ## 美麗さんが選ぶ画面（サムネ・曲・直したい場面・2026-12-16 上野さんの回から）
 
@@ -126,7 +126,7 @@ PYTHONPATH=./backend python -m backend.subtitle_engine.choice_pack upload OUTDIR
 - カットの強さのスライダーは `cut_plan.cut_slider_question(候補, 全体の秒)`（候補は確認の控えの `cuts`）。カットの候補を1つずつ「切る・残す」で選ぶ流れ
   （決定0021）は残し、スライダーはまとめて決める近道。答えの値は `cut_plan.slider_marks(候補, 値, decisions_from_marks(候補, 印))` で
   印の形にして、ほかの印と一緒に `prereview.apply_marks` に渡す（1つずつ選んだ候補はその答えのまま）
-- `pick.html` を直したら `webapp/build.sh` で `Pick.html` に写し、北原さんの PC で `clasp push` → `clasp update-deployment`
+- `pick.html` を直したら、手順 3b の 2 で出す（`build.sh` が `Pick.html` に写す）
 
 ## 部品
 
@@ -138,7 +138,7 @@ PYTHONPATH=./backend python -m backend.subtitle_engine.choice_pack upload OUTDIR
 | 機械の要確認 | `backend/subtitle_engine/review_flags.py` | 字幕と、音声認識・文字起こしの2回目・3回目・1回目が食い違う字幕に印と候補（数は値で比べる） |
 | レビュー画面 | `caption_review.html`（このフォルダ） | 印を付ける・印の所だけ再生・正しい字を書く（Artifact と info@ のウェブアプリで同じ画面） |
 | スマホ用の小分け | `backend/subtitle_engine/review_pack.py` | 確認用 360p を小分けにして Drive に置く（ウェブアプリが読む） |
-| ウェブアプリ | `webapp/`（このフォルダ） | Apps Script の本体（Code.js）と送り方（build.sh・clasp） |
+| ウェブアプリ | `webapp/`（このフォルダ） | Apps Script の本体（Code.js）と送り方（build.sh・`gas_deploy`、予備に clasp） |
 | 画面の配置の点検 | `layout_check.js`（このフォルダ） | 画面が1画面に収まり、字幕の長さや送りでボタンが動かないことを確かめる |
 | 印を台帳へ | `review_sheet.py import` | 画面の印を、違う字だけの短い直しにして台帳に足す |
 | 作り直しの確かめ | `review_sheet.py compare` | 承認した書き出しと作り直しの字幕の違いを出す |
@@ -214,13 +214,17 @@ PYTHONPATH=./backend python -m backend.subtitle_engine.review_sheet export <プ�
    ```
    `40_完成/<回>/_確認用_<版>_小分け` に `seg_*.ts`（約6秒・240KB ずつ）と `review_pack.json` が入る。
    前の版の控えを使い回すときは、版の間のずれを音で測って `--offset` に入れる（久木田回 v62→v67 は +33.674 秒）
-2. 画面を送る（初回と画面を直したとき。北原さんの PC の clasp・info@）
+2. 画面を送る（画面を直したとき。クラウドから送るのが本線・CLAUDE.md 第7条と決定0012）
    ```
-   bash .claude/skills/caption-review/webapp/build.sh     # Index.html を作る
-   cd .claude/skills/caption-review/webapp && clasp push && clasp update-deployment <deploymentId>
+   python -m backend.gas_deploy push caption-review     # build.sh を流してから Code・Index・Pick を送る（台帳 backend/config/gas_projects.json）
+   python -m backend.gas_deploy deploy caption-review   # 同じ URL のまま新しい版にする
    ```
-   初回は `clasp create --type standalone --title 字幕の朱入れ` → push → `clasp create-deployment`。
-   人がするのは最初の「許可」だけ（drive・spreadsheets）
+   鍵（`AVS_SCRIPT_TOKEN_JSON`）が無いところでは、次のどちらかを予備に使う。
+   - PC の clasp（予備）: `bash .claude/skills/caption-review/webapp/build.sh` → `webapp/` で `clasp push` → `clasp update-deployment <deploymentId>`
+   - ブラウザだけ（info@ でスクリプトのエディタを開く）: Code・Index・Pick の中身を GitHub の main の
+     `webapp/Code.js`・`caption_review.html`・`pick.html` に置き換えて保存し、「デプロイを管理」で新バージョンにする（2026-12-16 に北原さんが会社の PC で実施）
+
+   どの道でも、人がするのは最初の「許可」だけ（drive・spreadsheets）
 3. 開く: `<ウェブアプリの URL>?pack=<フォルダの id>`。`?pack` なしで開くと置いてある回の一覧が出る
 4. 見ている人（北原／美麗）を右上で選ぶ。「一緒に（進める）」と「一緒に（ついていく）」を選ぶと、
    進める人の再生位置・止める・印の所だけ再生に、もう片方の画面が1〜2秒で合う。Meet は声だけでよい
