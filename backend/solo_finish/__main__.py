@@ -39,6 +39,9 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--run", action="store_true", help="書き出しを実行する（重い。木曜8時のあとに人が決めて付ける）")
     r.add_argument("--main-at", help="本編の公開日時（例 2026-12-27T20:00）。あれば投稿の表の下書きを作る")
     r.add_argument("--deadline", help="プレゼントの締切の日（例 2027-01-10）")
+    r.add_argument("--layout", action="append", default=[], metavar="S3=frame",
+                   help="1本の見た目を変えてから作る（frame＝額縁 / vertical＝縦）。何度でも付けられる")
+    r.add_argument("--only", nargs="+", metavar="S3", help="書き出す本を絞る（見た目を変えた1本だけ出し直すとき）")
     sub.choices["status"].add_argument("--json", action="store_true")
     a = ap_.parse_args(argv)
     folder = Path(a.folder)
@@ -73,7 +76,15 @@ def main(argv: list[str] | None = None) -> int:
             if main_at:
                 main_at = main_at.replace(tzinfo=fd.JST) if main_at.tzinfo is None else main_at.astimezone(fd.JST)
             deadline = date.fromisoformat(a.deadline) if a.deadline else None
-            res = rd.build(folder, run=a.run, main_at=main_at, deadline=deadline)
+            layouts = {}
+            for x in a.layout:
+                key, sep, lay = x.partition("=")
+                if not sep:
+                    raise fd.SoloError(f"--layout は S3=frame の形です: {x}")
+                layouts[key.strip()] = lay.strip()
+            for k in rd.set_layouts(folder, layouts):
+                print(f"見た目を変えました: {k} → {layouts[k]}")
+            res = rd.build(folder, run=a.run, main_at=main_at, deadline=deadline, only=a.only)
             print(f"指定ファイル → {res['spec']}")
             print("命令（" + ("実行しました" if res["ran"] else "まだ実行していません。木曜8時のあとに") + "）:")
             for c in res["commands"]:

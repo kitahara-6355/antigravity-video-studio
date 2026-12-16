@@ -33,6 +33,22 @@ def test_font_urls_are_read_from_the_css():
     assert th.font_urls(css) == ["https://fonts.gstatic.com/s/x/v1/a.ttf"]
 
 
+def test_fonts_are_fetched_only_when_missing(tmp_path, monkeypatch):
+    """字の形が無ければ取ってくる。あれば取りに行かない（2026-12-16 PC の書き出しが止まった）。"""
+    monkeypatch.setattr(th, "FONT_DIR", tmp_path)
+    got = []
+
+    def fake_fetch():
+        got.append(1)
+        for name in th.FONTS.values():
+            (tmp_path / name).write_bytes(b"x")
+
+    monkeypatch.setattr(th, "fetch_fonts", fake_fetch)
+    assert sorted(th.missing_fonts()) == sorted(th.FONTS.values())
+    assert th.ensure_fonts() is True and got == [1]
+    assert th.missing_fonts() == [] and th.ensure_fonts() is False and got == [1]
+
+
 def test_the_spec_names_only_candidates_it_has():
     spec = json.loads(SPEC.read_text(encoding="utf-8"))
     for left, right in spec["chosen"]:

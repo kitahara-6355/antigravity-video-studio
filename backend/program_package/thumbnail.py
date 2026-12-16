@@ -52,6 +52,18 @@ def fetch_fonts() -> None:
         print(f"{FONTS[key]} ← {url}")
 
 
+def missing_fonts() -> list[str]:
+    return [name for name in FONTS.values() if not (FONT_DIR / name).exists()]
+
+
+def ensure_fonts() -> bool:
+    """字の形が無ければ取ってくる（2026-12-16 PC の書き出しが cannot open resource で止まった）。取ったら True。"""
+    if not missing_fonts():
+        return False
+    fetch_fonts()
+    return True
+
+
 def font(key: str, size: int) -> ImageFont.FreeTypeFont:
     return ImageFont.truetype(str(FONT_DIR / FONTS[key]), size)
 
