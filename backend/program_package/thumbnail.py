@@ -230,8 +230,19 @@ def frame(spec: dict, raw: Path, at: float) -> Image.Image:
     return Image.open(BytesIO(png)).convert("RGB")
 
 
+def crop_box(spec: dict, which: str) -> tuple[int, int, int, int]:
+    """切り抜く枠。回ごとに座る位置とカメラが違うので、指定ファイルの "sides" があればそちらを使う
+    （2026-12-17 第2回: 第1回の枠のままだと美麗さん側が背景だけになった）。"""
+    box = spec.get("sides", {}).get(which)
+    if box is None:
+        return SIDES[which]
+    if len(box) != 4 or not (box[0] < box[2] and box[1] < box[3]):
+        raise ValueError(f"sides.{which} は [左, 上, 右, 下] で、左<右・上<下にする: {box}")
+    return tuple(int(v) for v in box)
+
+
 def side(spec: dict, raw: Path, at: float, which: str) -> Image.Image:
-    return frame(spec, raw, at).crop(SIDES[which])
+    return frame(spec, raw, at).crop(crop_box(spec, which))
 
 
 def options(spec: dict, raw: Path) -> Image.Image:
