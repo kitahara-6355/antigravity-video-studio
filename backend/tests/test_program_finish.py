@@ -570,3 +570,80 @@ def test_概要欄のプレゼントは公開日から締切を出す(tmp_path):
     (f / "episode.json").write_text(json.dumps(spec, ensure_ascii=False), encoding="utf-8")
     d = description.for_folder(f)["description"]
     assert "🎁 山田先生が書いた「心」の作品を1名さまにプレゼント\nご応募は この動画のコメント欄までどうぞ（締切 1月24日（日）" in d
+
+
+# --- 台本から回の言葉（D13・2026-12-18） -------------------------------------------------
+
+SCRIPT = """美麗チャンネル 第3回 ゲスト資料
+
+前•青空県立大学 副学長／現・市立山田病院 院長
+
+ゲスト：山田 太郎先生
+
+テーマ：医療 × 書
+
+＜主な質問項目＞
+
+④ 座右の銘『継続』について
+
+・この言葉を座右の銘に選ばれた理由をお聞かせください。いろいろなお話を伺いたいと思っており
+
+ます。
+
+＜番組の流れ＞
+
+オープニング → 医療と人生の歩み → 医療と書の共鳴 → 人
+
+生観 → 揮毫『継続』 →エンディング
+"""
+
+
+def test_台本からゲストと肩書きと揮毫の言葉を出す():
+    from backend.program_package import script
+    s = script.parse(SCRIPT)
+    assert (s["guest"], s["call"]) == ("山田太郎", "山田")
+    assert s["titles"] == ["青空県立大学 前副学長", "市立山田病院 院長"]  # 第2回の名前のポップで人が書いた形
+    assert (s["word"], s["word_kind"]) == ("継続", "座右の銘")
+    assert s["flow"] == ["オープニング", "医療と人生の歩み", "医療と書の共鳴", "人生観", "揮毫『継続』", "エンディング"]
+    assert s["terms"] == ["山田太郎", "青空県立大学", "市立山田病院", "継続", "揮毫"]
+
+
+def test_台本は空いている所だけに入れ人が書いた所は変えない():
+    from backend.program_package import kai, script
+    s = script.parse(SCRIPT)
+    blank = kai.init("20270110_山田太郎", "第3回", "", [], "院長")
+    done = script.seed(blank, s)
+    assert blank["name_pops"][1]["name"] == "山田太郎" and blank["title"]["guest"] == "山田太郎"
+    assert blank["name_pops"][1]["lines"] == ["青空県立大学 前副学長", "市立山田病院 院長"]
+    assert (blank["post"]["word"], blank["post"]["call"], blank["post"]["tags"]) == ("継続", "山田", ["山田太郎"])
+    assert any("肩書き" in d for d in done)
+    written = kai.init("20270110_山田太郎", "第3回", "山田太郎", ["脳神経外科医"], "院長")
+    script.seed(written, s)
+    assert written["name_pops"][1]["lines"] == ["脳神経外科医"]
+
+
+def test_台本の言葉が字幕に無ければ聞き違いの見込みとして知らせる():
+    from backend.program_package import script
+    lock = {"segments": [{"start": 0, "end": 2, "text": "本日のゲストは\n山田太郎先生です"},
+                         {"start": 3, "end": 5, "text": "市立山田病院で"},
+                         {"start": 6, "end": 8, "text": "青空県立大学の"},
+                         {"start": 9, "end": 11, "text": "継続が大事です　では手帳を"}]}
+    r = script.check(lock, script.parse(SCRIPT))
+    assert [m["term"] for m in r["missing"]] == ["揮毫"]
+    lock["segments"][2]["text"] = "青空県立大会の"
+    r = script.check(lock, script.parse(SCRIPT))
+    assert r["missing"][0]["term"] == "青空県立大学" and "青空県立大会" in r["missing"][0]["near"]
+    assert r["glossary"][0]["term"] == "青空県立大学"
+
+
+def test_kai_init_は台本があればゲストを書かなくてよい(tmp_path):
+    from backend.program_package import kai
+    f = tmp_path / "ep3"
+    f.mkdir()
+    (f / "台本.txt").write_text(SCRIPT, encoding="utf-8")
+    assert kai.main(["init", str(f), "--recording", "20270110_山田太郎", "--episode", "第3回", "--tag", "院長"]) == 0
+    spec = json.loads((f / "episode.json").read_text(encoding="utf-8"))
+    assert spec["name_pops"][1]["name"] == "山田太郎" and spec["post"]["word"] == "継続"
+    g = tmp_path / "ep4"
+    g.mkdir()
+    assert kai.main(["init", str(g), "--recording", "x", "--episode", "第4回"]) == 1

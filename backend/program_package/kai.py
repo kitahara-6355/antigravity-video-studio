@@ -5,7 +5,7 @@
 （12-16 北原さん）。ここでは、
 
 - ``init``: 番組の型（program の episode_defaults ＝第1回の決め事）から回の指定を作る。人が書くのはゲストの
-  名前・肩書き・見出しだけ。秒や置き場は空のまま（run が映像と字幕から決める）
+  名前・肩書き・見出しだけ（台本.txt を置けば、名前・肩書き・揮毫の言葉は台本から写す）。秒や置き場は空のまま（run が映像と字幕から決める）
 - ``run``: 字幕を焼く → 映像を見て地図を作る → 飾りの秒と置き場・黒い縁・OP の名場面を決め、テロップの候補を出す → 仕上げ（飾り・曲）→ 門。
   門（頭・黒い縁・名前の出る秒・揮毫・第1回と照らす・品質）を全部通ったときだけ確認用を作る
 
@@ -18,12 +18,15 @@
     body.mp4       字幕を焼いた本編（run が作る）
     map.json       映像の地図（run が作る）
     out/           仕上げ（run が作る）。本編_貼り付け用.txt（タイトル・説明・タグ）も作る
+    台本.txt       当日手持ち台本（あれば・台本.pdf も可）。init がゲストの名前・肩書き・揮毫の言葉を写し、
+                   run が台本の言葉の字幕に無い物（聞き違いの見込み）を知らせる
     直した/        人が直した部分（美麗さんの顔の補正など・あれば）。投稿用の版の同じ所に音で合わせて重ねる
 
 使い方（リポジトリ直下で）::
 
     python -m backend.program_package.kai init 回のフォルダ --recording 20270110_山田太郎 --episode 第3回 \\
         --guest 山田太郎 --lines 肩書き1 --lines 肩書き2 --tag 見出し
+    python -m backend.program_package.kai init 回のフォルダ --recording ... --episode 第3回 --tag 見出し   # 台本.txt から
     python -m backend.program_package.kai run 回のフォルダ --music-dir 曲の置き場 [--version v1]
 
 終了コード: 0 = 確認用までできた、2 = 門で止めた（確認用は作らない・何が止めたかを出す）、1 = 作れなかった。
@@ -164,6 +167,13 @@ def run(folder: Path, version: str, music_dir: str | None, *, burn=None, scan=No
     if not spec.get("telops") and not spec.get("telops_none"):
         heads = "・".join(c["head"] for c in spec.get("telop_candidates") or []) or "無し"
         notices.append(f"テロップの候補（{heads}）: 説明を確かめて telops に移すか、telops_none に要らない理由を書く")
+    from backend.program_package import script
+    plan = script_of(folder)
+    if plan:
+        said = script.check(lock, plan)
+        if said["missing"]:
+            notices.append("台本の言葉が字幕に出てこない（言わなかったか、聞き違い）: " + "・".join(
+                m["term"] + (f"（似た並び {'・'.join(m['near'])}）" if m["near"] else "") for m in said["missing"]))
     found = patches_in(folder)
     if found and not spec.get("patches"):
         spec["patches"] = found
@@ -190,6 +200,18 @@ def _post(folder: Path, note: dict) -> dict:
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(r["text"], encoding="utf-8")
     return {"file": out.name, "problems": r["problems"]}
+
+
+def script_of(folder: Path) -> dict | None:
+    """回のフォルダの台本（あれば）を読んだ形。読めなければ KaiError。"""
+    from backend.program_package import script
+    path = script.find(folder)
+    if path is None:
+        return None
+    try:
+        return script.parse(script.read(path))
+    except script.ScriptError as e:
+        raise KaiError(str(e)) from e
 
 
 def patches_in(folder: Path) -> list[dict]:
@@ -225,7 +247,7 @@ def main(argv: list[str] | None = None) -> int:
     i.add_argument("folder", type=Path)
     i.add_argument("--recording", required=True)
     i.add_argument("--episode", required=True, help="第3回 など")
-    i.add_argument("--guest", required=True)
+    i.add_argument("--guest", default="", help="台本（台本.txt / 台本.pdf）があれば省ける")
     i.add_argument("--lines", action="append", default=[], help="肩書き（1行ずつ・何回でも）")
     i.add_argument("--tag", default="", help="タイトルの見出し（肩書きの短い形）")
     i.add_argument("--program", default=PROGRAM)
@@ -241,6 +263,13 @@ def main(argv: list[str] | None = None) -> int:
             if dst.exists():
                 raise KaiError(f"回の指定はもうあります（上書きしない）: {dst}")
             spec = init(a.recording, a.episode, a.guest, a.lines, a.tag, a.program)
+            from backend.program_package import script
+            plan = script_of(a.folder)
+            if plan:
+                for c in script.seed(spec, plan):
+                    print(f"台本から: {c}")
+            if not spec["name_pops"][1].get("name"):
+                raise KaiError("ゲストの名前がありません（--guest か、回のフォルダに 台本.txt）")
             dst.write_text(json.dumps(spec, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
             print(f"作りました: {dst}")
             gone = [n for n in missing(a.folder) if n != SPEC_NAME]
