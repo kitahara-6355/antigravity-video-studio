@@ -77,6 +77,8 @@ def finish(spec: dict, out: Path, version: str, *, music_dir: str | None = None,
         note["checks"].append({"id": "heads", "label": heads_label, "ok": False,
                                "detail": "地図（--map）が無いので確かめていない"})
     note["checks"].append(kigou_check(spec))
+    from backend.program_package import telops
+    note["checks"].append(telops.decided(spec))
     audio = None
     if music:
         body_seconds = rx.duration(spec["source"])

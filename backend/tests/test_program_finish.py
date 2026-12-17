@@ -477,3 +477,49 @@ def test_run_は名場面を人が決めていれば変えない(tmp_path, monke
                                                 "frames": []},
             finish=lambda spec, out, version, **kw: {"checks": []})
     assert json.loads((f / "episode.json").read_text(encoding="utf-8"))["opening"]["cuts"] == [[10.0, 15.0]]
+
+
+# --- テロップの候補（D15: 知らないと分かりにくい言葉を字幕から） ---
+
+TELOP_SEGMENTS = [
+    {"start": 10.0, "end": 12.0, "text": "山田太郎です"},
+    {"start": 100.0, "end": 104.0, "text": "その前の青嵐っていうフォントが\nあるんですよね"},
+    {"start": 110.0, "end": 112.0, "text": "「あ　分かりました」って言って"},
+    {"start": 180.0, "end": 183.0, "text": "Be Original って書くんです"},
+    {"start": 250.0, "end": 253.0, "text": "ドクターヘリも\n3回ほど乗りました"},
+    {"start": 300.0, "end": 303.0, "text": "これ月刊書道という\n書道の専門誌なんですけども"},
+    {"start": 420.0, "end": 422.0, "text": "ありがとうございました"},
+]
+
+
+def test_テロップの候補は説明している言葉と英字と長いカタカナから出す():
+    from backend.program_package import telops
+    r = telops.propose({"segments": TELOP_SEGMENTS})
+    assert [(c["at"], c["head"], c["body"]) for c in r] == [
+        (99.8, "青嵐", "フォント"), (179.8, "Be Original", ""), (249.8, "ドクターヘリ", ""),
+        (299.8, "月刊書道", "書道の専門誌")]  # 言ったことの引用（「あ　分かりました」）は出さない
+
+
+def test_テロップを決めていなければ確認用を作らない(tmp_path, monkeypatch):
+    spec = _quick(tmp_path, monkeypatch, {"ranges": [[0, 3]], "segments": []})
+    spec.pop("telops", None)
+    spec["telop_candidates"] = [{"at": 99.8, "head": "青嵐"}]
+    note = fin.finish(spec, tmp_path / "out", "v99", map_path=str(tmp_path / "map.json"), music=False, review=True)
+    t = {c["id"]: c for c in note["checks"]}["telops"]
+    assert not t["ok"] and "候補 1 個" in t["detail"] and t["label"] in note["review_withheld"]
+    spec["telops_none"] = "専門の言葉が出ない回"
+    note = fin.finish(spec, tmp_path / "out2", "v99", map_path=str(tmp_path / "map.json"), music=False, review=True)
+    assert {c["id"]: c for c in note["checks"]}["telops"]["ok"]
+
+
+def test_run_はテロップの候補を指定に残して人に知らせる(tmp_path, monkeypatch):
+    from backend.program_package import kai, vision
+    f = _kai_folder(tmp_path)
+    _no_heads(monkeypatch)
+    note = kai.run(f, "v1", None, burn=lambda lock, raw, out: Path(out).write_bytes(b"b"),
+                   scan=lambda video, progress=False: {"version": vision.MAP_VERSION, "video": "body.mp4", "fps": 2.0,
+                                                       "frames": []},
+                   finish=lambda spec, out, version, **kw: {"checks": []})
+    spec = json.loads((f / "episode.json").read_text(encoding="utf-8"))
+    assert [c["head"] for c in spec["telop_candidates"]] == ["青空"]
+    assert any(n.startswith("テロップの候補（青空）") for n in note["kai"]["notices"])

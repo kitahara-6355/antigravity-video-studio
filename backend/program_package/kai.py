@@ -6,7 +6,7 @@
 
 - ``init``: 番組の型（program の episode_defaults ＝第1回の決め事）から回の指定を作る。人が書くのはゲストの
   名前・肩書き・見出しだけ。秒や置き場は空のまま（run が映像と字幕から決める）
-- ``run``: 字幕を焼く → 映像を見て地図を作る → 飾りの秒と置き場・黒い縁・OP の名場面を決める → 仕上げ（飾り・曲）→ 門。
+- ``run``: 字幕を焼く → 映像を見て地図を作る → 飾りの秒と置き場・黒い縁・OP の名場面を決め、テロップの候補を出す → 仕上げ（飾り・曲）→ 門。
   門（頭・黒い縁・名前の出る秒・揮毫・第1回と照らす・品質）を全部通ったときだけ確認用を作る
 
 回のフォルダの決まった名前（人が置くのは raw.mp4・lock.json・chapters.txt の3つ）::
@@ -153,6 +153,14 @@ def run(folder: Path, version: str, music_dir: str | None, *, burn=None, scan=No
             placed["unplaced"].append("OP の名場面: 字幕から候補が出ない（人が決める）")
         if h["missing"] and h["cuts"]:
             notices.append("OP の名場面: 候補が無い枠 " + "・".join(h["missing"]))
+    if not spec.get("telops") and not spec.get("telops_none") and "telop_candidates" not in spec:
+        from backend.program_package import telops
+        known = [p.get("name", "") for p in spec.get("name_pops") or []]
+        spec["telop_candidates"] = telops.propose(lock, spec.get("words"), known=[k for k in known if k])
+        spec_path.write_text(json.dumps(spec, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    if not spec.get("telops") and not spec.get("telops_none"):
+        heads = "・".join(c["head"] for c in spec.get("telop_candidates") or []) or "無し"
+        notices.append(f"テロップの候補（{heads}）: 説明を確かめて telops に移すか、telops_none に要らない理由を書く")
     found = patches_in(folder)
     if found and not spec.get("patches"):
         spec["patches"] = found
