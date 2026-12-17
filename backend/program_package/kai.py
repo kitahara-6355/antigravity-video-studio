@@ -507,7 +507,7 @@ def chapters_draft(folder: Path) -> list[tuple[float, str]]:
     got = ch.skeleton(lock.get("segments") or [], post.get("word", ""), post.get("word_kind", ""))
     lines = [f"{ch.stamp(t)} {x}" for t, x in got]
     note = ["# 番組の型の章は字幕から秒を入れた（第2回の人の章と同じ所に立つ）。",
-            "# 話題の章を、字幕を読んで2〜3分おきに足す。最後に エンディング（ED の頭の秒）。",
+            "# 話題の章を、字幕を読んで2〜3分おきに足す。エンディングが無ければ、締めの話の頭に足す。",
             f"# できたら # の行を消して {NAMES['package']} として保存する（chapters の門が 0:00・3つ以上・10秒以上を確かめる）。"]
     (folder / CHAPTER_DRAFT).write_text("\n".join(note + lines) + "\n", encoding="utf-8")
     return got

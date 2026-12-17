@@ -67,11 +67,35 @@ def _head(segs: list[dict], i: int) -> float:
     return at
 
 
+THANKS = re.compile(r"ありがとうございました")
+ACK = re.compile(r"^(分かりました|わかりました|なるほど)[、。！!　\s]*$")
+OUTRO = re.compile(r"^(本日のゲストは|今日のゲストは|それでは最後に|最後に)")
+END_BACK = 60.0  # 最後のお礼から何秒さかのぼって、締めの話の頭を探すか
+
+
+def ending(segments: list[dict]) -> float | None:
+    """締めの話の頭（エンディングの章）の秒。最後の「ありがとうございました」から 60 秒さかのぼり、
+    相づちだけの字幕（分かりました）の所、無ければ「本日のゲストは」の所。見つからなければ None。
+
+    第2回は 17:42（「分かりました」の後に美麗さんの締めの言葉）で人の章と同じ。第1回はクラウドの照らし（E1）で確かめる。"""
+    segs = [s for s in segments if "start" in s]
+    last = next((i for i in range(len(segs) - 1, -1, -1) if THANKS.search(str(segs[i].get("text", "")))), None)
+    if last is None:
+        return None
+    at = float(segs[last]["start"])
+    back = [j for j in range(last - 1, -1, -1) if at - float(segs[j]["start"]) <= END_BACK]
+    for pat in (ACK, OUTRO):
+        hit = next((j for j in back if pat.match(str(segs[j].get("text", "")).replace("\n", "").strip())), None)
+        if hit is not None:
+            return float(segs[hit]["start"])
+    return None
+
+
 def skeleton(segments: list[dict], word: str = "", word_kind: str = "") -> list[tuple[float, str]]:
     """番組の型で毎回ある章（オープニング・大切にしている言葉・座右の銘・揮毫）の秒を、字幕から出す。
 
     第1回・第2回の人の章と同じ所に立つ（第2回は 4 つとも秒が同じ）。話題の章は字幕を読んで人か Claude が足す
-    （program-package）。エンディングは ED の頭の秒なので、ここでは出さない。"""
+    （program-package）。エンディングは締めの話の頭（``ending``）。"""
     from backend.program_package import kigou
     out: list[tuple[float, str]] = [(0.0, "オープニング・ゲスト紹介")]
     segs = [s for s in segments if "start" in s]
@@ -97,6 +121,9 @@ def skeleton(segments: list[dict], word: str = "", word_kind: str = "") -> list[
         k = next((j for j in range(ai - 1, -1, -1) if ask_at - float(segs[j]["start"]) <= 10
                   and word in str(segs[j].get("text", ""))), ai)
     out.append((float(segs[k]["start"]), f"揮毫「{word}」" if word else "揮毫"))
+    end = ending(segs)
+    if end is not None and end > out[-1][0] + 10:
+        out.append((end, "エンディング"))
     return sorted(set(out))
 
 
