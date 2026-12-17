@@ -647,3 +647,72 @@ def test_kai_init_は台本があればゲストを書かなくてよい(tmp_pat
     g = tmp_path / "ep4"
     g.mkdir()
     assert kai.main(["init", str(g), "--recording", "x", "--episode", "第4回"]) == 1
+
+
+# --- 字幕のずれの門（P3・2026-12-18） -----------------------------------------------------
+
+
+def _talking(seconds=400.0, seed=0):
+    """話している所（雑音の塊）と、その字幕。間の長さはばらばら。"""
+    import numpy as np
+
+    from backend.program_package import sync
+    rng = np.random.default_rng(seed)
+    audio = rng.normal(0, 0.003, int(seconds * sync.RATE)).astype(np.float32)
+    segs, t = [], 1.0
+    while t < seconds - 5:
+        n = float(rng.uniform(1.0, 4.0))
+        a = int(t * sync.RATE)
+        audio[a: a + int(n * sync.RATE)] += rng.normal(0, 0.2, int(n * sync.RATE)).astype(np.float32)
+        segs.append({"start": round(t, 2), "end": round(t + n, 2), "text": "話"})
+        t += n + float(rng.uniform(0.3, 2.5))
+    return audio, segs
+
+
+def test_字幕が声と合っていれば3か所とも0秒():
+    from backend.program_package import sync
+    audio, segs = _talking()
+    rows = sync.measure(audio, segs, len(audio) / sync.RATE)
+    assert [r["where"] for r in rows] == ["頭", "真ん中", "終わり"]
+    assert all(r["measured"] and abs(r["late"]) <= 0.04 for r in rows)
+
+
+def test_字幕が声より遅れていればずれた秒を出す():
+    from backend.program_package import sync
+    audio, segs = _talking(seed=1)
+    late = [{**s, "start": s["start"] + 1.2, "end": s["end"] + 1.2} for s in segs]
+    rows = sync.measure(audio, late, len(audio) / sync.RATE)
+    assert all(abs(r["late"] - 1.2) <= 0.04 for r in rows)
+    early = [{**s, "start": s["start"] - 0.8, "end": s["end"] - 0.8} for s in segs]
+    assert all(abs(r["late"] + 0.8) <= 0.04 for r in sync.measure(audio, early, len(audio) / sync.RATE))
+
+
+def test_字幕が少ない所は測れないとしてNGにしない():
+    import numpy as np
+
+    from backend.program_package import sync
+    audio = np.zeros(int(400 * sync.RATE), np.float32)
+    rows = sync.measure(audio, [{"start": 100, "end": 101, "text": "あ"}], 400.0)
+    assert not any(r["measured"] for r in rows)
+
+
+def test_字幕のずれの門は固定の時刻が声とずれた版を止める(tmp_path):
+    import wave
+
+    import numpy as np
+
+    from backend.program_package import sync
+    audio, segs = _talking(seed=2)
+    path = tmp_path / "body.wav"
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(sync.RATE)
+        w.writeframes((np.clip(audio, -1, 1) * 32767).astype("<i2").tobytes())
+    lock = tmp_path / "lock.json"
+    lock.write_text(json.dumps({"segments": segs}, ensure_ascii=False), encoding="utf-8")
+    assert fin.sync_check({"source": str(path), "lock": str(lock)})["ok"]
+    late = [{**s, "start": s["start"] + 2.0, "end": s["end"] + 2.0} for s in segs]
+    lock.write_text(json.dumps({"segments": late}, ensure_ascii=False), encoding="utf-8")
+    c = fin.sync_check({"source": str(path), "lock": str(lock)})
+    assert not c["ok"] and "2.00 秒遅い" in c["detail"][0]

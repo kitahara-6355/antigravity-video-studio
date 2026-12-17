@@ -77,6 +77,7 @@ def finish(spec: dict, out: Path, version: str, *, music_dir: str | None = None,
         note["checks"].append({"id": "heads", "label": heads_label, "ok": False,
                                "detail": "地図（--map）が無いので確かめていない"})
     note["checks"].append(kigou_check(spec))
+    note["checks"].append(sync_check(spec))
     from backend.program_package import telops
     note["checks"].append(telops.decided(spec))
     audio = None
@@ -172,6 +173,24 @@ def kigou_check(spec: dict) -> dict:
     r = kigou.check(json.loads(lock.read_text(encoding="utf-8")), spec.get("kigou_spans"))
     detail = [n["why"] for n in r["ng"]] + [f"分からない: {u.get('why', u)}" for u in r["unsure"]]
     return {"id": "kigou", "label": label, "ok": not detail, "detail": detail or f"揮毫 {len(r['spans'])} か所"}
+
+
+def sync_check(spec: dict) -> dict:
+    """字幕のずれの門: 焼いた字幕（固定の時刻）が本編の声と、頭・真ん中・終わりで合っているか。"""
+    import subprocess
+
+    from backend.program_package import sync
+    label = "字幕が声と合っている（頭・真ん中・終わり）"
+    lock = Path(spec["lock"]) if spec.get("lock") else None
+    if not lock or not lock.is_file():
+        return {"id": "sync", "label": label, "ok": False, "detail": "固定（lock）が無いので確かめていない"}
+    try:
+        r = sync.check(spec["source"], json.loads(lock.read_text(encoding="utf-8")))
+    except (subprocess.CalledProcessError, FileNotFoundError) as e:
+        return {"id": "sync", "label": label, "ok": False, "detail": f"本編の音を読めない（{e}）"}
+    measured = [x for x in r["rows"] if x["measured"]]
+    return {"id": "sync", "label": label, "ok": r["ok"],
+            "detail": r["detail"] or (f"{len(measured)} か所で 0.4 秒以内" if measured else "測れる所が無かった（静か・字幕が少ない）")}
 
 
 def like_first(spec: dict, final: Path, audio: dict) -> dict:
