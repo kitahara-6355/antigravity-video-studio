@@ -406,6 +406,16 @@ def _graph(spec: dict, body, dur: float, tmp: Path) -> tuple[str, list[str]]:
     segs += "[ev][ea]"
     w, h = out_size(spec)
     tail = f",scale={w}:{h}:flags=lanczos,setsar=1" if (w, h) != (W, H) else ""
+    img = e.get("image")
+    if tail and img:
+        # ED の下絵（endscreen・1920x1080）は、上げた後に元の大きさのまま重ね直す。縮めて上げると字が甘くなる
+        # （第1回 v67〜v72 と同じ。2026-12-11 #124 の upscale をここへ入れた）
+        st = op_l + dur + notice_seconds(spec)
+        inputs += ["-loop", "1", "-framerate", "30", "-t", f"{e['seconds']}", "-i", str(img)]
+        g.append(f"{segs}concat=n={4 if spec.get("notice") else 3}:v=1:a=1[vc][a];[vc]null{tail}[vu];"
+                 f"[{n_in}:v]scale={w}:{h},format=rgba,fade=in:st=0:d={FADE}:alpha=1,setpts=PTS+{st:.3f}/TB[ed];"
+                 f"[vu][ed]overlay=0:0:eof_action=pass,format=yuv420p[v]")
+        return ";".join(g), inputs
     g.append(f"{segs}concat=n={4 if spec.get("notice") else 3}:v=1:a=1[vc][a];[vc]null{tail}[v]")
     return ";".join(g), inputs
 

@@ -183,3 +183,32 @@ def test_the_ending_uses_the_endscreen_picture_when_given(tmp_path):
     Image.new("RGB", (1920, 1080), (10, 200, 30)).save(p)
     im = ep.ending_image({"ending": {"image": str(p)}}, None, None)
     assert im.size == (ep.W, ep.H) and im.getpixel((5, 5)) == (10, 200, 30)
+
+
+def test_the_endscreen_picture_is_laid_at_full_size_after_going_up_to_1080p(tmp_path, fonts):
+    """ED の下絵（1920x1080）は縮めて上げると字が甘くなる。上げた後に元の大きさで重ね直す（第1回 v67〜v72 と同じ）。"""
+    from PIL import Image, ImageDraw
+    import numpy as np
+    src = tmp_path / "body.mp4"
+    _ff("-f", "lavfi", "-i", "color=c=gray:size=1280x720:rate=30", "-f", "lavfi", "-i", "sine=f=440:sample_rate=48000",
+        "-t", "2", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-ac", "2", str(src))
+    ed = Image.new("RGB", (1920, 1080), (250, 250, 250))
+    d = ImageDraw.Draw(ed)
+    for x in range(100, 1800, 4):  # 2px の細い縞。縮めて上げるとつぶれる
+        d.line([(x, 300), (x, 700)], fill=(0, 0, 0), width=2)
+    edp = tmp_path / "ED.png"
+    ed.save(edp)
+    theme = {"light": [214, 178, 196], "deep": [92, 52, 78]}
+    s = {"source": str(src), "opening": {"cuts": [[0.0, 0.5]], "title_seconds": 0.5},
+         "ending": {"seconds": 1.5, "image": str(edp)}}
+    ep.th.background(theme).save(tmp_path / "title.png")
+    ep.ending_image(s, None, None).save(tmp_path / "ending.png")
+    graph, inputs = ep._graph({**s, "_theme": theme}, [], 2.0, tmp_path)
+    out = tmp_path / "out.mp4"
+    _ff(*inputs, "-filter_complex", graph, "-map", "[v]", "-map", "[a]", "-c:v", "libx264", "-preset", "ultrafast",
+        "-crf", "10", "-pix_fmt", "yuv420p", "-c:a", "aac", str(out))
+    frame = tmp_path / "last.png"
+    _ff("-sseof", "-0.3", "-i", str(out), "-frames:v", "1", str(frame))
+    got = np.asarray(Image.open(frame).convert("L"), dtype=float)[300:700, 100:1800]
+    want = np.asarray(ed.convert("L"), dtype=float)[300:700, 100:1800]
+    assert np.abs(got - want).mean() < 25  # 縮めて上げた絵だと縞が灰色につぶれて 100 を超える
