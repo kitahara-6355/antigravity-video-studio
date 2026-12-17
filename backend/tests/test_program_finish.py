@@ -463,6 +463,8 @@ def test_run_は名場面を字幕から決めて指定に書き戻す(tmp_path,
     assert spec["opening"]["cuts"] == [[149.75, 157.05], [294.5, 299.4], [302.95, 308.25]]
     assert spec["opening"]["title_seconds"] == 3.5 and set(spec["opening_candidates"]) == {"つかみ", "書いている所", "見せる所"}
     assert any(c.startswith("OP の名場面 3 つ") for c in note["kai"]["placed"])
+    assert note["post"]["file"] == "本編_貼り付け用.txt" and "post.title が書いていない" in note["post"]["problems"]
+    assert (f / "out" / "本編_貼り付け用.txt").read_text(encoding="utf-8").startswith("■ タイトル\n")
 
 
 def test_run_は名場面を人が決めていれば変えない(tmp_path, monkeypatch):
@@ -523,3 +525,48 @@ def test_run_はテロップの候補を指定に残して人に知らせる(tmp
     spec = json.loads((f / "episode.json").read_text(encoding="utf-8"))
     assert [c["head"] for c in spec["telop_candidates"]] == ["青空"]
     assert any(n.startswith("テロップの候補（青空）") for n in note["kai"]["notices"])
+
+
+# --- 概要欄の型（D17: 第1回の頭・紹介・プレゼント・音楽の表記を番組の型に） ---
+
+def _post_ready(f):
+    spec = json.loads((f / "episode.json").read_text(encoding="utf-8"))
+    spec["post"].update(title="市立病院の院長が書いた「心」", summary="病院の話と、若い人へのことば。",
+                        intro="市立病院 院長の", word="心", word_kind="一文字", call="山田", hashtags=["#心"])
+    spec["opening"]["cuts"] = [[10.0, 15.0]]
+    (f / "episode.json").write_text(json.dumps(spec, ensure_ascii=False), encoding="utf-8")
+
+
+def test_概要欄は番組の型から作り人が書くのは回の所だけ(tmp_path):
+    from backend.program_package import description
+    f = _kai_folder(tmp_path)
+    _post_ready(f)
+    r = description.for_folder(f, duration=400.0)
+    assert r["problems"] == []
+    assert r["title"] == "市立病院の院長が書いた「心」【美麗の書道対談 #3】"
+    d = r["description"]
+    assert d.startswith("書家・北原美麗が各界の方をお招きし、大切にしている言葉を書いていただく対談シリーズ。\n"
+                        "第3回のゲストは、市立病院 院長の山田太郎先生です。")
+    assert "最後に、先生が大切にしている一文字「心」を書いていただきました。" in d
+    assert "▼チャプター\n0:00 番組オープニング\n" in d and "▼ゲスト\n山田太郎（市立病院 院長）" in d
+    assert "OP・ED：BGMer https://bgmer.net" in d and "本編：White cocktail / マニーラ" in d  # 曲の台帳の表記
+    assert d.rstrip().endswith("#書道 #心") and r["tags"][:2] == ["書道", "書家"] and "山田太郎" in r["tags"]
+
+
+def test_概要欄は書いていない所と決まりに合わないチャプターを止める(tmp_path):
+    from backend.program_package import description
+    f = _kai_folder(tmp_path)
+    r = description.for_folder(f, duration=100.0)  # post が空・エンディングの章が動画の長さを超える
+    assert "post.title が書いていない" in r["problems"] and "post.word が書いていない" in r["problems"]
+    assert any(p.startswith("チャプター:") for p in r["problems"])
+
+
+def test_概要欄のプレゼントは公開日から締切を出す(tmp_path):
+    from backend.program_package import description
+    f = _kai_folder(tmp_path)
+    _post_ready(f)
+    spec = json.loads((f / "episode.json").read_text(encoding="utf-8"))
+    spec["ending"].update(gift_title="「心」の作品をプレゼント", publish_date="2027-01-10")
+    (f / "episode.json").write_text(json.dumps(spec, ensure_ascii=False), encoding="utf-8")
+    d = description.for_folder(f)["description"]
+    assert "🎁 山田先生が書いた「心」の作品を1名さまにプレゼント\nご応募は この動画のコメント欄までどうぞ（締切 1月24日（日）" in d

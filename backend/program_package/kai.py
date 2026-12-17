@@ -17,7 +17,7 @@
     episode.json   回の指定（init が作る）
     body.mp4       字幕を焼いた本編（run が作る）
     map.json       映像の地図（run が作る）
-    out/           仕上げ（run が作る）
+    out/           仕上げ（run が作る）。本編_貼り付け用.txt（タイトル・説明・タグ）も作る
     直した/        人が直した部分（美麗さんの顔の補正など・あれば）。投稿用の版の同じ所に音で合わせて重ねる
 
 使い方（リポジトリ直下で）::
@@ -74,6 +74,9 @@ def init(recording: str, episode: str, guest: str, lines: list[str], tag: str,
         "chapters_skip": d["chapters_skip"], "telops": [], "height": d["height"],
         "ending": {**d["ending"], "gift_title": "", "gift_lines": [], "publish_date": None, "image": None},
         "name_pops": [host, {**gp, "name": guest, "lines": list(lines), "at": None}],
+        # 概要欄で回ごとに人が書く所だけ（頭・チャプター・プレゼント・音楽は番組の型と仕上げから作る）
+        "post": {"title": "", "summary": "", "intro": "", "word": "", "word_kind": "", "call": "",
+                 "hashtags": [], "tags": [guest]},
     }
     return spec
 
@@ -171,9 +174,22 @@ def run(folder: Path, version: str, music_dir: str | None, *, burn=None, scan=No
         raise KaiError("置き場や秒を決められない飾り（人が決める）: " + " / ".join(hard))
     note = (finish or fin.finish)(resolve(spec, folder), folder / "out", version, music_dir=music_dir,
                                   map_path=str(map_path), review=True)
+    note["post"] = _post(folder, note)
     note["kai"] = {"steps": steps, "placed": placed["changes"],
                    "notices": notices + [u for u in placed["unplaced"] if u not in hard]}
     return note
+
+
+def _post(folder: Path, note: dict) -> dict:
+    """貼り付け用（タイトル・説明・タグ）を out/ に作る。直す所があれば一覧（確認用は止めない・投稿の前に直す）。"""
+    from backend.program_package import compare, description
+    final = folder / "out" / note["file"] if note.get("file") else None
+    duration = compare.probe(final)["duration"] if final and final.is_file() else None
+    r = description.for_folder(folder, duration)
+    out = folder / "out" / "本編_貼り付け用.txt"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(r["text"], encoding="utf-8")
+    return {"file": out.name, "problems": r["problems"]}
 
 
 def patches_in(folder: Path) -> list[dict]:
