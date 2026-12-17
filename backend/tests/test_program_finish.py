@@ -268,6 +268,28 @@ def test_init_は第1回の決め事どおりの指定を作る():
     assert s["raw"] == "raw.mp4" and s["lock"] == "lock.json"  # 回のフォルダの決まった名前（手で書き換えない）
 
 
+def test_kaiの指定は色紙を地図の切り出しから取りサムネの指定が要らない(tmp_path, monkeypatch):
+    """第2回: kai の指定には thumbnail が無く、地図から決めた shikishi が書き出しで使われていなかった。"""
+    from PIL import Image
+
+    from backend.program_package import kai
+    th1 = json.loads((ROOT / "backend/config/thumbnails/20250922_久木田ヒロノブ.json").read_text(encoding="utf-8"))
+    s = kai.init("20270110_山田太郎", "第3回", "山田太郎", [], "院長")
+    assert {k: v for k, v in s["theme"].items() if k != "note"} == th1["theme"]  # 第1回の色
+    seen = {}
+
+    def fake_frame(spec, raw, at):
+        seen.update(lock=spec["lock"], raw=str(raw), at=at)
+        return Image.new("RGB", (1280, 720), "white")
+
+    monkeypatch.setattr(ep.th, "frame", fake_frame)
+    s.update(raw=str(tmp_path / "raw.mp4"), lock=str(tmp_path / "lock.json"),
+             shikishi={"at": 812.5, "crop": [500, 100, 800, 500]})
+    board, theme = ep.board_of(s)
+    assert seen == {"lock": str(tmp_path / "lock.json"), "raw": str(tmp_path / "raw.mp4"), "at": 812.5}
+    assert theme == th1["theme"] and board.size[1] > 0
+
+
 # 作り物の回の字幕（本編の秒）: つかみ（話→「すごい」→言い直し）、問いへの答え、揮毫（無言で書く）、見せる所
 HIGHLIGHT_SEGMENTS = [
     {"start": 90.0, "end": 93.0, "text": "若い頃は毎日病院に通ってました"},

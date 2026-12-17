@@ -49,6 +49,12 @@ def stamp(t: float) -> str:
 
 
 def board_of(spec: dict) -> tuple[Image.Image, dict]:
+    """色紙の絵と背景の色。kai の回の指定は自分の shikishi（地図から決めた）と theme（番組の型）を持つ。
+    手で書いた指定（第1回）はサムネの指定の shikishi と theme を使う。"""
+    if spec.get("shikishi") and spec.get("theme"):
+        s = spec["shikishi"]
+        board = th.frame({"lock": spec["lock"]}, Path(spec["raw"]), s["at"]).crop(tuple(s["crop"]))
+        return th.shikishi(board, 340), {k: v for k, v in spec["theme"].items() if k != "note"}
     tspec = json.loads(Path(spec["thumbnail"]).read_text(encoding="utf-8"))
     tspec["lock"] = spec.get("lock", tspec["lock"])
     s = tspec["shikishi"]

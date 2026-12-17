@@ -74,7 +74,7 @@ def init(recording: str, episode: str, guest: str, lines: list[str], tag: str,
                 "秒と置き場（名前のポップの at・avoid、黒い縁 frame、章の見出しの左右）は kai run が映像と字幕から決める",
         "title": {**d["title"], "episode": episode, "tag": tag, "guest": guest},
         "opening": d["opening"], "op_chapter": d["op_chapter"], "chapter_seconds": d["chapter_seconds"],
-        "chapters_skip": d["chapters_skip"], "telops": [], "height": d["height"],
+        "chapters_skip": d["chapters_skip"], "telops": [], "height": d["height"], "theme": d["theme"],
         "ending": {**d["ending"], "gift_title": "", "gift_lines": [], "publish_date": None, "image": None},
         "name_pops": [host, {**gp, "name": guest, "lines": list(lines), "at": None}],
         # 概要欄で回ごとに人が書く所だけ（頭・チャプター・プレゼント・音楽は番組の型と仕上げから作る）
