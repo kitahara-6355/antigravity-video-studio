@@ -9,6 +9,7 @@
 - ``run``: 字幕を焼く → 映像を見て地図を作る → 飾りの秒と置き場・黒い縁・OP の名場面を決め、テロップの候補を出す → 仕上げ（飾り・曲）→ 門。
   書き出す前に、声の大きさと色紙の切り出しの端を確かめる。
   門（頭・黒い縁・名前の出る秒・揮毫・字幕のずれ・色紙の端・第1回と照らす・テロップ・直した部分・品質）を全部通ったときだけ確認用を作る
+- ``job``: raw を取ってつなぐ edit_job の job を回の指定から作る（raw はフォルダの動画を全部）
 - ``lock``: 字幕の確認で選んだ印（直す字・切る所）を当てて、素材に結び付けた固定（lock.json）を作る
 - ``chapters``: 番組の型の章（大切にしている言葉・座右の銘・揮毫）の秒を字幕から入れたチャプター案
 - ``next``: 回のフォルダを見て、次に打つ1行を出す（どこまで済んだかを人が覚えなくてよい）
@@ -50,6 +51,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -188,6 +190,25 @@ def fix(folder: Path, fixes: list[dict], by: str, evidence: str) -> list[dict]:
         raise KaiError(str(e)) from e
     path.write_text(json.dumps(new, ensure_ascii=False, indent=1), encoding="utf-8")
     return new["amendments"][-1]["fixes"]
+
+
+JOB_NAME = "job.json"
+
+
+def job(folder: Path, out: str) -> dict:
+    """前半（raw を取ってつなぎ、文字起こし）の edit_job の job を、回の指定から作る。raw はフォルダの動画を全部
+    （名前順・同じ名前の mkv と mp4 は mp4・中身の重なりは音で除く）。第2回は raw の名前を人が並べて書いた。"""
+    spec_path = folder / SPEC_NAME
+    if not spec_path.is_file():
+        raise KaiError(f"{SPEC_NAME} がまだありません（先に kai init）")
+    spec = json.loads(spec_path.read_text(encoding="utf-8"))
+    rec = spec["recording"]
+    name = re.sub(r"[^\w.-]", "_", rec)
+    data = {"name": name, "label": f"{spec.get('title', {}).get('episode', '')} {rec}".strip(),
+            "raw": {"folder": rec, "parts": "all"}, "material": "material.mp4",
+            "versions": [{"key": "zero", "label": "ゼロからの版"}], "out": out}
+    (folder / JOB_NAME).write_text(json.dumps(data, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    return data
 
 
 def lock(folder: Path, sidecar: Path, marks: list[dict], run_id: str = "r1", label: str = "") -> dict:
@@ -451,8 +472,13 @@ def next_step(folder: Path, version: str = "v1") -> dict:
                 "command": f'{kai} init {f} --recording <収録ID> --episode 第N回 --tag <見出し>'}
     spec = json.loads(spec_path.read_text(encoding="utf-8"))
     if not (folder / NAMES["raw"]).is_file():
-        return {"step": "raw", "why": "つないだ素材 raw.mp4 が無い。収録の raw を edit_job でつなぎ"
-                "（同じ中身は音で除く）、できた素材を raw.mp4 として置く", "command": ""}
+        if not (folder / JOB_NAME).is_file():
+            return {"step": "job", "why": "つないだ素材 raw.mp4 が無い。raw を取ってつなぐ job を回の指定から作る",
+                    "command": f"{kai} job {f} --out <確認用の置き場>"}
+        name = json.loads((folder / JOB_NAME).read_text(encoding="utf-8"))["name"]
+        return {"step": "raw", "why": "raw を取ってつなぎ、文字起こしまで（無料枠の段）。できた素材を raw.mp4 として置く",
+                "command": f"python -m backend.edit_job run {folder / JOB_NAME} && "
+                           f"cp pipeline_work/jobs/{name}/material/material.mp4 {folder / NAMES['raw']}"}
     if not (folder / NAMES["lock"]).is_file():
         return {"step": "lock", "why": "字幕の固定 lock.json が無い。字幕の確認（要確認とカットの候補だけ選ぶ）の印を当てて作る",
                 "command": f"{kai} lock {f} --sidecar <仕上げた字幕>.subtitles.json --marks <確認の印>.json"}
@@ -644,6 +670,9 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("folder", type=Path)
     r.add_argument("--version", default="v1")
     r.add_argument("--music-dir")
+    jb = sub.add_parser("job", help="raw を取ってつなぐ edit_job の job を回の指定から作る（raw はフォルダの動画を全部）")
+    jb.add_argument("folder", type=Path)
+    jb.add_argument("--out", required=True, help="確認用ファイルの置き場（共有フォルダ）")
     lk = sub.add_parser("lock", help="字幕の確認の印を当てて固定（lock.json）を作る（書き出し直しをしない）")
     lk.add_argument("folder", type=Path)
     lk.add_argument("--sidecar", type=Path, required=True, help="人に見せる前に仕上げた字幕（*.subtitles.json）")
@@ -675,6 +704,11 @@ def main(argv: list[str] | None = None) -> int:
     k.add_argument("--deadline", help="ショートを出し切る日（既定は公開の 14 日後）")
     a = p.parse_args(argv)
     try:
+        if a.cmd == "job":
+            got = job(a.folder, a.out)
+            print(f"作りました: {a.folder / JOB_NAME}（raw のフォルダ {got['raw']['folder']} の動画を全部）")
+            print(f"次: python -m backend.edit_job check {a.folder / JOB_NAME}")
+            return 0
         if a.cmd == "lock":
             marks = json.loads(a.marks.read_text(encoding="utf-8")) if a.marks else []
             got = lock(a.folder, a.sidecar, marks, a.run)

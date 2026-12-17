@@ -14,7 +14,7 @@
     name       作業の名前（作業場と置き場のフォルダ名になる）
     label      人が読む名前
     raw        {"folder": raw のフォルダ（10_raw）の中の収録ID のフォルダ名（null なら raw のフォルダそのもの）,
-                "parts": [つなぐ順のファイル名],
+                "parts": [つなぐ順のファイル名]。"all" ならフォルダの動画を名前順に全部（同じ名前の mkv と mp4 は mp4）,
                 "keep_all": true にすると、同じ中身の本も除かずにつなぐ（既定は除く・media_concat.unique）}
     material   つないだ素材のファイル名
     versions   [{"key", "label", "review": 校正台帳（無ければ台帳なし）}]。この順に書き出す
@@ -98,6 +98,26 @@ def job_path(name_or_path: str) -> Path:
     return JOBS_DIR / f"{name_or_path}.json"
 
 
+ALL_PARTS = "all"
+_CLIP_PREFER = (".mp4", ".mov", ".m4v", ".mkv")
+
+
+def pick_parts(names: list[str]) -> list[str]:
+    """raw のフォルダの動画から、つなぐ物を名前順（録画の時刻の名前）に選ぶ。
+
+    同じ名前で拡張子だけ違う本（録画の mkv と、それを mp4 にした物）は mp4 を取る。第1回（mp4 4本）と
+    第2回（12 本 → 17-20-08.mkv と mp4 5本）は、人が job に書いた並びと同じになる。中身の重なりは join が音で除く。"""
+    best: dict[str, str] = {}
+    for n in names:
+        stem, ext = Path(n).stem, Path(n).suffix.lower()
+        if ext not in _CLIP_PREFER:
+            continue
+        old = best.get(stem)
+        if old is None or _CLIP_PREFER.index(ext) < _CLIP_PREFER.index(Path(old).suffix.lower()):
+            best[stem] = n
+    return [best[k] for k in sorted(best)]
+
+
 def load_job(path: str | Path) -> dict:
     """job ファイルを読んで確かめる。壊れていれば何も始めずに JobError。"""
     path = Path(path)
@@ -111,8 +131,8 @@ def load_job(path: str | Path) -> dict:
     if not re.fullmatch(r"[\w.-]+", job["name"]) or job["name"] in (".", ".."):
         raise JobError(f"name は英数字と _ - . だけにします（フォルダ名になる）: {job['name']!r}")
     parts = (job.get("raw") or {}).get("parts") or []
-    if not parts or len(set(parts)) != len(parts):
-        raise JobError("raw.parts に、つなぐ順のファイル名を重ならずに並べます")
+    if parts != ALL_PARTS and (not parts or len(set(parts)) != len(parts)):
+        raise JobError(f'raw.parts に、つなぐ順のファイル名を重ならずに並べます（フォルダの動画を全部なら "{ALL_PARTS}"）')
     keys = [v.get("key") for v in job.get("versions") or []]
     if not keys or not all(keys) or len(set(keys)) != len(keys):
         raise JobError("versions に、重ならない key を持つ版を1つ以上並べます")
@@ -770,6 +790,10 @@ class Runner:
         source = raw_source.find_folder(service, folder_id, folder) if folder else folder_id
         listed = {f.get("name"): f for f in raw_source.list_videos(service, source)}
         parts = self.job["raw"]["parts"]
+        if parts == ALL_PARTS:
+            parts = pick_parts(list(listed))
+            if not parts:
+                raise JobError("raw のフォルダに動画がありません")
         missing = [p for p in parts if p not in listed]
         if missing:
             raise JobError("Drive の raw のフォルダに見つかりません: " + "、".join(missing))
@@ -786,6 +810,8 @@ class Runner:
         from subtitle_engine.video_hash import content_digest
 
         listed = list(self.job["raw"]["parts"])
+        if self.job["raw"]["parts"] == ALL_PARTS:  # fetch が選んだ並び
+            listed = [p["name"] for p in self.result_of("fetch")["parts"]]
         manifest_file = media_concat.manifest_path(self.material)
         manifest = None
         if self.material.is_file() and manifest_file.is_file():

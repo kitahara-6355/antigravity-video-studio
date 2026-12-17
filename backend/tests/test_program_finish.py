@@ -595,8 +595,16 @@ def test_kai_next_はフォルダの進み具合から次の1行を出す(tmp_pa
     f = tmp_path / "第3回"
     f.mkdir()
     assert kai.next_step(f)["step"] == "init"
+    (f / "episode.json").write_text(json.dumps({"recording": "20270301_山田 太郎", "title": {"episode": "第3回"}}),
+                                    encoding="utf-8")
+    assert kai.next_step(f)["step"] == "job"
+    got = kai.job(f, "/tmp/out")
+    assert got["raw"] == {"folder": "20270301_山田 太郎", "parts": "all"} and got["name"] == "20270301_山田_太郎"
+    from backend import edit_job
+    assert edit_job.load_job(f / "job.json")["label"] == "第3回 20270301_山田 太郎"
+    nx = kai.next_step(f)
+    assert nx["step"] == "raw" and "edit_job run" in nx["command"]
     (f / "episode.json").write_text(json.dumps({"recording": "r3"}), encoding="utf-8")
-    assert kai.next_step(f)["step"] == "raw"
     (f / "raw.mp4").write_bytes(b"x")
     assert kai.next_step(f)["step"] == "lock"
     (f / "lock.json").write_text("{}", encoding="utf-8")
