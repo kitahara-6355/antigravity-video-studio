@@ -57,6 +57,18 @@ def fetch_fonts() -> None:
         print(f"{FONTS[key]} ← {url}")
 
 
+def missing_fonts() -> list[str]:
+    return [name for name in FONTS.values() if not (FONT_DIR / name).exists()]
+
+
+def ensure_fonts() -> bool:
+    """字の形が無ければ取ってくる（2026-12-16 PC の書き出しが cannot open resource で止まった）。取ったら True。"""
+    if not missing_fonts():
+        return False
+    fetch_fonts()
+    return True
+
+
 def font(key: str, size: int) -> ImageFont.FreeTypeFont:
     return ImageFont.truetype(str(FONT_DIR / FONTS[key]), size)
 
@@ -72,6 +84,35 @@ def wall_mask(im: Image.Image) -> Image.Image:
     return m.filter(ImageFilter.MedianFilter(7)).filter(ImageFilter.MinFilter(5))
 
 
+def keep_faces(mask: Image.Image, faces: list) -> Image.Image:
+    """測った顔（[左, 上, 右, 下]）の周りは、壁の色でも人として残す。
+
+    顔の端の肌やメガネのレンズは壁と同じ赤みになり、wall_mask で抜けて薄く溶けていた
+    （2026-12-17 第2回の上野先生）。髪・メガネのつる・耳まで入るよう顔より広い楕円にし、縁はぼかして背景になじませる。
+    """
+    if not faces:
+        return mask
+    oval = Image.new("L", mask.size, 0)
+    d = ImageDraw.Draw(oval)
+    for x0, y0, x1, y1 in faces:
+        w, h = x1 - x0, y1 - y0
+        cx, cy = (x0 + x1) / 2, (y0 + y1) / 2 - 0.15 * h
+        d.ellipse([cx - 0.7 * w, cy - 0.75 * h, cx + 0.7 * w, cy + 0.75 * h], fill=255)
+    oval = oval.filter(ImageFilter.GaussianBlur(4))
+    return ImageChops.lighter(mask, oval.point(lambda v: 255 if v > 200 else v))
+
+
+def faces_in(im: Image.Image) -> list:
+    """切り抜いたコマの顔の四角（その絵の座標）。顔の検出（vision の YuNet）が使えなければ空。"""
+    try:
+        from backend.program_package import vision
+        eye = vision.Eye()
+    except Exception:  # opencv が無い所では、これまでどおり壁の色だけで抜く
+        return []
+    k = im.width / vision.W
+    return [[v * k for v in f["box"]] for f in eye.faces(np.asarray(im.convert("RGB"))[:, :, ::-1].copy())]
+
+
 def head_of(mask: np.ndarray) -> tuple[int, float]:
     """白黒の人の形から、頭の上端の行と頭の中心の列を返す。"""
     rows = np.where(mask.sum(axis=1) > 12)[0]
@@ -80,9 +121,43 @@ def head_of(mask: np.ndarray) -> tuple[int, float]:
     return top, (cols[0] + cols[-1]) / 2
 
 
+HEAD_ROWS = 110  # 収録 720p で頭（髪の上からあごまで）がおさまる行数
+EDGE = 3  # 枠の端から何ピクセルまでを「端」とみなすか
+EDGE_ROWS = 6  # 端に人がかかっている行がこれ以上あれば切れているとみなす
+
+
+def face_cut(person: Image.Image) -> list[str]:
+    """切り抜いたコマで、頭が枠の端で切れている側を返す（上・左・右）。切れていなければ空。
+    2026-12-17 第2回: 上野さんの右顔とメガネが枠の左端で切れたサムネを3枚とも出してしまった。"""
+    faces = faces_in(person)
+    m = np.asarray(keep_faces(wall_mask(person), faces)) > 128
+    top, _ = head_of(m)
+    head = m[top:top + HEAD_ROWS]
+    w = person.width
+    # 顔の端の肌やメガネは壁の色で抜けることがあるので、測った顔の四角が端に着いていても切れとみなす
+    touch_l = any(x0 <= EDGE for x0, _, _, _ in faces)
+    touch_r = any(x1 >= w - EDGE for _, _, x1, _ in faces)
+    cut = []
+    if top <= EDGE:
+        cut.append("上")
+    if touch_l or int(head[:, :EDGE].any(axis=1).sum()) >= EDGE_ROWS:
+        cut.append("左")
+    if touch_r or int(head[:, -EDGE:].any(axis=1).sum()) >= EDGE_ROWS:
+        cut.append("右")
+    return cut
+
+
+def require_whole(person: Image.Image, who: str) -> None:
+    """頭が枠の端で切れていたら止める。枠（指定ファイルの "sides"）を広げてから組み直す。"""
+    cut = face_cut(person)
+    if cut:
+        raise ValueError(f"{who}の頭が切り抜き枠の{'・'.join(cut)}の端で切れています。"
+                         f"指定ファイルの sides で枠を広げてください")
+
+
 def cutout(im: Image.Image, k: float = 2.0):
     """人物を抜いて k 倍にし、(絵, 透明度, 頭の上端, 頭の中心) を返す。下端は背景に溶かす。"""
-    m = wall_mask(im)
+    m = keep_faces(wall_mask(im), faces_in(im))
     top, cx = head_of(np.asarray(m) > 128)
     fade = Image.linear_gradient("L").resize(m.size).point(lambda v: 255 if v < 190 else int(255 * (255 - v) / 65))
     m = ImageChops.multiply(m.filter(ImageFilter.GaussianBlur(1.2)), fade)
@@ -195,6 +270,8 @@ def catch_width(spec: dict) -> float:
 def compose(spec: dict, left: Image.Image, right: Image.Image, board: Image.Image) -> Image.Image:
     """P1 の構成で1枚に組む。left/right はその人の側を切った収録のコマ、board は色紙の所。"""
     t = spec["text"]
+    require_whole(left, "左の人")
+    require_whole(right, "右の人")
     im = background(spec["theme"])
     place(im, left, 290)
     place(im, right, 990)
@@ -224,8 +301,19 @@ def frame(spec: dict, raw: Path, at: float) -> Image.Image:
     return Image.open(BytesIO(png)).convert("RGB")
 
 
+def crop_box(spec: dict, which: str) -> tuple[int, int, int, int]:
+    """切り抜く枠。回ごとに座る位置とカメラが違うので、指定ファイルの "sides" があればそちらを使う
+    （2026-12-17 第2回: 第1回の枠のままだと美麗さん側が背景だけになった）。"""
+    box = spec.get("sides", {}).get(which)
+    if box is None:
+        return SIDES[which]
+    if len(box) != 4 or not (box[0] < box[2] and box[1] < box[3]):
+        raise ValueError(f"sides.{which} は [左, 上, 右, 下] で、左<右・上<下にする: {box}")
+    return tuple(int(v) for v in box)
+
+
 def side(spec: dict, raw: Path, at: float, which: str) -> Image.Image:
-    return frame(spec, raw, at).crop(SIDES[which])
+    return frame(spec, raw, at).crop(crop_box(spec, which))
 
 
 def options(spec: dict, raw: Path) -> Image.Image:
@@ -241,7 +329,9 @@ def options(spec: dict, raw: Path) -> Image.Image:
             x, y = i * 320 + 10, r * 400 + 44
             sheet.paste(tile.resize((300, 347), Image.LANCZOS), (x, y))
             mm, ss = divmod(int(at), 60)
-            d.text((x, y - 40), f"{key}（{mm}:{ss:02d}）", font=lab, fill="white")
+            cut = face_cut(side(spec, raw, at, which))
+            note = f" {'・'.join(cut)}で切れ" if cut else ""
+            d.text((x, y - 40), f"{key}（{mm}:{ss:02d}）{note}", font=lab, fill=(255, 120, 120) if cut else "white")
     return sheet
 
 

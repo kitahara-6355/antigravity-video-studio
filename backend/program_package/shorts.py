@@ -78,6 +78,11 @@ def ass_time(t: float) -> str:
     return f"{int(h)}:{int(m):02d}:{s:05.2f}"
 
 
+def _filter_path(path) -> str:
+    """ffmpeg のフィルタの中で使えるパスにする。Windows の C:\\… は / と \\: に直さないと読めない。"""
+    return str(path).replace("\\", "/").replace(":", "\\:")
+
+
 def ass(cues) -> str:
     head = (
         "[Script Info]\nScriptType: v4.00+\nPlayResX: 1080\nPlayResY: 1920\nWrapStyle: 2\n\n"
@@ -212,7 +217,7 @@ def render(spec: dict, clip: dict, raw: Path, segments: list[dict], out: Path) -
             picture = (f"[cv]crop={fx2 - fx}:{fy2 - fy}:{fx}:{fy},scale={pw}:{ph}[sv];"
                        f"[1:v][sv]overlay={px}:{py}:shortest=1[bg];")
         graph = (f"{trims}{joined}concat=n={len(pieces)}:v=1:a=1[cv][ca];{picture}"
-                 f"[bg]ass={tmp / 'subs.ass'}:fontsdir={th.FONT_DIR}[out]")
+                 f"[bg]ass='{_filter_path(tmp / 'subs.ass')}':fontsdir='{_filter_path(th.FONT_DIR)}'[out]")
         dst = out / f"{spec['recording']}_{clip['key']}.mp4"
         start = max(0.0, pieces[0][0] - 1)
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", f"{start:.3f}", "-i", str(raw), "-loop", "1",

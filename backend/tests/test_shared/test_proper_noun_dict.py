@@ -251,3 +251,23 @@ def test_a_space_inside_the_wrong_word_does_not_hide_it(tmp_path):
 
     assert corrected == "ここに Be Original書いて　デザイン　書道"
     assert [c["original"] for c in corrections] == ["Bオリジナル"]
+
+
+def test_kigou_misheard_as_techou_is_left_to_the_proofreader():
+    """2026-12-17 北原さん確認: 書家が字を書く「揮毫（きごう）」を、起こしが「手帳」と聞いた。
+
+    「手帳」はふつうの語なので機械では置き換えず（hint）、校閲に文脈で判断させる。
+    「揮毫」は表記を固定する語として、字幕の切れ目で割らない語にも入る。
+    """
+    shipped = Path(__file__).resolve().parents[2] / "branding" / "proper_nouns.json"
+    pnd = ProperNounDictionary(dict_path=shipped)
+    rows = {(e.incorrect, e.correct): e for e in pnd.entries}
+
+    assert rows[("手帳", "揮毫")].type == "hint"
+    assert rows[("手帳", "揮毫")].confirmed
+    assert rows[("揮毫", "揮毫")].type == "term"
+
+    work = ProperNounDictionary(dict_path=Path(tempfile.mkdtemp()) / "proper_nouns.json")
+    work.entries = [e for e in pnd.entries if e.correct == "揮毫"]
+    corrected, _ = work.apply_corrections("手帳に予定を書く")
+    assert corrected == "手帳に予定を書く"

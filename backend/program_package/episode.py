@@ -101,6 +101,19 @@ def pop_hits(pop: dict) -> list[list[int]]:
     return [z for z in pop.get("avoid", []) if a[z[1]:z[3], z[0]:z[2]].any()]
 
 
+def use_frame(spec: dict) -> None:
+    """回ごとに絵のある所（黒い縁の内側）が違う。指定の frame [左, 上, 右, 下] があれば、それに合わせる。
+
+    第2回は引きの画の左右と、寄りの画の上下に黒い縁があり、第1回の枠のままだと章の見出しが縁に掛かった
+    （2026-12-17 北原さん）。見出しの上端は絵の上端の 5px 下（第1回の 37→42 と同じ）。
+    """
+    global CHAPTER_Y
+    f = spec.get("frame")
+    if f:
+        th.FRAME = tuple(int(v) for v in f)
+        CHAPTER_Y = th.FRAME[1] + 5
+
+
 def chapter_card(n: int, text: str, right: bool = False) -> Image.Image:
     """章の見出し（C2: 帯なし・金の章番号と白い縁取りの明朝）。透明の1枚で、左上の壁の所に出す。
 
@@ -111,7 +124,7 @@ def chapter_card(n: int, text: str, right: bool = False) -> Image.Image:
     d = ImageDraw.Draw(im)
     f = th.font("mincho", 38)
     w = d.textlength(text, font=f)
-    x, y = (th.FRAME[2] - 40 - w if right else 48), CHAPTER_Y
+    x, y = (th.FRAME[2] - 40 - w if right else th.FRAME[0] + 24), CHAPTER_Y
     d.text((x, y), f"第{n}章", font=th.font("mincho", 24), fill=(255, 226, 140), stroke_width=4, stroke_fill=INK)
     d.line([(x, y + 32), (x + w, y + 32)], fill=GOLD_LINE + (255,), width=2)
     d.text((x, y + 38), text, font=f, fill="white", stroke_width=5, stroke_fill=INK)
@@ -195,6 +208,7 @@ def op_length(spec: dict) -> float:
 
 
 def build(spec: dict, out: Path, cards_only: bool = False) -> Path:
+    use_frame(spec)
     out.mkdir(parents=True, exist_ok=True)
     board, theme = board_of(spec)
     body = ch.parse(Path(spec["package"]).read_text(encoding="utf-8"))

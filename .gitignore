@@ -155,3 +155,7 @@ backend/data/fonts/
 
 # gas_deploy が送る前に控える Apps Script の中身（版は Apps Script 側と git に残る）
 backend/data/gas_backups/
+
+# 点検が Linux で作る「Windows では作れない名前」の置き場（Windows で git pull が止まる）
+/:*
+/C:*

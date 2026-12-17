@@ -99,6 +99,11 @@ jobs:
       - name: テストモジュール名の衝突チェック
         run: python scripts/check_test_module_collisions.py
 
+      # 点検は Linux なので、Windows で作れない名前が紛れ込んでも気付かない。
+      # 2026-12-16 に Windows の PC で git pull が止まった。
+      - name: Windows で作れないファイル名のチェック
+        run: python scripts/check_windows_paths.py
+
       # 1プロセスで約10,000テストを走らせるとランナーのメモリを使い切り、
       # 全体の20%地点で OOM Killer に殺された（exit 137）。
       # バッチごとに別プロセスで実行してメモリを解放する。

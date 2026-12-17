@@ -97,8 +97,46 @@ def post_table(doc: dict, spec: dict, *, main_at: datetime, deadline: date, hour
     return table
 
 
+LAYOUTS = ("frame", "vertical")
+
+
+def set_layouts(folder: Path, layouts: dict[str, str], *, who: str = "北原さん") -> list[str]:
+    """指示書の見た目を1本ずつ変える（例 {"S3": "frame"}）。変えた本は試し枠から外し、notes に残す。
+
+    2026-12-17 上野回の S3（縦の試し）が「近すぎて見てられない」で額縁に戻したとき、
+    長い python の一行を PC に貼ってもらったので、render の口（--layout S3=frame）にした。
+    """
+    out = fd.out_dir(folder)
+    doc = fd.read_json(out / fd.INSTRUCTIONS)
+    items = {it["key"]: it for it in doc["shorts"]}
+    changed = []
+    for key, lay in layouts.items():
+        if lay not in LAYOUTS:
+            raise fd.SoloError(f"見た目は {' か '.join(LAYOUTS)} です: {key}={lay}")
+        if key not in items:
+            raise fd.SoloError(f"指示書に {key} がありません（あるのは {' '.join(items)}）")
+        it = items[key]
+        if it.get("layout") == lay and not it.get("trial"):
+            continue
+        it.setdefault("notes", []).append(
+            f"{datetime.now(fd.JST).date().isoformat()} {who}: 見た目を {it.get('layout')} から {lay} に変えた")
+        it["layout"], it["trial"] = lay, ""
+        changed.append(key)
+    if changed:
+        fd.write_json(out / fd.INSTRUCTIONS, doc)
+    return changed
+
+
+def _fonts_ready() -> None:
+    from backend.program_package import thumbnail as th
+    if th.ensure_fonts():
+        print("字の形（フォント）が無かったので取ってきました")
+
+
 def build(folder: str | Path, *, run: bool = False, runner: Callable[[list[str]], object] | None = None,
-          main_at: datetime | None = None, deadline: date | None = None) -> dict:
+          main_at: datetime | None = None, deadline: date | None = None,
+          only: list[str] | None = None, fonts: Callable[[], object] | None = None) -> dict:
+    """only: 書き出す本を絞る（例 ["S3"]。見た目を変えた1本だけ出し直すとき）。投稿用はいつも全部作り直す。"""
     folder = Path(folder)
     fd.check_outside(folder)
     ep = fd.episode(folder)
@@ -109,6 +147,11 @@ def build(folder: str | Path, *, run: bool = False, runner: Callable[[list[str]]
     rd = out / fd.RENDER
     spec_path = fd.write_json(rd / "shorts_spec.json", spec)
     keys = [c["key"] for c in spec["clips"]]
+    if only:
+        unknown = [k for k in only if k not in keys]
+        if unknown:
+            raise fd.SoloError(f"書き出せる本に {' '.join(unknown)} がありません（あるのは {' '.join(keys) or 'なし'}）")
+        keys = [k for k in keys if k in only]
     cmds = commands(folder, ep, spec_path, keys)
     if keys and not ep.get("lock"):
         held.append({"short": "全部", "why": f"{fd.EPISODE} に lock（編集の固定）がないので、書き出しの前に足してください"})
@@ -126,6 +169,7 @@ def build(folder: str | Path, *, run: bool = False, runner: Callable[[list[str]]
             encoding="utf-8")
     ran = []
     if run and cmds and not any(h["short"] == "全部" for h in held):
+        (fonts or _fonts_ready)()
         go = runner or (lambda c: subprocess.run(c, check=True, cwd=fd.REPO))
         for c in cmds:
             go(c)

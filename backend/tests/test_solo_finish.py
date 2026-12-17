@@ -179,9 +179,28 @@ def test_plan_apply_render_status_の通し(episode, tmp_path):
         (out / f"20261201_作り物_{k}.mp4").write_bytes(b"")
     assert st.status(episode, events)["stage"] == "post"
 
-    # --run を付けたときだけ命令を流す
-    rd.build(episode, run=True, runner=calls.append)
-    assert len(calls) == 2
+    # --run を付けたときだけ命令を流す（流す前に字の形を確かめる）
+    fonts = []
+    rd.build(episode, run=True, runner=calls.append, fonts=lambda: fonts.append(1))
+    assert len(calls) == 2 and fonts == [1]
+
+    # 見た目を1本だけ変えて、その1本だけ出し直す（2026-12-17 上野回の S3 を縦から額縁へ）
+    assert rd.set_layouts(episode, {"S2": "frame"}) == ["S2"]
+    assert rd.set_layouts(episode, {"S2": "frame"}) == []  # 2回目は変えない
+    doc = json.loads((episode / "solo" / fd.INSTRUCTIONS).read_text(encoding="utf-8"))
+    s2 = doc["shorts"][1]
+    assert s2["layout"] == "frame" and s2["trial"] == "" and "vertical から frame" in s2["notes"][-1]
+    calls.clear()
+    res = rd.build(episode, run=True, runner=calls.append, fonts=lambda: None, only=["S2"])
+    sspec = json.loads((episode / "solo" / "render" / "shorts_spec.json").read_text(encoding="utf-8"))
+    assert [c["layout"] for c in sspec["clips"]] == ["frame", "frame"] and sspec["trials"] == {}
+    assert res["keys"] == ["S2"] and "--only S2" in res["commands"][0] and len(calls) == 2
+    with pytest.raises(fd.SoloError, match="frame か vertical"):
+        rd.set_layouts(episode, {"S2": "square"})
+    with pytest.raises(fd.SoloError, match="S9"):
+        rd.set_layouts(episode, {"S9": "frame"})
+    with pytest.raises(fd.SoloError, match="S9"):
+        rd.build(episode, only=["S9"])
 
 
 def test_60秒を超える答えは書き出しに回さず_美麗さんに切る強さを聞き直す(episode, tmp_path):
