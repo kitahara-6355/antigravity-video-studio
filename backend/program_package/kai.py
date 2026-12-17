@@ -7,6 +7,7 @@
 - ``init``: 番組の型（program の episode_defaults ＝第1回の決め事）から回の指定を作る。人が書くのはゲストの
   名前・肩書き・見出しだけ（台本.txt を置けば、名前・肩書き・揮毫の言葉は台本から写す）。秒や置き場は空のまま（run が映像と字幕から決める）
 - ``run``: 字幕を焼く → 映像を見て地図を作る → 飾りの秒と置き場・黒い縁・OP の名場面を決め、テロップの候補を出す → 仕上げ（飾り・曲）→ 門。
+  ED の終了画面（今回の言葉、またはプレゼント）も post.word・ending から作る（out/ED_終了画面.png と置き方の見本）。
   書き出す前に、声の大きさと色紙の切り出しの端を確かめる。
   門（頭・黒い縁・名前の出る秒・揮毫・字幕のずれ・色紙の端・第1回と照らす・テロップ・直した部分・品質）を全部通ったときだけ確認用を作る
 - ``job``: raw を取ってつなぐ edit_job の job を回の指定から作る（raw はフォルダの動画を全部）
@@ -33,6 +34,7 @@
     body.mp4       字幕を焼いた本編（run が作る）
     map.json       映像の地図（run が作る）
     out/           仕上げ（run が作る）。本編_貼り付け用.txt（タイトル・説明・タグ）も作る
+    登録の丸.png   ED の登録の丸に入れる写真（任意・人物写真はリポジトリに入れない）
     台本.txt       当日手持ち台本（あれば・台本.pdf も可）。init がゲストの名前・肩書き・揮毫の言葉を写し、
                    run が台本の言葉の字幕に無い物（聞き違いの見込み）を知らせる
     直した/        人が直した部分（美麗さんの顔の補正など・あれば）。投稿用の版の同じ所に音で合わせて重ねる
@@ -479,14 +481,83 @@ def run(folder: Path, version: str, music_dir: str | None, *, burn=None, scan=No
     _, loud = voice_level(r["source"], level)
     if loud:
         hard.append(loud)
+    rs = resolve(spec, folder)
+    if not (spec.get("ending") or {}).get("image") and (spec.get("shikishi") or spec.get("thumbnail")):
+        made = ending_screen(rs, folder / "out")
+        hard += made["problems"]
+        if made.get("image"):
+            rs["ending"] = {**rs["ending"], "image": made["image"]}
+            placed["changes"].append(made["note"])
     if hard:
         raise KaiError("書き出す前に人が決めること: " + " / ".join(hard))
-    note = (finish or fin.finish)(resolve(spec, folder), folder / "out", version, music_dir=music_dir,
+    note = (finish or fin.finish)(rs, folder / "out", version, music_dir=music_dir,
                                   map_path=str(map_path), review=True)
     note["post"] = _post(folder, note)
     note["kai"] = {"steps": steps, "placed": placed["changes"],
                    "notices": notices + [u for u in placed["unplaced"] if u not in hard]}
     return note
+
+
+ED_IMAGE = "ED_終了画面.png"
+ED_GUIDE = "ED_置き方の見本.png"
+ED_BOARD = "ED_色紙.png"
+ED_PHOTO = "登録の丸.png"   # 登録の丸に入れる写真（人物写真はリポジトリに入れない・回のフォルダに置けば使う）
+GIFT_HOW = ["ご応募は この動画の", "コメント欄までどうぞ"]   # 第1回のプレゼントの応募の書き方
+
+
+def ending_spec(spec: dict) -> tuple[dict, list[str]]:
+    """ED（YouTube の終了画面の下絵）の指定を、回の指定から作る。返り値は（endscreen の指定, 人が決めること）。
+
+    第1回は endscreen の指定を手で書いて下絵を作り、ending.image に置いた（2026-11-28）。kai はそれを書かず、
+    ED は10月のひな形（end_card）に落ちて、プレゼントの無い回は見出しも行も空だった。
+    プレゼントがある回（ending.gift_title）は第1回と同じ形、無い回は「今回の言葉」（第2回 2026-12-16 北原さん
+    「今回の言葉のまま」）: ゲストの名前と、概要欄に書く言葉（post.word・word_kind）から2行を作る。"""
+    from backend.program_package import episode as ep
+    e = spec.get("ending") or {}
+    post = spec.get("post") or {}
+    guest = (spec.get("title") or {}).get("guest", "")
+    need = []
+    if e.get("gift_title"):
+        gift = {"title": e["gift_title"], "lines": ep.gift_lines(e), "how": e.get("gift_how") or GIFT_HOW}
+        if not e.get("publish_date"):
+            need.append("ED: プレゼントの締切を出すため ending.publish_date（公開日）を書く")
+        else:
+            gift["deadline"] = "締切 " + ep.deadline_text(e).removesuffix("まで")
+    elif post.get("word"):
+        gift = {"title": "今回の言葉", "board_text": post["word"][:1],
+                "lines": [f"{guest}先生の", f"{post.get('word_kind') or '大切にしている言葉'}「{post['word']}」"],
+                "how": list(e.get("word_how") or [])}
+    else:
+        gift = {}
+        need.append("ED: 今回の言葉（post.word と word_kind）か、プレゼント（ending.gift_title と gift_lines）を書く")
+    return {"gift": gift}, need
+
+
+def ending_screen(spec: dict, out: Path, *, board=None) -> dict:
+    """ED の下絵と置き方の見本を out/ に作る（spec は resolve 済み）。下絵の文字が YouTube の要素にかかれば止める。"""
+    from backend.program_package import endscreen as es
+    from backend.program_package import episode as ep
+    es_spec, need = ending_spec(spec)
+    if need:
+        return {"problems": need}
+    try:
+        img, theme = (board or ep.board_of)(spec)
+    except ValueError:
+        return {"problems": []}  # 色紙が決まっていない（run の色紙の知らせが先に出る）
+    out.mkdir(parents=True, exist_ok=True)
+    img.save(out / ED_BOARD)
+    es_spec["gift"]["board"] = str(out / ED_BOARD)
+    es_spec["theme"] = theme
+    photo = Path(spec["raw"]).parent / ED_PHOTO
+    if photo.is_file():
+        es_spec["subscribe"] = {"photo": str(photo)}
+    im, boxes = es.render(es_spec)
+    im.save(out / ED_IMAGE)
+    es.guide(im).save(out / ED_GUIDE)
+    problems = ["ED の文字: " + p for p in es.check(boxes)]
+    g = es_spec["gift"]
+    return {"image": str(out / ED_IMAGE), "problems": problems,
+            "note": f"ED の終了画面を作った（{g['title']}・{' '.join(g['lines'])}）。置き方は out/{ED_GUIDE}"}
 
 
 def _post(folder: Path, note: dict) -> dict:

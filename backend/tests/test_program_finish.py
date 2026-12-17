@@ -326,6 +326,7 @@ def _kai_folder(tmp_path):
     (f / "chapters.txt").write_text("0:00 オープニング\n1:00 二人の話\n4:00 エンディング\n", encoding="utf-8")
     spec = kai.init("20270110_山田太郎", "第3回", "山田太郎", ["市立病院 院長"], "院長")
     spec["shikishi"] = {"at": 310.0, "crop": [400, 100, 800, 600], "note": "試験（地図に色紙が無いので決めておく）"}
+    spec["post"].update(word="一期一会", word_kind="座右の銘")
     (f / "episode.json").write_text(json.dumps(spec, ensure_ascii=False), encoding="utf-8")
     return f
 
@@ -459,6 +460,9 @@ def _no_heads(monkeypatch):
     monkeypatch.setattr(vision, "head_mask", lambda *a, **k: np.zeros((vision.H, vision.W), bool))
     monkeypatch.setattr(ep.th, "FRAME", ep.th.FRAME)
     monkeypatch.setattr(ep, "CHAPTER_Y", ep.CHAPTER_Y)
+    from PIL import Image
+    monkeypatch.setattr(ep, "board_of", lambda spec: (Image.new("RGB", (340, 380), (246, 240, 226)),
+                                                      {"light": [214, 178, 196], "deep": [92, 52, 78]}))
     if not all((ep.th.FONT_DIR / f).exists() for f in ep.th.FONTS.values()):
         from PIL import ImageFont
         monkeypatch.setattr(ep.th, "font", lambda key, size: ImageFont.load_default(size))
@@ -1092,6 +1096,9 @@ def test_概要欄は番組の型から作り人が書くのは回の所だけ(t
 def test_概要欄は書いていない所と決まりに合わないチャプターを止める(tmp_path):
     from backend.program_package import description
     f = _kai_folder(tmp_path)
+    spec = json.loads((f / "episode.json").read_text(encoding="utf-8"))
+    spec["post"]["word"] = ""
+    (f / "episode.json").write_text(json.dumps(spec, ensure_ascii=False), encoding="utf-8")
     r = description.for_folder(f, duration=100.0)  # post が空・エンディングの章が動画の長さを超える
     assert "post.title が書いていない" in r["problems"] and "post.word が書いていない" in r["problems"]
     assert any(p.startswith("チャプター:") for p in r["problems"])
@@ -1252,3 +1259,70 @@ def test_字幕のずれの門は固定の時刻が声とずれた版を止め�
     lock.write_text(json.dumps({"segments": late}, ensure_ascii=False), encoding="utf-8")
     c = fin.sync_check({"source": str(path), "lock": str(lock)})
     assert not c["ok"] and "2.00 秒遅い" in c["detail"][0]
+
+
+# --- ED の終了画面（第1回は endscreen の下絵を手で作って ending.image に置いた。kai は10月のひな形に落ちていた） ---
+
+def _ed_run(f, seen):
+    from backend.program_package import kai, vision
+    return kai.run(f, "v1", None, burn=lambda lock, raw, out: Path(out).write_bytes(b"b"),
+                   scan=lambda video, progress=False: {"version": vision.MAP_VERSION, "video": "body.mp4", "fps": 2.0,
+                                                       "frames": []},
+                   finish=lambda spec, out, version, **kw: seen.update(spec=spec) or {"checks": []})
+
+
+def test_run_は今回の言葉の終了画面を作って仕上げに渡す(tmp_path, monkeypatch):
+    from backend.program_package import kai
+    f = _kai_folder(tmp_path)
+    _no_heads(monkeypatch)
+    seen = {}
+    note = _ed_run(f, seen)
+    out = f / "out"
+    assert seen["spec"]["ending"]["image"] == str(out / kai.ED_IMAGE)
+    assert (out / kai.ED_IMAGE).is_file() and (out / kai.ED_GUIDE).is_file() and (out / kai.ED_BOARD).is_file()
+    from PIL import Image
+    assert Image.open(out / kai.ED_IMAGE).size == (1920, 1080)
+    assert any("今回の言葉" in c and "座右の銘「一期一会」" in c for c in note["kai"]["placed"])
+    spec = json.loads((f / "episode.json").read_text(encoding="utf-8"))
+    assert spec["ending"]["image"] is None  # 指定には書かない（言葉を直せば次の run が作り直す）
+
+
+def test_ED_の言葉もプレゼントも無ければ書き出さない(tmp_path, monkeypatch):
+    from backend.program_package import kai
+    f = _kai_folder(tmp_path)
+    _no_heads(monkeypatch)
+    spec = json.loads((f / "episode.json").read_text(encoding="utf-8"))
+    spec["post"]["word"] = ""
+    (f / "episode.json").write_text(json.dumps(spec, ensure_ascii=False), encoding="utf-8")
+    with pytest.raises(kai.KaiError, match="ED: 今回の言葉"):
+        _ed_run(f, {})
+
+
+def test_人が置いた終了画面はそのまま使う(tmp_path, monkeypatch):
+    from backend.program_package import kai
+    f = _kai_folder(tmp_path)
+    _no_heads(monkeypatch)
+    spec = json.loads((f / "episode.json").read_text(encoding="utf-8"))
+    spec["ending"]["image"] = "手で作ったED.png"
+    (f / "episode.json").write_text(json.dumps(spec, ensure_ascii=False), encoding="utf-8")
+    seen = {}
+    _ed_run(f, seen)
+    assert seen["spec"]["ending"]["image"] == str(f / "手で作ったED.png")
+    assert not (f / "out" / kai.ED_IMAGE).exists()
+
+
+def test_ED_の指定は今回の言葉とプレゼントの二つの形():
+    from backend.program_package import kai
+    spec = kai.init("20270110_山田太郎", "第3回", "山田太郎", [], "院長")
+    spec["post"].update(word="一生懸命", word_kind="座右の銘")
+    spec["ending"]["word_how"] = ["何事も一生懸命", "気を抜かない"]
+    es, need = kai.ending_spec(spec)
+    assert need == [] and es["gift"] == {"title": "今回の言葉", "board_text": "一",
+                                         "lines": ["山田太郎先生の", "座右の銘「一生懸命」"],
+                                         "how": ["何事も一生懸命", "気を抜かない"]}
+    spec["ending"].update(gift_title="「縁」の作品をプレゼント", gift_lines=["山田先生が書いた", "「縁」を1名さまに"])
+    es, need = kai.ending_spec(spec)
+    assert need == ["ED: プレゼントの締切を出すため ending.publish_date（公開日）を書く"]
+    spec["ending"]["publish_date"] = "2027-01-17"
+    es, need = kai.ending_spec(spec)
+    assert need == [] and es["gift"]["deadline"] == "締切 1月31日（日）" and es["gift"]["how"] == kai.GIFT_HOW

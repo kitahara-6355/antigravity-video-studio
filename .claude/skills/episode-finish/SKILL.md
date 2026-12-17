@@ -21,6 +21,7 @@ description: 目視OKの対談の完成版に、番組の飾り（番組 OP・�
 python -m backend.program_package.kai next 回のフォルダ    # 迷ったらこれ: どこまで済んだかを見て、次に打つ1行を出す（何も動かさない）
 python -m backend.program_package.kai init 回のフォルダ --recording <収録ID> --episode 第3回 --tag 見出し
 python -m backend.program_package.kai run 回のフォルダ --music-dir 曲の置き場
+# ↑ ED の終了画面も作る: プレゼントが無い回は「今回の言葉」（episode.json の post.word・word_kind、ending.word_how）、ある回は ending.gift_title・gift_lines・publish_date。out/ED_置き方の見本.png で YouTube の要素を置く
 python -m backend.program_package.kai job 回のフォルダ --out 確認用の置き場   # raw を取ってつなぐ job（raw はフォルダの動画を全部・mkv と mp4 は mp4）→ edit_job run
 python -m backend.program_package.kai pre 回のフォルダ    # job の出力を 字幕/ に写す → Claude が 字幕/通し読み.json を書く → もう一度 pre で仕上げ（決まりの点検 0 件まで）
 python -m backend.program_package.kai pack 回のフォルダ --parent <40_完成/回 の id>   # 字幕を焼かない 360p の小分けと控えを作って Drive に（確認の画面は ?pack=<出たフォルダの id>）
