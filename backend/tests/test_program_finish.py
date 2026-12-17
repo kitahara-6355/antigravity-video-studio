@@ -268,15 +268,34 @@ def test_init_は第1回の決め事どおりの指定を作る():
     assert s["raw"] == "raw.mp4" and s["lock"] == "lock.json"  # 回のフォルダの決まった名前（手で書き換えない）
 
 
+# 作り物の回の字幕（本編の秒）: つかみ（話→「すごい」→言い直し）、問いへの答え、揮毫（無言で書く）、見せる所
+HIGHLIGHT_SEGMENTS = [
+    {"start": 90.0, "end": 93.0, "text": "若い頃は毎日病院に通ってました"},
+    {"start": 93.1, "end": 94.0, "text": "すごいですね"},
+    {"start": 150.0, "end": 153.5, "text": "僕の書いた「青空」が\n駅のポスターになったんですよ"},
+    {"start": 153.6, "end": 154.2, "text": "すごい"},
+    {"start": 154.3, "end": 156.8, "text": "先生の字が\nポスターになっております"},
+    {"start": 157.0, "end": 160.0, "text": "それは何年前ですか？"},
+    {"start": 200.0, "end": 203.0, "text": "若い人にアドバイスというか"},
+    {"start": 203.1, "end": 205.0, "text": "続けることが大事じゃな"},
+    {"start": 250.0, "end": 253.0, "text": "では先生に\n書いていただきます"},
+    {"start": 262.0, "end": 263.0, "text": "あ"},
+    {"start": 300.0, "end": 303.0, "text": "はい　見せていただけますか？"},
+    {"start": 303.2, "end": 306.0, "text": "「心」の字ができました"},
+    {"start": 306.1, "end": 308.0, "text": "どうですか　先生"},
+    {"start": 500.0, "end": 503.0, "text": "今日はありがとうございました"},
+]
+
+
 def _kai_folder(tmp_path):
     from backend.program_package import kai
     f = tmp_path / "ep3"
     f.mkdir()
     (f / "raw.mp4").write_bytes(b"x")
-    lock = {"ranges": [[0.0, 300.0]], "segments": [
+    lock = {"ranges": [[0.0, 600.0]], "segments": [
         {"start": 0.4, "end": 3.0, "text": "こんにちは　書家の北原美麗です"},
         {"start": 8.0, "end": 12.0, "text": "本日のゲストは\n山田太郎先生です"},
-        {"start": 12.2, "end": 14.0, "text": "よろしくお願いします"}]}
+        {"start": 12.2, "end": 14.0, "text": "よろしくお願いします"}, *HIGHLIGHT_SEGMENTS]}
     (f / "lock.json").write_text(json.dumps(lock, ensure_ascii=False), encoding="utf-8")
     (f / "chapters.txt").write_text("0:00 オープニング\n1:00 二人の話\n4:00 エンディング\n", encoding="utf-8")
     spec = kai.init("20270110_山田太郎", "第3回", "山田太郎", ["市立病院 院長"], "院長")
@@ -408,3 +427,53 @@ def test_run_は直したフォルダの部分を指定に入れる(tmp_path, mo
             finish=lambda spec, out, version, **kw: seen.update(spec=spec) or {"checks": []})
     assert json.loads((f / "episode.json").read_text(encoding="utf-8"))["patches"] == [{"file": "直した/冒頭の顔.mp4"}]
     assert seen["spec"]["patches"] == [{"file": str(f / "直した" / "冒頭の顔.mp4")}]
+
+
+# --- OP の名場面の候補（D14・第1回の型: つかみ → 書いている所 → 見せる所） ---
+
+def test_名場面は第1回の型の3つの枠から既定を選ぶ():
+    from backend.program_package import highlights
+    r = highlights.propose({"segments": HIGHLIGHT_SEGMENTS})
+    hook = r["slots"]["つかみ"]
+    assert hook[0]["cut"] == [149.75, 157.05] and "固有の名前" in hook[0]["why"]  # 話＋「すごい」＋言い直し
+    assert [c["cut"][0] for c in hook[1:]] == [89.75, 202.85]  # 名前の無いすごい・問いへの答えは後ろ
+    assert r["slots"]["書いている所"][0]["cut"] == [294.5, 299.4]  # 揮毫の中の一番長い無言の終わり
+    assert r["slots"]["見せる所"][0]["cut"] == [302.95, 308.25]  # 「見せて」の次から
+    assert r["cuts"] == [c[0]["cut"] for c in r["slots"].values()] and r["missing"] == []
+
+
+def test_書きながら話した回は見せる言葉の直前を書いている所にする():
+    from backend.program_package import highlights
+    talk = [{"start": 250.0 + 4 * i, "end": 253.5 + 4 * i, "text": "ここは筆を立てて"} for i in range(12)]
+    segs = [{"start": 240.0, "end": 243.0, "text": "では手帳を書いていただきたいと思います"}, *talk,
+            {"start": 298.0, "end": 300.0, "text": "書きました"}]
+    (w,) = highlights.writing(segs, highlights.kigou.find_spans(segs)[0])
+    assert w["cut"] == [292.6, 297.5] and "直前" in w["why"]
+
+
+def test_run_は名場面を字幕から決めて指定に書き戻す(tmp_path, monkeypatch):
+    from backend.program_package import kai, vision
+    f = _kai_folder(tmp_path)
+    _no_heads(monkeypatch)
+    note = kai.run(f, "v1", None, burn=lambda lock, raw, out: Path(out).write_bytes(b"b"),
+                   scan=lambda video, progress=False: {"version": vision.MAP_VERSION, "video": "body.mp4", "fps": 2.0,
+                                                       "frames": []},
+                   finish=lambda spec, out, version, **kw: {"checks": []})
+    spec = json.loads((f / "episode.json").read_text(encoding="utf-8"))
+    assert spec["opening"]["cuts"] == [[149.75, 157.05], [294.5, 299.4], [302.95, 308.25]]
+    assert spec["opening"]["title_seconds"] == 3.5 and set(spec["opening_candidates"]) == {"つかみ", "書いている所", "見せる所"}
+    assert any(c.startswith("OP の名場面 3 つ") for c in note["kai"]["placed"])
+
+
+def test_run_は名場面を人が決めていれば変えない(tmp_path, monkeypatch):
+    from backend.program_package import kai, vision
+    f = _kai_folder(tmp_path)
+    _no_heads(monkeypatch)
+    spec = json.loads((f / "episode.json").read_text(encoding="utf-8"))
+    spec["opening"]["cuts"] = [[10.0, 15.0]]
+    (f / "episode.json").write_text(json.dumps(spec, ensure_ascii=False), encoding="utf-8")
+    kai.run(f, "v1", None, burn=lambda lock, raw, out: Path(out).write_bytes(b"b"),
+            scan=lambda video, progress=False: {"version": vision.MAP_VERSION, "video": "body.mp4", "fps": 2.0,
+                                                "frames": []},
+            finish=lambda spec, out, version, **kw: {"checks": []})
+    assert json.loads((f / "episode.json").read_text(encoding="utf-8"))["opening"]["cuts"] == [[10.0, 15.0]]

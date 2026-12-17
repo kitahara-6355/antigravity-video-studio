@@ -6,7 +6,7 @@
 
 - ``init``: 番組の型（program の episode_defaults ＝第1回の決め事）から回の指定を作る。人が書くのはゲストの
   名前・肩書き・見出しだけ。秒や置き場は空のまま（run が映像と字幕から決める）
-- ``run``: 字幕を焼く → 映像を見て地図を作る → 飾りの秒と置き場・黒い縁を決める → 仕上げ（飾り・曲）→ 門。
+- ``run``: 字幕を焼く → 映像を見て地図を作る → 飾りの秒と置き場・黒い縁・OP の名場面を決める → 仕上げ（飾り・曲）→ 門。
   門（頭・黒い縁・名前の出る秒・揮毫・第1回と照らす・品質）を全部通ったときだけ確認用を作る
 
 回のフォルダの決まった名前（人が置くのは raw.mp4・lock.json・chapters.txt の3つ）::
@@ -140,6 +140,19 @@ def run(folder: Path, version: str, music_dir: str | None, *, burn=None, scan=No
             placed["changes"].append(f"色紙のコマと切り出し: {pick['at']} 秒 {pick['crop']}（{pick['note']}）")
         else:
             notices.append("色紙: 書いた色紙が映るコマが見つからない（サムネと ED の色紙は人が決める）")
+    if not (spec.get("opening") or {}).get("cuts"):
+        from backend.program_package import highlights
+        h = highlights.propose(lock)
+        if h["cuts"]:
+            spec["opening"] = {**(spec.get("opening") or {}), "cuts": h["cuts"], "cuts_note": h["note"]}
+            spec["opening_candidates"] = h["slots"]
+            spec_path.write_text(json.dumps(spec, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+            placed["changes"].append(f"OP の名場面 {len(h['cuts'])} つ: " + " / ".join(
+                f"{k} {c[0]['cut'][0]}〜{c[0]['cut'][1]} 秒" for k, c in h["slots"].items() if c))
+        else:
+            placed["unplaced"].append("OP の名場面: 字幕から候補が出ない（人が決める）")
+        if h["missing"] and h["cuts"]:
+            notices.append("OP の名場面: 候補が無い枠 " + "・".join(h["missing"]))
     found = patches_in(folder)
     if found and not spec.get("patches"):
         spec["patches"] = found
