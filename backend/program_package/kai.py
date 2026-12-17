@@ -9,6 +9,7 @@
 - ``run``: 字幕を焼く → 映像を見て地図を作る → 飾りの秒と置き場・黒い縁・OP の名場面を決め、テロップの候補を出す → 仕上げ（飾り・曲）→ 門。
   書き出す前に、声の大きさと色紙の切り出しの端を確かめる。
   門（頭・黒い縁・名前の出る秒・揮毫・字幕のずれ・色紙の端・第1回と照らす・テロップ・直した部分・品質）を全部通ったときだけ確認用を作る
+- ``next``: 回のフォルダを見て、次に打つ1行を出す（どこまで済んだかを人が覚えなくてよい）
 - ``telops``: テロップを候補から決める（--take "頭=説明"）か、要らない理由を書く（--none）
 - ``fix``: 字幕の直し（秒・違う字・正しい字・決めた人・証拠）を固定に入れる。固定が変われば run が焼き直す
 - ``thumbs``: サムネの候補。左右の人のコマと切り抜き枠を地図から決め（枠は頭が全部入り、相手の側と黒い縁に入らない）、
@@ -406,6 +407,53 @@ def telops(folder: Path, take: list[str], none: str = "") -> list[dict]:
     return spec["telops"]
 
 
+def next_step(folder: Path, version: str = "v1") -> dict:
+    """回のフォルダを見て、次に打つ1行と、その理由を返す（何も動かさない）。
+
+    1人で回すとき、どこまで済んだか・次は何かを人が覚えていなくてよいようにする。
+    返り値 {"step", "why", "command"}。command が空なら、人が選ぶか置く番（why に何をするか）。"""
+    f = str(folder)
+    kai = "python -m backend.program_package.kai"
+    spec_path = folder / SPEC_NAME
+    if not spec_path.is_file():
+        plan = "台本から名前と肩書きを写します" if script_of(folder) else "台本.txt を置くと名前と肩書きを写します"
+        return {"step": "init", "why": f"回の指定がまだ無い（{plan}）",
+                "command": f'{kai} init {f} --recording <収録ID> --episode 第N回 --tag <見出し>'}
+    spec = json.loads(spec_path.read_text(encoding="utf-8"))
+    if not (folder / NAMES["raw"]).is_file():
+        return {"step": "raw", "why": "つないだ素材 raw.mp4 が無い。収録の raw を edit_job でつなぎ"
+                "（同じ中身は音で除く）、できた素材を raw.mp4 として置く", "command": ""}
+    if not (folder / NAMES["lock"]).is_file():
+        return {"step": "lock", "why": "字幕の固定 lock.json が無い。字幕の確認（要確認の所だけ選ぶ）を済ませ、"
+                "承認した字幕から edit_lock make で作って lock.json として置く", "command": ""}
+    if not (folder / NAMES["package"]).is_file():
+        return {"step": "chapters", "why": "本編のチャプター chapters.txt が無い（0:00 から3つ以上、"
+                "どれも10秒以上。chapters の門で確かめる）", "command": ""}
+    rec = spec.get("recording", "")
+    note_path = folder / "out" / f"{rec}_{version}_仕上げの控え.json"
+    reviewed = note_path.is_file() and json.loads(note_path.read_text(encoding="utf-8")).get("review")
+    if not reviewed:
+        cands = spec.get("telop_candidates")
+        if cands is not None and not spec.get("telops") and not spec.get("telops_none"):
+            heads = "・".join(c["head"] for c in cands) or "無し"
+            first = cands[0]["head"] if cands else ""
+            cmd = (f'{kai} telops {f} --take "{first}=説明"' if first
+                   else f'{kai} telops {f} --none "説明の要る言葉が無い"')
+            return {"step": "telops", "why": f"テロップが決まっていない（候補: {heads}）。説明は人が確かめた言葉",
+                    "command": cmd}
+        return {"step": "run", "why": "確認用がまだ無い（門を全部通った版だけ確認用になる）",
+                "command": f"{kai} run {f} --version {version} --music-dir <曲の置き場>"}
+    if not any((folder / n).is_file() for n in THUMB_NAMES):
+        if not list((folder / THUMB_DIR).glob("サムネ_*.png")):
+            return {"step": "thumbs", "why": "サムネの候補がまだ無い", "command": f"{kai} thumbs {f}"}
+        return {"step": "thumb_pick", "why": f"{THUMB_DIR}/ から1枚選び、回のフォルダに {THUMB_NAMES[0]} として置く",
+                "command": ""}
+    if not (folder / PUBLISH_DIR / "投稿の表.md").is_file():
+        return {"step": "package", "why": "公開用フォルダと投稿の表がまだ無い（何も上げない）",
+                "command": f"{kai} package {f} --version {version} --main-at <公開日時 例 2027-02-20T20:00>"}
+    return {"step": "done", "why": "投稿の表まで済んでいる。表を見て、予約は人が決める", "command": ""}
+
+
 THUMB_SPEC = "thumbnail.json"
 THUMB_DIR = "サムネ候補"
 THUMB_PICKS = 3
@@ -537,6 +585,9 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("folder", type=Path)
     r.add_argument("--version", default="v1")
     r.add_argument("--music-dir")
+    nx = sub.add_parser("next", help="回のフォルダを見て、次に打つ1行を出す（何も動かさない）")
+    nx.add_argument("folder", type=Path)
+    nx.add_argument("--version", default="v1")
     tl = sub.add_parser("telops", help="テロップを候補から決める（頭=説明）か、要らない理由を書く")
     tl.add_argument("folder", type=Path)
     tl.add_argument("--take", action="append", default=[], help='"頭=説明"（何回でも。説明の改行は \\n）')
@@ -558,6 +609,12 @@ def main(argv: list[str] | None = None) -> int:
     k.add_argument("--deadline", help="ショートを出し切る日（既定は公開の 14 日後）")
     a = p.parse_args(argv)
     try:
+        if a.cmd == "next":
+            got = next_step(a.folder, a.version)
+            print(f"次: {got['why']}")
+            if got["command"]:
+                print(got["command"])
+            return 0
         if a.cmd == "telops":
             got = telops(a.folder, a.take, a.none)
             for c in got:

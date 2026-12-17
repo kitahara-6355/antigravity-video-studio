@@ -18,6 +18,7 @@ description: 目視OKの対談の完成版に、番組の飾り（番組 OP・�
 道具の中でしていることの記録（第1回の手作業）として残す。手で指定を書くのは、道具が止めたときだけ。
 
 ```
+python -m backend.program_package.kai next 回のフォルダ    # 迷ったらこれ: どこまで済んだかを見て、次に打つ1行を出す（何も動かさない）
 python -m backend.program_package.kai init 回のフォルダ --recording <収録ID> --episode 第3回 --tag 見出し
 python -m backend.program_package.kai run 回のフォルダ --music-dir 曲の置き場
 python -m backend.program_package.kai telops 回のフォルダ --take "剣閃=映画の題字に使われた\n筆文字のフォント"   # テロップを候補から決める（要らなければ --none "理由"）

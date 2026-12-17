@@ -523,6 +523,36 @@ def test_字幕を直せば次の_run_が焼き直し区間が変われば地図
         kai.fix(f, [{"at": 100.0, "from": "無い字", "to": "x"}], "北原", "試験")
 
 
+def test_kai_next_はフォルダの進み具合から次の1行を出す(tmp_path):
+    from backend.program_package import kai
+    f = tmp_path / "第3回"
+    f.mkdir()
+    assert kai.next_step(f)["step"] == "init"
+    (f / "episode.json").write_text(json.dumps({"recording": "r3"}), encoding="utf-8")
+    assert kai.next_step(f)["step"] == "raw"
+    (f / "raw.mp4").write_bytes(b"x")
+    assert kai.next_step(f)["step"] == "lock"
+    (f / "lock.json").write_text("{}", encoding="utf-8")
+    assert kai.next_step(f)["step"] == "chapters"
+    (f / "chapters.txt").write_text("0:00 はじめ\n", encoding="utf-8")
+    assert kai.next_step(f)["step"] == "run"
+    (f / "episode.json").write_text(json.dumps({"recording": "r3", "telop_candidates": [
+        {"at": 1.0, "head": "剣閃", "body": "", "power": 3, "why": ""}]}), encoding="utf-8")
+    got = kai.next_step(f)
+    assert got["step"] == "telops" and '--take "剣閃=説明"' in got["command"]
+    (f / "out").mkdir()
+    (f / "out" / "r3_v1_仕上げの控え.json").write_text(json.dumps({"review": "r3_v1_確認用.mp4"}), encoding="utf-8")
+    assert kai.next_step(f)["step"] == "thumbs"
+    (f / "サムネ候補").mkdir()
+    (f / "サムネ候補" / "サムネ_P1_L0_R0.png").write_bytes(b"x")
+    assert kai.next_step(f)["step"] == "thumb_pick"
+    (f / "サムネ.png").write_bytes(b"x")
+    assert kai.next_step(f)["step"] == "package"
+    (f / "公開用").mkdir()
+    (f / "公開用" / "投稿の表.md").write_text("表", encoding="utf-8")
+    assert kai.next_step(f)["step"] == "done"
+
+
 def test_kai_telops_は候補から頭と説明で決め要らなければ理由を残す(tmp_path):
     from backend.program_package import kai
     f = _kai_folder(tmp_path)
