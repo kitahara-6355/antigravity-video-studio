@@ -713,7 +713,7 @@ def test_kai_shorts_は番組の型と回の指定からショートの控えを
     f = _kai_folder(tmp_path)
     final = _ran(f)
     ep = kai.shorts(f)
-    assert ep["names"] == "書家 北原美麗 × 市立病院 院長 山田太郎" and ep["episode"] == "第3回"
+    assert ep["names"] == "書家 北原美麗 × 山田太郎" and ep["episode"] == "第3回"  # 第1回・第2回と同じ表記
     assert ep["video"] == f"out/{final.name}" and ep["subtitles"] == "lock.json"
     got = fd.episode(f)
     assert got["layout"] == "frame" and got["trial_layout"] == {"layout": "vertical", "every": 3}

@@ -729,10 +729,10 @@ def shorts(folder: Path, version: str = "v1", none: str = "") -> dict:
     d = json.loads(json.dumps(defaults_of(spec.get("program") or PROGRAM).get("solo") or {}))
     if not d.get("person"):
         raise KaiError("番組の型に episode_defaults.solo（person など）がありません")
-    pops = spec.get("name_pops") or []
-    def who(p):
-        return " ".join([*(p.get("lines") or [])[:1], p.get("name", "")]).strip()
-    names = " × ".join(x for x in (who(p) for p in pops[:2]) if x)
+    # 第1回・第2回のショートの名前の表記: 美麗さんは肩書きつき、ゲストは名前だけ（「書家 北原美麗 × 久木田ヒロノブ」）
+    pops = spec.get("name_pops") or [{}, {}]
+    host = " ".join([*(pops[0].get("lines") or [])[:1], pops[0].get("name", "")]).strip()
+    names = " × ".join(x for x in (host, (pops[1] if len(pops) > 1 else {}).get("name", "")) if x)
     rec = spec["recording"]
     note_path = folder / "out" / f"{rec}_{version}_仕上げの控え.json"
     video = ""
