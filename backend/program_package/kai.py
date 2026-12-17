@@ -9,6 +9,7 @@
 - ``run``: 字幕を焼く → 映像を見て地図を作る → 飾りの秒と置き場・黒い縁・OP の名場面を決め、テロップの候補を出す → 仕上げ（飾り・曲）→ 門。
   書き出す前に、声の大きさと色紙の切り出しの端を確かめる。
   門（頭・黒い縁・名前の出る秒・揮毫・字幕のずれ・色紙の端・第1回と照らす・テロップ・直した部分・品質）を全部通ったときだけ確認用を作る
+- ``telops``: テロップを候補から決める（--take "頭=説明"）か、要らない理由を書く（--none）
 - ``fix``: 字幕の直し（秒・違う字・正しい字・決めた人・証拠）を固定に入れる。固定が変われば run が焼き直す
 - ``thumbs``: サムネの候補。左右の人のコマと切り抜き枠を地図から決め（枠は頭が全部入り、相手の側と黒い縁に入らない）、
   候補の一覧と組んだ3枚を サムネ候補/ に作る。字は episode.json の thumb_text（tag・line1・line2）
@@ -375,6 +376,36 @@ def package(folder: Path, version: str, main_at: datetime, deadline: date | None
             "deadline": deadline.isoformat()}
 
 
+def telops(folder: Path, take: list[str], none: str = "") -> list[dict]:
+    """テロップを決める: 候補の頭を「頭=説明」で選ぶ（説明は人が確かめた言葉）。要らなければ none に理由。
+
+    第1回は 6 つ、第2回 v1〜v3 は 0 だった。決めるには指定の json を手で直す必要があった。"""
+    path = folder / SPEC_NAME
+    spec = json.loads(path.read_text(encoding="utf-8"))
+    if none:
+        if take:
+            raise KaiError("選ぶ（--take）と要らない（--none）は一緒に使わない")
+        spec["telops"], spec["telops_none"] = [], none
+        path.write_text(json.dumps(spec, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        return []
+    cands = {c["head"]: c for c in spec.get("telop_candidates") or []}
+    chosen = []
+    for t in take:
+        head, _, body = t.partition("=")
+        head, body = head.strip(), body.strip()
+        if head not in cands:
+            raise KaiError(f"候補に無い言葉: {head}（候補: {'・'.join(cands) or '無し'}）")
+        if not body:
+            raise KaiError(f"{head} の説明がありません（--take \"{head}=説明\"。説明は人が確かめた言葉）")
+        chosen.append({"at": cands[head]["at"], "head": head, "body": body.replace("\\n", "\n")})
+    if not chosen:
+        raise KaiError("選ぶテロップがありません（--take \"頭=説明\" か --none \"理由\"）")
+    spec["telops"] = sorted(chosen, key=lambda c: c["at"])
+    spec.pop("telops_none", None)
+    path.write_text(json.dumps(spec, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    return spec["telops"]
+
+
 THUMB_SPEC = "thumbnail.json"
 THUMB_DIR = "サムネ候補"
 THUMB_PICKS = 3
@@ -506,6 +537,10 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("folder", type=Path)
     r.add_argument("--version", default="v1")
     r.add_argument("--music-dir")
+    tl = sub.add_parser("telops", help="テロップを候補から決める（頭=説明）か、要らない理由を書く")
+    tl.add_argument("folder", type=Path)
+    tl.add_argument("--take", action="append", default=[], help='"頭=説明"（何回でも。説明の改行は \\n）')
+    tl.add_argument("--none", default="", help="テロップが要らない理由")
     x = sub.add_parser("fix", help="字幕の直しを固定に入れる（次の run が焼き直す）")
     x.add_argument("folder", type=Path)
     x.add_argument("--at", type=float, required=True, help="本編の秒")
@@ -523,6 +558,12 @@ def main(argv: list[str] | None = None) -> int:
     k.add_argument("--deadline", help="ショートを出し切る日（既定は公開の 14 日後）")
     a = p.parse_args(argv)
     try:
+        if a.cmd == "telops":
+            got = telops(a.folder, a.take, a.none)
+            for c in got:
+                print(f"{c['at']:.1f} 秒  {c['head']}: {c['body']}")
+            print("決めました: " + (f"テロップ {len(got)} つ" if got else f"無し（{a.none}）"))
+            return 0
         if a.cmd == "fix":
             for d in fix(a.folder, [{"at": a.at, "from": a.old, "to": a.new}], a.by, a.evidence):
                 print(f"{d['at']:.1f} 秒  {d['before']!r} → {d['after']!r}")

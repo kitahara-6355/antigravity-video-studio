@@ -20,6 +20,7 @@ description: 目視OKの対談の完成版に、番組の飾り（番組 OP・�
 ```
 python -m backend.program_package.kai init 回のフォルダ --recording <収録ID> --episode 第3回 --tag 見出し
 python -m backend.program_package.kai run 回のフォルダ --music-dir 曲の置き場
+python -m backend.program_package.kai telops 回のフォルダ --take "剣閃=映画の題字に使われた\n筆文字のフォント"   # テロップを候補から決める（要らなければ --none "理由"）
 python -m backend.program_package.kai fix 回のフォルダ --at 792 --from 手帳 --to 揮毫 --by 北原 --evidence "12-17 チャット"   # 字幕の直し（次の run が焼き直す）
 python -m backend.program_package.kai thumbs 回のフォルダ    # サムネの候補（枠とコマは地図から。選んだ1枚を サムネ.png に）
 python -m backend.program_package.kai package 回のフォルダ --main-at 2027-02-20T20:00   # 門を通った版から 公開用/ と投稿の表（上げない）

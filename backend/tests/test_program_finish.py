@@ -523,6 +523,27 @@ def test_字幕を直せば次の_run_が焼き直し区間が変われば地図
         kai.fix(f, [{"at": 100.0, "from": "無い字", "to": "x"}], "北原", "試験")
 
 
+def test_kai_telops_は候補から頭と説明で決め要らなければ理由を残す(tmp_path):
+    from backend.program_package import kai
+    f = _kai_folder(tmp_path)
+    spec = json.loads((f / "episode.json").read_text(encoding="utf-8"))
+    spec["telop_candidates"] = [{"at": 120.0, "head": "剣閃", "body": "フォント", "power": 4, "why": "説明"},
+                                {"at": 80.0, "head": "墨", "body": "", "power": 3, "why": "かぎかっこ"}]
+    (f / "episode.json").write_text(json.dumps(spec, ensure_ascii=False), encoding="utf-8")
+    with pytest.raises(kai.KaiError, match="説明がありません"):
+        kai.telops(f, ["剣閃"])
+    with pytest.raises(kai.KaiError, match="候補に無い"):
+        kai.telops(f, ["鬼滅=漫画"])
+    got = kai.telops(f, ["剣閃=映画の題字に使われた\\n筆文字のフォント", "墨=作品の名前"])
+    assert [c["head"] for c in got] == ["墨", "剣閃"] and got[1]["body"] == "映画の題字に使われた\n筆文字のフォント"
+    from backend.program_package import telops as tp
+    assert tp.decided(json.loads((f / "episode.json").read_text(encoding="utf-8")))["ok"]
+    kai.telops(f, [], "説明の要る言葉が無い回")
+    s2 = json.loads((f / "episode.json").read_text(encoding="utf-8"))
+    assert s2["telops"] == [] and s2["telops_none"] == "説明の要る言葉が無い回"
+    assert tp.decided(s2)["ok"]
+
+
 def test_run_は色紙が見つからなければ書き出す前に人に返す(tmp_path, monkeypatch):
     """色紙が決まらないまま書き出すと、OP の最後と ED の絵が作れずに途中で落ちた（12-18 の通しの試し）。"""
     from backend.program_package import kai, vision
