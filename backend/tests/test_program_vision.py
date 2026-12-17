@@ -442,3 +442,47 @@ def test_check_stops_a_chapter_heading_on_the_black_border_and_place_measures_th
     r = v.place({"chapter_seconds": 4.0}, _pic_map([wide] * 40 + [close] * 40), body)
     assert r["spec"]["frame"] == [80, 60, 1200, 660] and any("黒い縁" in c for c in r["changes"])
     assert not v.check(r["spec"], m, body)  # 測った枠で作れば見出しは縁の内側
+
+
+# ---- 名前のポップを出す秒（2026-12-18）----
+# 第1回のゲストは紹介が終わって二人の画になってから出た。第2回 v1 は名前を呼ぶ前に出て「早い」と言われた。
+# 字幕は作った文（実際の回の字幕は置かない）。
+
+INTRO = [{"start": 0.4, "end": 3.0, "text": "こんにちは　司会の山田花子です"},
+         {"start": 8.0, "end": 12.0, "text": "本日のゲストは\n市立病院の院長で"},
+         {"start": 12.1, "end": 15.0, "text": "鈴木一郎先生です"},
+         {"start": 15.2, "end": 17.0, "text": "どうぞよろしくお願いします"},
+         {"start": 17.2, "end": 19.0, "text": "よろしくお願いします"}]
+GUEST = {"name_pops": [{"name": "山田花子", "at": 0.4, "y": 190, "lines": ["司会"]},
+                       {"name": "鈴木一郎", "at": None, "y": 42, "lines": ["市立病院 院長"]}]}
+
+
+def test_the_guest_pop_waits_for_the_name_and_the_two_shot():
+    assert v.naming_end(INTRO, "鈴木一郎") == 15.0
+    assert v.naming_end([{"start": 1, "end": 2, "text": "鈴木先生です"}], "鈴木一郎") == 2
+    solo = [[face(560, 150, 700, 330)]] * 34       # 17 秒まで司会の一人の画
+    two = [[face(280, 200, 350, 300), face(930, 170, 1030, 310)]] * 20
+    t = v.guest_pop_time(INTRO, make_map(solo + two), "鈴木一郎")
+    assert t["at"] == 17.0 and "二人の画" in t["at_note"]
+    t = v.guest_pop_time(INTRO, None, "鈴木一郎")   # 地図が無ければ名前の後の次の字幕
+    assert t["at"] == 15.2
+    assert v.guest_pop_time(INTRO, None, "佐藤") is None
+
+
+def test_check_stops_a_guest_pop_before_the_name_is_called(fonts, monkeypatch):
+    monkeypatch.setattr(v, "head_mask", lambda *a, **k: np.zeros((v.H, v.W), bool))
+    early = json.loads(json.dumps(GUEST))
+    early["name_pops"][1]["at"] = 11.0                 # 第2回 v1 と同じく、紹介の途中
+    found = v.check(early, make_map([[]] * 60), [], segments=INTRO)
+    assert [(b["label"], b["level"]) for b in found] == [("鈴木一郎", "早い")]
+    early["name_pops"][1]["at"] = 17.0
+    assert v.check(early, make_map([[]] * 60), [], segments=INTRO) == []
+    unknown = v.check(early, make_map([[]] * 60), [], segments=INTRO[:1])
+    assert [b["level"] for b in unknown] == ["分からない"]
+
+
+def test_place_fills_the_guest_pop_time_when_it_is_left_empty(fonts, monkeypatch):
+    monkeypatch.setattr(v, "head_zones", lambda *a, **k: [])
+    r = v.place(json.loads(json.dumps(GUEST)), make_map([[]] * 60), [], segments=INTRO)
+    assert r["spec"]["name_pops"][1]["at"] == 15.2 and r["spec"]["name_pops"][0]["at"] == 0.4
+    assert any("鈴木一郎: 名前のポップを 15.2 秒に" in c for c in r["changes"])

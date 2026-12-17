@@ -426,6 +426,86 @@ def people(m: dict, at: float, seconds: float) -> dict[str, list[int]]:
     return out
 
 
+# ---- 名前のポップを出す秒 ----
+# 第1回: 美麗さんは名乗りと同時（0.4 秒）、ゲストは美麗さんの紹介が終わり、二人の画になってから（45.0 秒）。
+# 第2回 v1 はゲストを紹介の途中（16.7 秒・名前を呼ぶ前）に出し「紹介文出るの早い」（12-16 北原さん）。
+# 1 件目は番組の顔（美麗さん）、2 件目からゲストとして扱う（role で変えられる）。
+
+TWO_SHOT_HOLD = 2.0   # 二人の画がこの秒続いたら二人の画とみなす
+TWO_SHOT_WITHIN = 15.0
+
+
+def segments_of(spec: dict) -> list[dict]:
+    """指定の lock の字幕（本編の秒）。lock が無ければ空。"""
+    lock = spec.get("lock")
+    if not lock or not Path(lock).exists():
+        return []
+    return json.loads(Path(lock).read_text(encoding="utf-8")).get("segments") or []
+
+
+def role_of(spec: dict, i: int) -> str:
+    return (spec.get("name_pops") or [])[i].get("role") or ("host" if i == 0 else "guest")
+
+
+def naming_end(segments: list[dict], name: str) -> float | None:
+    """字幕でゲストの名前を呼び終える秒（名前を含む最初の字幕の終わり）。フルネームが無ければ姓＋先生・さん。"""
+    flat = [(float(g["start"]), float(g["end"]), str(g["text"]).replace("\n", "").replace("\u3000", ""))
+            for g in segments]
+    for _, end, text in flat:
+        if name in text:
+            return end
+    family = name[:2]
+    for _, end, text in flat:
+        if family + "先生" in text or family + "さん" in text:
+            return end
+    return None
+
+
+def two_shot_from(m: dict, t0: float, within: float = TWO_SHOT_WITHIN, hold: float = TWO_SHOT_HOLD) -> float | None:
+    """t0 から within 秒の中で、左右に一人ずつ顔のある画が hold 秒続き始める秒。"""
+    rows = [r for r in m["frames"] if t0 <= r["t"] <= t0 + within + hold]
+    need = max(1, round(hold * m["fps"]))
+    run = 0
+    for k, r in enumerate(rows):
+        sides = {"left" if (f["box"][0] + f["box"][2]) / 2 < W / 2 else "right"
+                 for f in r["faces"] if f["score"] >= MIN_SCORE}
+        run = run + 1 if sides == {"left", "right"} else 0
+        if run >= need:
+            t = rows[k - need + 1]["t"]
+            return t if t <= t0 + within else None
+    return None
+
+
+def guest_pop_time(segments: list[dict], m: dict | None, name: str) -> dict | None:
+    """ゲストの名前のポップを出す秒。名前を呼び終えた後、二人の画になった所（地図が無ければ、次の字幕の頭）。"""
+    end = naming_end(segments, name)
+    if end is None:
+        return None
+    if m is not None:
+        t = two_shot_from(m, end)
+        if t is not None:
+            return {"at": round(t, 1), "at_note": f"名前を呼び終えた後（{end:.1f} 秒）、二人の画になった所（自動）"}
+    nxt = [float(g["start"]) for g in segments if float(g["start"]) >= end]
+    at = nxt[0] if nxt else end
+    return {"at": round(at, 1), "at_note": f"名前を呼び終えた後（{end:.1f} 秒）の次の字幕の頭（自動・二人の画は見つからず）"}
+
+
+def pop_timing(spec: dict, segments: list[dict]) -> list[dict]:
+    """ゲストの名前のポップが、名前を呼び終える前に出ていないか。返り値は check と同じ形の一覧。"""
+    out = []
+    for i, pop in enumerate(spec.get("name_pops", [])):
+        if role_of(spec, i) != "guest":
+            continue
+        end = naming_end(segments, pop["name"])
+        if end is None:
+            out.append({"kind": "pop", "label": pop["name"], "at": pop.get("at"), "level": "分からない",
+                        "hits": [], "why": "字幕に名前が見つからない（ポップを出す秒を確かめられない）"})
+        elif pop.get("at") is not None and float(pop["at"]) < end:
+            out.append({"kind": "pop", "label": pop["name"], "at": pop["at"], "level": "早い", "hits": [],
+                        "why": f"名前を呼び終える {end:.1f} 秒より前に出る"})
+    return out
+
+
 # ---- 飾りの置き場 ----
 
 def _hit(alpha: np.ndarray, zones: list[list[int]]) -> bool:
@@ -490,6 +570,8 @@ def overlay_times(spec: dict, body: list[tuple[float, str]]) -> list[dict]:
         out.append({"kind": "telop", "label": tp["head"], "at": tp["at"], "seconds": tp.get("seconds", 5.0),
                     "card": lambda tp=tp: ep.telop_card(tp["head"], tp["body"])})
     for i, pop in enumerate(spec.get("name_pops", [])):
+        if pop.get("at") is None:
+            continue  # 出す秒がまだ決まっていない（place が決める）
         out.append({"kind": "pop", "i": i, "label": pop["name"], "at": pop["at"], "seconds": pop.get("seconds", 7.0),
                     "card": lambda pop=pop: ep.pop_card(pop)})
     return out
@@ -500,7 +582,7 @@ def _bbox(im) -> list[int] | None:
     return list(b) if b else None
 
 
-def check(spec: dict, m: dict, body: list[tuple[float, str]]) -> list[dict]:
+def check(spec: dict, m: dict, body: list[tuple[float, str]], segments: list[dict] | None = None) -> list[dict]:
     """飾りが頭に掛かる所（level「掛かる」）、掛からないが頭のすぐそばの所（「近い」）、
     章の見出しやテロップが黒い縁に掛かる所（「縁に掛かる」・地図に絵の所があるとき）の一覧。"""
     from backend.program_package import episode as ep
@@ -518,10 +600,13 @@ def check(spec: dict, m: dict, body: list[tuple[float, str]]) -> list[dict]:
             if hit:
                 out.append({"kind": o["kind"], "label": o["label"], "at": o["at"], "level": level, "hits": [hit]})
                 break
+    segs = segments_of(spec) if segments is None else segments
+    if segs:
+        out += pop_timing(spec, segs)
     return out
 
 
-def place(spec: dict, m: dict, body: list[tuple[float, str]]) -> dict:
+def place(spec: dict, m: dict, body: list[tuple[float, str]], segments: list[dict] | None = None) -> dict:
     """指定ファイルの飾りを、地図に合わせて置き直した案を返す。
 
     - 名前のポップ: avoid を測った値に入れ替え、掛かるなら置き直す
@@ -539,6 +624,16 @@ def place(spec: dict, m: dict, body: list[tuple[float, str]]) -> dict:
             new["frame_note"] = f"黒い縁の内側。映像から自動で測った（vision・{m['video']}）"
             changes.append(f"絵のある所（黒い縁の内側）を測った値に: {f}")
     ep.use_frame(new)
+    # ゲストの名前のポップを出す秒: 指定が無い（at が空）か at_auto なら、字幕と地図から決める
+    segs = segments_of(new) if segments is None else segments
+    for i, pop in enumerate(new.get("name_pops", [])):
+        if role_of(new, i) == "guest" and (pop.get("at") is None or pop.get("at_auto")) and segs:
+            t = guest_pop_time(segs, m, pop["name"])
+            if t:
+                pop.update(t)
+                changes.append(f"{pop['name']}: 名前のポップを {t['at']} 秒に（{t['at_note']}）")
+            else:
+                unplaced.append(f"{pop['name']}: 字幕に名前が見つからず、出す秒を決められない")
     overlays = overlay_times(new, body)
     # 章の見出し
     right = set(new.get("chapters_right", []))
@@ -556,6 +651,8 @@ def place(spec: dict, m: dict, body: list[tuple[float, str]]) -> dict:
     # 名前のポップ
     overlays = overlay_times(new, body)
     for i, pop in enumerate(new.get("name_pops", [])):
+        if pop.get("at") is None:
+            continue
         at, sec = pop["at"], pop.get("seconds", 7.0)
         zones = head_zones(m, at, sec)
         if not zones:
@@ -839,8 +936,8 @@ def main(argv: list[str] | None = None) -> int:
         if a.cmd == "check":
             found = check(spec, m, _body(spec))
             for b in found:
-                print(f"{b['level']}: {b['label']}（{b['at']:.1f} 秒）{b['hits']}")
-            bad = [b for b in found if b["level"] in ("掛かる", "縁に掛かる")]
+                print(f"{b['level']}: {b['label']}（{b['at']} 秒）{b.get('why') or b['hits']}")
+            bad = [b for b in found if b["level"] in ("掛かる", "縁に掛かる", "早い")]
             print("頭にも黒い縁にも掛かる飾りはありません" if not bad else f"掛かる {len(bad)} 件")
             return 1 if bad else 0
         r = place(spec, m, _body(spec))
