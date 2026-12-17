@@ -116,3 +116,54 @@ def test_gift_deadline_is_two_weeks_after_publishing():
     assert any("{deadline}" in s for s in e["gift_lines"])
     assert "【未定】" in " ".join(ep.gift_lines({**e, "publish_date": None}))
     assert "締切 11月14日（土）まで" in ep.gift_lines({**e, "publish_date": "2026-10-31"})
+
+
+def _ff(*args):
+    import subprocess
+    subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", *args], check=True, timeout=180)
+
+
+def _probe(path):
+    import subprocess
+    r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                        "stream=width,height:format=duration", "-of", "json", str(path)],
+                       capture_output=True, text=True, check=True)
+    j = json.loads(r.stdout)
+    return j["streams"][0]["width"], j["streams"][0]["height"], float(j["format"]["duration"])
+
+
+@pytest.mark.parametrize("notice", [None, {"seconds": 1.5, "lines": ["一行目", "二行目", "三行目"]}])
+def test_notice_sits_between_the_body_and_the_ending_and_the_file_is_1080p(tmp_path, fonts, notice):
+    """第1回 v70: 本編の後・ED の前に 7 秒のお知らせ画面。v69 から 1080p（2026-11-28「1080p だけ」）。
+    手で足していた 2 つを、指定（notice・height）だけで同じに作れることを確かめる。"""
+    src = tmp_path / "body.mp4"
+    _ff("-f", "lavfi", "-i", "testsrc=size=1280x720:rate=30", "-f", "lavfi", "-i", "sine=f=440:sample_rate=48000",
+        "-t", "4", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-ac", "2", str(src))
+    theme = {"light": [214, 178, 196], "deep": [92, 52, 78]}
+    s = {"source": str(src), "opening": {"cuts": [[0.0, 1.0]], "title_seconds": 1.0}, "ending": {"seconds": 1.0}}
+    if notice:
+        s["notice"] = notice
+        ep.notice_card(s, theme).save(tmp_path / "notice.png")
+    for name in ("title", "ending"):
+        ep.th.background(theme).save(tmp_path / f"{name}.png")
+    graph, inputs = ep._graph({**s, "_theme": theme}, [], 4.0, tmp_path)
+    out = tmp_path / "out.mp4"
+    _ff(*inputs, "-filter_complex", graph, "-map", "[v]", "-map", "[a]", "-c:v", "libx264", "-preset", "ultrafast",
+        "-pix_fmt", "yuv420p", "-c:a", "aac", str(out))
+    w, h, d = _probe(out)
+    assert (w, h) == (1920, 1080)
+    want = ep.op_length(s) + 4.0 + ep.notice_seconds(s) + 1.0
+    assert abs(d - want) < 0.2
+
+
+def test_a_notice_line_too_long_for_a_phone_is_refused(fonts):
+    with pytest.raises(SystemExit, match="長すぎ"):
+        ep.notice_card({"notice": {"lines": ["あ" * 60]}}, {"light": [214, 178, 196], "deep": [92, 52, 78]})
+
+
+def test_the_ending_uses_the_endscreen_picture_when_given(tmp_path):
+    from PIL import Image
+    p = tmp_path / "ED.png"
+    Image.new("RGB", (1920, 1080), (10, 200, 30)).save(p)
+    im = ep.ending_image({"ending": {"image": str(p)}}, None, None)
+    assert im.size == (ep.W, ep.H) and im.getpixel((5, 5)) == (10, 200, 30)
