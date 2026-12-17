@@ -359,8 +359,10 @@ def test_package_は門を通った版から公開用の一式と投稿の表を
     (shorts / "投稿文.txt").write_text("■ 01 S1.mp4\n【タイトル】\n人と喋るのが好き\n【説明】\n院長の話 #美麗の書道対談\n",
                                        encoding="utf-8")
     (f / "サムネ.png").write_bytes(b"png")
+    (f / "out" / kai.ED_GUIDE).write_bytes(b"png")
     got = kai.package(f, "v1", datetime(2099, 2, 20, 20, 0, tzinfo=timezone(timedelta(hours=9))))
     pub = f / "公開用"
+    assert (pub / kai.ED_GUIDE).is_file() and f"終了画面の置き方の見本 {kai.ED_GUIDE}" in got["steps"]
     assert (pub / "20270110_山田太郎_v1_投稿用.mp4").is_file() and (pub / "S1.mp4").is_file()
     assert (pub / "本編_貼り付け用_20270110_山田太郎.txt").is_file() and (pub / "サムネ.png").is_file()
     assert got["items"] == 2 and got["deadline"] == "2099-03-06"

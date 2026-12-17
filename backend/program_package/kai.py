@@ -625,6 +625,10 @@ def package(folder: Path, version: str, main_at: datetime, deadline: date | None
     if thumb:
         shutil.copy2(folder / thumb, dst / thumb)
         steps.append(f"サムネ {thumb}")
+    guide = folder / "out" / ED_GUIDE
+    if guide.is_file():  # Studio で終了画面の要素を置くとき（投稿の手順の「終了画面」）に見る
+        shutil.copy2(guide, dst / ED_GUIDE)
+        steps.append(f"終了画面の置き方の見本 {ED_GUIDE}")
     if main_at.tzinfo is None:
         main_at = main_at.replace(tzinfo=yp.JST)
     deadline = deadline or (main_at.astimezone(yp.JST) + timedelta(days=SHORTS_DAYS)).date()
