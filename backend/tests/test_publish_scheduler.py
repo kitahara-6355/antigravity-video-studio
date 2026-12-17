@@ -1003,6 +1003,7 @@ def test_yc_oauth_snapshot_says_nothing_about_api_key():
 def test_yc_report_picks_api_key_when_no_comments_token(monkeypatch, tmp_path, capsys):
     monkeypatch.setenv("ANTIGRAVITY_GOOGLE_TOKEN", str(tmp_path / "token.json"))
     monkeypatch.delenv("AVS_YOUTUBE_COMMENTS_TOKEN_JSON", raising=False)
+    monkeypatch.delenv("YOUTUBE_API_KEY", raising=False)
     monkeypatch.setenv("GOOGLE_API_KEY", "dummy_key_for_ci")
     used = {}
 
@@ -1021,6 +1022,7 @@ def test_yc_report_picks_api_key_when_no_comments_token(monkeypatch, tmp_path, c
 def test_yc_no_token_no_key_stops(monkeypatch, tmp_path):
     monkeypatch.setenv("ANTIGRAVITY_GOOGLE_TOKEN", str(tmp_path / "token.json"))
     monkeypatch.delenv("AVS_YOUTUBE_COMMENTS_TOKEN_JSON", raising=False)
+    monkeypatch.delenv("YOUTUBE_API_KEY", raising=False)
     monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
     assert yc._cli(["check"]) == 2
     assert yc._cli(["report"]) == 2
@@ -1032,3 +1034,31 @@ def test_yc_comments_token_wins_over_api_key(monkeypatch, tmp_path):
     monkeypatch.setattr(yc, "build_youtube", lambda: _FakeCommentsYT(_sample_threads()))
     monkeypatch.setattr(yc, "build_youtube_with_key", lambda k: pytest.fail("鍵があるのに API キーへ行った"))
     assert yc._cli(["report"]) == 0
+
+
+def test_yc_youtube_api_key_wins_over_google_api_key():
+    env = {"YOUTUBE_API_KEY": "yt_dummy", "GOOGLE_API_KEY": "gemini_dummy"}
+    assert yc.api_key_from_env(env) == ("YOUTUBE_API_KEY", "yt_dummy")
+    assert yc.api_key_from_env({"GOOGLE_API_KEY": "g"}) == ("GOOGLE_API_KEY", "g")
+    assert yc.api_key_from_env({}) == ("", "")
+
+
+def test_yc_api_key_goes_in_header_not_url():
+    import json as _json
+
+    class _Resp(dict):
+        status = 200
+        reason = "OK"
+
+    seen = {}
+
+    class _FakeHttp:
+        def request(self, uri, method="GET", body=None, headers=None, *a, **k):
+            seen["uri"], seen["headers"] = uri, dict(headers or {})
+            payload = {"items": [{"snippet": {"channelId": "UC_test"}}]}
+            return _Resp(status="200"), _json.dumps(payload).encode()
+
+    yt = yc.build_youtube_with_key("yt_dummy", http=_FakeHttp())
+    assert yc.channel_of_video(yt) == "UC_test"
+    assert seen["headers"].get("X-Goog-Api-Key") == "yt_dummy"
+    assert "key=" not in seen["uri"]

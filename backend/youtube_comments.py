@@ -9,8 +9,10 @@
 
 読む口は2つ。鍵（OAuth）があればそれを、無ければ API キーを使う（2026-12-17 北原さん「Claude Code でできないか」）。
 
-- **API キー（PC 不要）:** 公開のコメントは API キーだけで読める。キーは今ある `GOOGLE_API_KEY`
-  （avs-prod-free・請求先なし）。チャンネルは第1回の動画（ewgmcL0LtdI）から引く。
+- **API キー（PC 不要）:** 公開のコメントは API キーだけで読める。キーは YouTube Data API v3 専用の
+  `YOUTUBE_API_KEY`（無ければ `GOOGLE_API_KEY`）。avs-prod-free のキーは Gemini 専用で YouTube に
+  使えない（2026-12-17 北原さん確認）。キーは `X-Goog-Api-Key` ヘッダーで送る（URL に載せない）。
+  チャンネルは第1回の動画（ewgmcL0LtdI）から引く。
   承認待ち（保留）のコメントは見えない。キーが YouTube Data API を許していないと 403 で止まる。
 - **鍵（OAuth）:** 投稿の鍵とは別の `AVS_YOUTUBE_COMMENTS_TOKEN_JSON`（youtube.force-ssl）。
 今の投稿の鍵（youtube だけ）では commentThreads.list が 403 になる（2026-12-10 実測）。
@@ -58,7 +60,12 @@ except ImportError:  # backend/ を直接 sys.path に載せている経路向�
     )
 
 JST = timezone(timedelta(hours=9))
-API_KEY_ENV = "GOOGLE_API_KEY"   # avs-prod-free（請求先なし）。YouTube Data API は無料
+# YouTube 専用のキーを先に読む（2026-12-17 北原さん）。avs-prod-free のキーはサービスアカウントに
+# 結びついていて Gemini にしか使えないため、YouTube Data API v3 専用のキーを別に作った。
+# クラウドでは Network secrets が youtube.googleapis.com あての X-Goog-Api-Key に差し込む。
+API_KEY_ENVS = ("YOUTUBE_API_KEY", "GOOGLE_API_KEY")
+API_KEY_ENV = API_KEY_ENVS[0]
+API_KEY_HEADER = "X-Goog-Api-Key"
 SEED_VIDEO_ID = "ewgmcL0LtdI"    # 美麗チャンネル 第1回（チャンネル ID を引くのに使う）
 DEFAULT_VIDEOS = 10            # 新しい順に見る動画の本数
 DEFAULT_SINCE_HOURS = 24       # 「きのうから」の幅
@@ -221,10 +228,42 @@ def build_youtube() -> Any:
     return build("youtube", "v3", credentials=creds, cache_discovery=False)
 
 
-def build_youtube_with_key(api_key: str) -> Any:
-    """公開のデータだけを読む口（PC の許可が要らない）。"""
+def api_key_from_env(environ: Mapping[str, str] | None = None) -> tuple[str, str]:
+    """(変数名, キー) を返す。YOUTUBE_API_KEY が先。どちらも無ければ ("", "")。"""
+    env = os.environ if environ is None else environ
+    for name in API_KEY_ENVS:
+        value = env.get(name, "")
+        if value:
+            return name, value
+    return "", ""
+
+
+class _KeyHeaderHttp:
+    """キーを URL の ?key= ではなくヘッダー（X-Goog-Api-Key）で送る。
+
+    URL に載せるとログに残りやすく、クラウドの差し込みもヘッダーで受ける形にそろえる。"""
+
+    def __init__(self, api_key: str, inner: Any = None):
+        if inner is None:
+            import httplib2
+            inner = httplib2.Http()
+        self._key = api_key
+        self._inner = inner
+
+    def request(self, uri, method="GET", body=None, headers=None, *args, **kwargs):
+        headers = dict(headers or {})
+        headers[API_KEY_HEADER] = self._key
+        return self._inner.request(uri, method, body, headers, *args, **kwargs)
+
+    def __getattr__(self, name):
+        return getattr(self._inner, name)
+
+
+def build_youtube_with_key(api_key: str, http: Any = None) -> Any:
+    """公開のデータだけを読む口（PC の許可が要らない）。キーはヘッダーで送る。"""
     from googleapiclient.discovery import build
-    return build("youtube", "v3", developerKey=api_key, cache_discovery=False)
+    return build("youtube", "v3", http=_KeyHeaderHttp(api_key, http), cache_discovery=False,
+                 static_discovery=True)
 
 
 def channel_of_video(yt: Any, video_id: str = SEED_VIDEO_ID) -> str:
@@ -352,7 +391,7 @@ def _parse(argv: list[str] | None) -> argparse.Namespace:
 
 def main(argv: list[str] | None = None) -> int:
     args = _parse(argv)
-    api_key = os.environ.get(API_KEY_ENV, "")
+    key_env, api_key = api_key_from_env()
     if args.cmd == "check":
         if has_comments_token():
             info, source, _ = read_token_info(YOUTUBE_COMMENTS_TOKEN_JSON_ENV, youtube_comments_token_path())
@@ -360,9 +399,9 @@ def main(argv: list[str] | None = None) -> int:
             print(f"OK: 鍵 {source} に {', '.join(YOUTUBE_COMMENTS_SCOPES)}")
             return 0
         if not api_key:
-            raise GoogleAuthError(f"鍵（{YOUTUBE_COMMENTS_TOKEN_JSON_ENV}）も API キー（{API_KEY_ENV}）もありません")
+            raise GoogleAuthError(f"鍵（{YOUTUBE_COMMENTS_TOKEN_JSON_ENV}）も API キー（{' / '.join(API_KEY_ENVS)}）もありません")
         ch = channel_of_video(build_youtube_with_key(api_key))   # 1ユニット。キーで YouTube が読めるか
-        print(f"OK: API キー {API_KEY_ENV} でチャンネル {ch} を読めます（公開のコメントだけ）")
+        print(f"OK: API キー {key_env} でチャンネル {ch} を読めます（公開のコメントだけ）")
         return 0
     common = dict(videos=args.videos, lottery=args.lottery,
                   exclude_handles=tuple(args.exclude_handle or DEFAULT_EXCLUDE_HANDLES))
