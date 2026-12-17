@@ -119,6 +119,29 @@
       "size": 50,
       "right": 840,
       "note": "出す秒（at）は空にしておき、kai run（vision place）が名前を呼び終えた後の二人の画から決める。置き場は頭を測って直す"
+    },
+    "solo": {
+      "note": "ショートの回の控え（solo_episode.json）の既定。kai shorts が写す。第2回（2026-12-16）の北原さんの決定: 既定は額縁、3本に1本だけ縦、2日おき 20:00",
+      "person": "美麗",
+      "customer": "美麗書院",
+      "layout": "frame",
+      "trial_layout": {
+        "layout": "vertical",
+        "every": 3
+      },
+      "posts": {
+        "footer": [
+          "▼ 対談の全編はこちら",
+          "{main}"
+        ],
+        "tags": [
+          "#Shorts",
+          "#書道",
+          "#美麗書院"
+        ],
+        "main_url": "",
+        "pace": "2日おき 20:00"
+      }
     }
   },
   "description": {

@@ -27,6 +27,7 @@ python -m backend.program_package.kai chapters 回のフォルダ   # チャプ�
 python -m backend.program_package.kai telops 回のフォルダ --take "剣閃=映画の題字に使われた\n筆文字のフォント"   # テロップを候補から決める（要らなければ --none "理由"）
 python -m backend.program_package.kai fix 回のフォルダ --at 792 --from 手帳 --to 揮毫 --by 北原 --evidence "12-17 チャット"   # 字幕の直し（次の run が焼き直す）
 python -m backend.program_package.kai thumbs 回のフォルダ    # サムネの候補（枠とコマは地図から。選んだ1枚を サムネ.png に）
+python -m backend.program_package.kai shorts 回のフォルダ   # ショートの控え solo_episode.json（額縁・3本に1本縦・2日おき）→ 場面の候補を書いて solo_finish plan。作らない回は --none "理由"
 python -m backend.program_package.kai package 回のフォルダ --main-at 2027-02-20T20:00   # 門を通った版から 公開用/ と投稿の表（上げない）
 ```
 

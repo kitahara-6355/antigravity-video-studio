@@ -14,6 +14,8 @@
 - ``chapters``: 番組の型の章（大切にしている言葉・座右の銘・揮毫）の秒を字幕から入れたチャプター案
 - ``next``: 回のフォルダを見て、次に打つ1行を出す（どこまで済んだかを人が覚えなくてよい）
 - ``telops``: テロップを候補から決める（--take "頭=説明"）か、要らない理由を書く（--none）
+- ``shorts``: ショートの回の控え（solo_episode.json）を番組の型（第2回の決定: 額縁・3本に1本だけ縦）と回の指定から作る。
+  あとは solo_finish（場面の候補 → 選ぶ画面 → 指示書 → 書き出し）。作らない回は --none で理由を残す
 - ``fix``: 字幕の直し（秒・違う字・正しい字・決めた人・証拠）を固定に入れる。固定が変われば run が焼き直す
 - ``thumbs``: サムネの候補。左右の人のコマと切り抜き枠を地図から決め（枠は頭が全部入り、相手の側と黒い縁に入らない）、
   候補の一覧と組んだ3枚を サムネ候補/ に作る。字は episode.json の thumb_text（tag・line1・line2）
@@ -507,10 +509,74 @@ def next_step(folder: Path, version: str = "v1") -> dict:
             return {"step": "thumbs", "why": "サムネの候補がまだ無い", "command": f"{kai} thumbs {f}"}
         return {"step": "thumb_pick", "why": f"{THUMB_DIR}/ から1枚選び、回のフォルダに {THUMB_NAMES[0]} として置く",
                 "command": ""}
+    solo_ep = folder / SOLO_EPISODE
+    if not solo_ep.is_file() and not spec.get("shorts_none"):
+        return {"step": "shorts", "why": "ショートの回の控えが無い。番組の型と回の指定から作る（作らない回は --none で理由を残す）",
+                "command": f"{kai} shorts {f} --version {version}"}
+    if solo_ep.is_file() and not (folder / SHORTS_DIR).is_dir():
+        if not (folder / SOLO_CANDIDATES).is_file():
+            return {"step": "shorts_candidates",
+                    "why": f"ショートの場面の候補 {SOLO_CANDIDATES} が無い。字幕（{NAMES['lock']}）を全文読んで、"
+                           "1本につき候補を4〜6個書く（shorts-cut 手順1）",
+                    "command": ""}
+        return {"step": "shorts_finish",
+                "why": "ショートは選ぶ画面 → 指示書 → 書き出し（solo_finish）。いまの段と次の1手を見る",
+                "command": f"python -m backend.solo_finish status {f}"}
     if not (folder / PUBLISH_DIR / "投稿の表.md").is_file():
         return {"step": "package", "why": "公開用フォルダと投稿の表がまだ無い（何も上げない）",
                 "command": f"{kai} package {f} --version {version} --main-at <公開日時 例 2027-02-20T20:00>"}
     return {"step": "done", "why": "投稿の表まで済んでいる。表を見て、予約は人が決める", "command": ""}
+
+
+SOLO_EPISODE = "solo_episode.json"
+SOLO_CANDIDATES = "shorts_candidates.json"
+
+
+def shorts(folder: Path, version: str = "v1", none: str = "") -> dict:
+    """ショートの回の控え（solo_episode.json）を、番組の型の既定と回の指定から書く。
+
+    第2回は控えを手で書いた（名前の表記・字幕・lock・raw・見せ方・投稿文の共通部分）。ここでは
+    番組の型の episode_defaults.solo（第2回の決定: 額縁・3本に1本だけ縦・2日おき 20:00）と、
+    回の指定の収録ID・回の名前・名前のポップから同じ物を作る。字幕は固定（lock.json）をそのまま使う
+    （時刻は完成版の時刻）。上書きしない。none を渡すと、この回はショートを作らない理由を回の指定に残す。"""
+    spec_path = folder / SPEC_NAME
+    if not spec_path.is_file():
+        raise KaiError(f"{SPEC_NAME} がありません（先に kai init）")
+    spec = json.loads(spec_path.read_text(encoding="utf-8"))
+    if none:
+        spec["shorts_none"] = none
+        spec_path.write_text(json.dumps(spec, ensure_ascii=False, indent=1), encoding="utf-8")
+        return {"none": none}
+    out = folder / SOLO_EPISODE
+    if out.is_file():
+        raise KaiError(f"{SOLO_EPISODE} はもうあります（上書きしない）")
+    if not (folder / NAMES["lock"]).is_file():
+        raise KaiError(f"{NAMES['lock']} がまだありません（字幕の固定の後に作る）")
+    d = json.loads(json.dumps(defaults_of(spec.get("program") or PROGRAM).get("solo") or {}))
+    if not d.get("person"):
+        raise KaiError("番組の型に episode_defaults.solo（person など）がありません")
+    pops = spec.get("name_pops") or []
+    def who(p):
+        return " ".join([*(p.get("lines") or [])[:1], p.get("name", "")]).strip()
+    names = " × ".join(x for x in (who(p) for p in pops[:2]) if x)
+    rec = spec["recording"]
+    note_path = folder / "out" / f"{rec}_{version}_仕上げの控え.json"
+    video = ""
+    if note_path.is_file():
+        made = json.loads(note_path.read_text(encoding="utf-8")).get("file")
+        if made and (folder / "out" / made).is_file():
+            video = f"out/{made}"
+    ep = {"recording": rec, "episode": (spec.get("title") or {}).get("episode", ""),
+          "person": d["person"], "customer": d.get("customer", ""), "names": names,
+          "subtitles": NAMES["lock"], "lock": NAMES["lock"], "raw": NAMES["raw"], "video": video,
+          "speaker_side": {}, "layout": d.get("layout", "frame"), "trial_layout": d.get("trial_layout"),
+          "posts": d.get("posts") or {},
+          "note": "kai shorts で番組の型（episode_defaults.solo）と回の指定から作った。字幕は固定の字幕（完成版の時刻）。"
+                  "main_url は本編の公開後に入れる"}
+    if not ep["episode"]:
+        raise KaiError(f"{SPEC_NAME} に回の名前（title.episode）がありません")
+    out.write_text(json.dumps(ep, ensure_ascii=False, indent=1), encoding="utf-8")
+    return ep
 
 
 CHAPTER_DRAFT = "チャプター案.txt"
@@ -687,6 +753,10 @@ def main(argv: list[str] | None = None) -> int:
     tl.add_argument("folder", type=Path)
     tl.add_argument("--take", action="append", default=[], help='"頭=説明"（何回でも。説明の改行は \\n）')
     tl.add_argument("--none", default="", help="テロップが要らない理由")
+    sh_ = sub.add_parser("shorts", help="ショートの回の控え（solo_episode.json）を番組の型から作る（作らない回は --none）")
+    sh_.add_argument("folder", type=Path)
+    sh_.add_argument("--version", default="v1")
+    sh_.add_argument("--none", default="", help="この回はショートを作らない理由")
     x = sub.add_parser("fix", help="字幕の直しを固定に入れる（次の run が焼き直す）")
     x.add_argument("folder", type=Path)
     x.add_argument("--at", type=float, required=True, help="本編の秒")
@@ -727,6 +797,14 @@ def main(argv: list[str] | None = None) -> int:
             print(f"次: {got['why']}")
             if got["command"]:
                 print(got["command"])
+            return 0
+        if a.cmd == "shorts":
+            got = shorts(a.folder, a.version, a.none)
+            if a.none:
+                print(f"この回はショートを作らない: {a.none}")
+                return 0
+            print(f"作りました: {a.folder / SOLO_EPISODE}（{got['names']}・{got['episode']}）")
+            print(f"次: 字幕を全文読んで {SOLO_CANDIDATES} を書き、python -m backend.solo_finish plan {a.folder}")
             return 0
         if a.cmd == "telops":
             got = telops(a.folder, a.take, a.none)

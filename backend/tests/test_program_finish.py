@@ -624,10 +624,40 @@ def test_kai_next_はフォルダの進み具合から次の1行を出す(tmp_pa
     (f / "サムネ候補" / "サムネ_P1_L0_R0.png").write_bytes(b"x")
     assert kai.next_step(f)["step"] == "thumb_pick"
     (f / "サムネ.png").write_bytes(b"x")
+    nx = kai.next_step(f)
+    assert nx["step"] == "shorts" and "kai shorts" in nx["command"]
+    (f / "solo_episode.json").write_text("{}", encoding="utf-8")
+    assert kai.next_step(f)["step"] == "shorts_candidates"
+    (f / "shorts_candidates.json").write_text("{}", encoding="utf-8")
+    nx = kai.next_step(f)
+    assert nx["step"] == "shorts_finish" and "solo_finish status" in nx["command"]
+    (f / "solo" / "render" / "投稿用").mkdir(parents=True)
     assert kai.next_step(f)["step"] == "package"
     (f / "公開用").mkdir()
     (f / "公開用" / "投稿の表.md").write_text("表", encoding="utf-8")
     assert kai.next_step(f)["step"] == "done"
+
+
+def test_kai_shorts_は番組の型と回の指定からショートの控えを作り_solo_finish_が読める(tmp_path):
+    """第2回はショートの控え（名前の表記・字幕・見せ方・投稿文の共通部分）を手で書いた（12-16）。"""
+    from backend.program_package import kai
+    from backend.solo_finish import folder as fd
+    f = _kai_folder(tmp_path)
+    final = _ran(f)
+    ep = kai.shorts(f)
+    assert ep["names"] == "書家 北原美麗 × 市立病院 院長 山田太郎" and ep["episode"] == "第3回"
+    assert ep["video"] == f"out/{final.name}" and ep["subtitles"] == "lock.json"
+    got = fd.episode(f)
+    assert got["layout"] == "frame" and got["trial_layout"] == {"layout": "vertical", "every": 3}
+    assert got["posts"]["pace"] == "2日おき 20:00" and "#Shorts" in got["posts"]["tags"]
+    assert fd.segments(f, got)[0]["text"].startswith("こんにちは")
+    with pytest.raises(kai.KaiError, match="上書きしない"):
+        kai.shorts(f)
+    (f / "solo_episode.json").unlink()
+    kai.shorts(f, none="短い回なので本編だけ")
+    assert json.loads((f / "episode.json").read_text(encoding="utf-8"))["shorts_none"] == "短い回なので本編だけ"
+    (f / "サムネ.png").write_bytes(b"x")
+    assert kai.next_step(f)["step"] == "package"
 
 
 def test_kai_telops_は候補から頭と説明で決め要らなければ理由を残す(tmp_path):
