@@ -18,6 +18,7 @@
     body.mp4       字幕を焼いた本編（run が作る）
     map.json       映像の地図（run が作る）
     out/           仕上げ（run が作る）
+    直した/        人が直した部分（美麗さんの顔の補正など・あれば）。投稿用の版の同じ所に音で合わせて重ねる
 
 使い方（リポジトリ直下で）::
 
@@ -40,6 +41,8 @@ ROOT = Path(__file__).resolve().parents[2]
 PROGRAM = "backend/config/program/美麗の書道対談.json"
 NAMES = {"raw": "raw.mp4", "lock": "lock.json", "package": "chapters.txt", "source": "body.mp4"}
 SPEC_NAME = "episode.json"
+PATCH_DIR = "直した"
+CLIPS = (".mp4", ".mov", ".m4v")
 MAP_NAME = "map.json"
 
 
@@ -89,6 +92,10 @@ def resolve(spec: dict, folder: Path) -> dict:
     e = out.get("ending") or {}
     if isinstance(e.get("image"), str) and e["image"] and not Path(e["image"]).is_absolute():
         out["ending"] = {**e, "image": str(folder / e["image"])}
+    if out.get("patches"):  # 人が直した部分（直した/ に置く）
+        out["patches"] = [{**p, "file": str(folder / p["file"])}
+                          if isinstance(p.get("file"), str) and not Path(p["file"]).is_absolute() else p
+                          for p in out["patches"]]
     return out
 
 
@@ -133,6 +140,11 @@ def run(folder: Path, version: str, music_dir: str | None, *, burn=None, scan=No
             placed["changes"].append(f"色紙のコマと切り出し: {pick['at']} 秒 {pick['crop']}（{pick['note']}）")
         else:
             notices.append("色紙: 書いた色紙が映るコマが見つからない（サムネと ED の色紙は人が決める）")
+    found = patches_in(folder)
+    if found and not spec.get("patches"):
+        spec["patches"] = found
+        spec_path.write_text(json.dumps(spec, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        placed["changes"].append(f"直した部分 {len(found)} 本を重ねる（{PATCH_DIR}/）")
     hard = [u for u in placed["unplaced"] if "元のまま" not in u]
     if hard:
         raise KaiError("置き場や秒を決められない飾り（人が決める）: " + " / ".join(hard))
@@ -141,6 +153,14 @@ def run(folder: Path, version: str, music_dir: str | None, *, burn=None, scan=No
     note["kai"] = {"steps": steps, "placed": placed["changes"],
                    "notices": notices + [u for u in placed["unplaced"] if u not in hard]}
     return note
+
+
+def patches_in(folder: Path) -> list[dict]:
+    """直した/ に置いてある部分（名前の順）。秒は書かない（仕上げが音で測る）。"""
+    d = folder / PATCH_DIR
+    if not d.is_dir():
+        return []
+    return [{"file": f"{PATCH_DIR}/{f.name}"} for f in sorted(d.iterdir()) if f.suffix.lower() in CLIPS]
 
 
 def _shikishi(m: dict, lock: dict, raw: str) -> dict | None:

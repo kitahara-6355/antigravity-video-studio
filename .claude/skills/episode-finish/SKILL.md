@@ -161,6 +161,11 @@ python -m backend.program_package.vision thumbs --map map.json --spec opts.json 
 
 ## 本人が直した部分を差し込む（2026-11-28 v72）
 
+**道具（2026-12-18〜）**: 直した部分を回のフォルダの `直した/` に置けば、`kai run`（仕上げ）が音で場所を測り、
+コマに合わせて重ね、確かめまでする（`backend/program_package/patch.py`）。確かめを通らなければ確認用を作らない。
+手で回すときは `python -m backend.program_package.patch apply 投稿用.mp4 直した部分.mp4 --out 新しい版.mp4`。
+下は道具の中でしていること（第1回 v72 の記録）。
+
 美麗さんが PowerDirector などで一部（例: 冒頭の顔の補正）を直したときは、**全編を美麗さんの書き出しに置き換えない**
 （第1回は 720p になった）。直した部分だけをもらい、投稿用の版の映像の同じ所に重ねる。音は投稿用の版のまま。
 

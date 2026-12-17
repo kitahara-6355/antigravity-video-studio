@@ -113,6 +113,8 @@ def finish(spec: dict, out: Path, version: str, *, music_dir: str | None = None,
     else:
         final = out / base.name
         base.replace(final)
+    if spec.get("patches"):
+        final = patches_of(spec, final, out, note)
     from backend.revenue import program_quality as pq
     q = pq.measure("episode", final)
     note["checks"].append({"id": "quality", "label": "品質ゲート（実測）", "ok": bool(q["passed"]),
@@ -137,6 +139,25 @@ def finish(spec: dict, out: Path, version: str, *, music_dir: str | None = None,
     (out / f"{spec['recording']}_{version}_仕上げの控え.json").write_text(
         json.dumps(note, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     return note
+
+
+def patches_of(spec: dict, final: Path, out: Path, note: dict) -> Path:
+    """人が直した部分（美麗さんの顔の補正など）を、投稿用の版の同じ所に重ねる（D07）。"""
+    from backend.program_package import patch
+    label = "人が直した部分が、音で測った同じ所に入り、外は元のまま"
+    made = out / f"{final.stem}_差し込み{final.suffix}"
+    try:
+        r = patch.run(final, spec["patches"], made)
+    except patch.PatchError as e:
+        note["checks"].append({"id": "patches", "label": label, "ok": False, "detail": str(e)})
+        return final
+    note["patches"] = r["patches"]
+    note["checks"].append({"id": "patches", "label": label, "ok": not r["problems"],
+                           "detail": r["problems"] or [p["note"] if p.get("measured") else f"{p['at']} 秒（指定どおり）"
+                                                       for p in r["patches"]]})
+    made.replace(final)  # 名前は元の版のまま（控え・確認用が同じ名前を指す）
+    note["steps"].append({"step": "直した部分", "file": final.name, "patches": len(r["patches"])})
+    return final
 
 
 def kigou_check(spec: dict) -> dict:

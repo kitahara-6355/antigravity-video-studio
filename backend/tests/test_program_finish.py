@@ -336,3 +336,75 @@ def test_run_は名前が字幕に無いゲストを人に返す(tmp_path, monke
                                  encoding="utf-8")
     with pytest.raises(kai.KaiError, match="人が決める"):
         kai.run(f, "v1", None, finish=lambda *a, **k: pytest.fail("仕上げまで進んだ"))
+
+
+# --- 人が直した部分の差し込み（D07・第1回 v72 で美麗さんの顔の補正を音で合わせて重ねた手順） ---
+
+def _moving(path, seconds, seed=7):
+    """コマごとに絵が変わり、音が一意（ずれを測れる）の作り物。"""
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"testsrc2=size=320x180:rate=30:duration={seconds}",
+                    "-f", "lavfi", "-i", f"anoisesrc=d={seconds}:c=pink:r=48000:seed={seed}", "-c:v", "libx264",
+                    "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", str(path)], check=True)
+    return path
+
+
+def _fixed(final, out, at, length):
+    """final の at から length 秒を明るく直した部分（PowerDirector の顔の補正の代わり）。"""
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", str(at), "-t", str(length), "-i", str(final),
+                    "-vf", "eq=brightness=0.15", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+                    "-c:a", "aac", str(out)], check=True)
+    return out
+
+
+def test_直した部分は音で場所を測ってコマに合わせて重ねる(tmp_path):
+    from backend.program_package import patch
+    final = _moving(tmp_path / "投稿用.mp4", 12)
+    clip = _fixed(final, tmp_path / "顔の補正.mp4", 4.0, 2.0)
+    r = patch.run(final, [{"file": str(clip)}], tmp_path / "新しい版.mp4")
+    assert r["problems"] == []
+    (p,) = r["patches"]
+    assert p["at"] == 4.0 and p["frame"] == 120 and p["corr"] > 0.9 and p["measured"]
+    assert abs(patch.compare.probe(tmp_path / "新しい版.mp4")["duration"] - patch.compare.probe(final)["duration"]) < 0.1
+
+
+def test_直した部分の場所が違えば確かめで止める(tmp_path):
+    from backend.program_package import patch
+    final = _moving(tmp_path / "投稿用.mp4", 12)
+    clip = _fixed(final, tmp_path / "顔の補正.mp4", 4.0, 2.0)
+    r = patch.run(final, [{"file": str(clip), "at": 7.0}], tmp_path / "新しい版.mp4")  # 人が秒を書き間違えた
+    assert any("場所が違う" in x for x in r["problems"])
+
+
+def test_別の映像の直しは音で決まらないので人に返す(tmp_path):
+    from backend.program_package import patch
+    final = _moving(tmp_path / "投稿用.mp4", 12)
+    other = _fixed(_moving(tmp_path / "別の回.mp4", 6, seed=99), tmp_path / "別の直し.mp4", 1.0, 2.0)
+    with pytest.raises(patch.PatchError, match="一致度"):
+        patch.locate(final, other)
+
+
+def test_直した部分が門を通らなければ確認用を作らない(tmp_path, monkeypatch):
+    spec = _quick(tmp_path, monkeypatch, {"ranges": [[0, 3]], "segments": []})
+    spec["patches"] = [{"file": str(tmp_path / "顔の補正.mp4")}]
+    from backend.program_package import patch
+    monkeypatch.setattr(patch, "run", lambda final, patches, out: (_ for _ in ()).throw(
+        patch.PatchError("音で場所が決まりません（一致度 0.31、0.8 未満）")))
+    note = fin.finish(spec, tmp_path / "out", "v99", map_path=str(tmp_path / "map.json"), music=False, review=True)
+    c = {c["id"]: c for c in note["checks"]}["patches"]
+    assert not c["ok"] and "一致度" in c["detail"] and c["label"] in note["review_withheld"]
+
+
+def test_run_は直したフォルダの部分を指定に入れる(tmp_path, monkeypatch):
+    from backend.program_package import kai, vision
+    f = _kai_folder(tmp_path)
+    _no_heads(monkeypatch)
+    (f / "直した").mkdir()
+    (f / "直した" / "冒頭の顔.mp4").write_bytes(b"c")
+    (f / "直した" / "メモ.txt").write_text("x", encoding="utf-8")
+    seen = {}
+    kai.run(f, "v1", None, burn=lambda lock, raw, out: Path(out).write_bytes(b"b"),
+            scan=lambda video, progress=False: {"version": vision.MAP_VERSION, "video": "body.mp4", "fps": 2.0,
+                                                "frames": []},
+            finish=lambda spec, out, version, **kw: seen.update(spec=spec) or {"checks": []})
+    assert json.loads((f / "episode.json").read_text(encoding="utf-8"))["patches"] == [{"file": "直した/冒頭の顔.mp4"}]
+    assert seen["spec"]["patches"] == [{"file": str(f / "直した" / "冒頭の顔.mp4")}]
