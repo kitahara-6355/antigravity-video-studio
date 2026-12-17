@@ -31,6 +31,15 @@ RATE = 8000
 EDGE = 1.0          # 曲の頭と終わりのフェードを避けて測る秒
 SEARCH = 4.0        # 台帳の入りの秒の前後をこの秒まで探す
 TOLERANCE = {"song_at": 0.25, "corr": 0.5, "level_db": 2.0}
+REFERENCE_DIR = Path(__file__).resolve().parents[1] / "config" / "program_reference"
+
+
+def reference_of(program_name: str | None) -> dict | None:
+    """番組の見本（第1回の公開版を測った数）。まだ置いていなければ None。"""
+    if not program_name:
+        return None
+    p = REFERENCE_DIR / f"{program_name}.json"
+    return json.loads(p.read_text(encoding="utf-8")) if p.is_file() else None
 
 
 def pcm(path: str | Path, start: float = 0.0, dur: float | None = None, rate: int = RATE) -> np.ndarray:

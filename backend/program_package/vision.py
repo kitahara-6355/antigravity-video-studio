@@ -431,6 +431,7 @@ def people(m: dict, at: float, seconds: float) -> dict[str, list[int]]:
 # 第2回 v1 はゲストを紹介の途中（16.7 秒・名前を呼ぶ前）に出し「紹介文出るの早い」（12-16 北原さん）。
 # 1 件目は番組の顔（美麗さん）、2 件目からゲストとして扱う（role で変えられる）。
 
+STOP_LEVELS = ("掛かる", "縁に掛かる", "早い", "分からない")  # 確認用にしない（「近い」は知らせるだけ）
 TWO_SHOT_HOLD = 2.0   # 二人の画がこの秒続いたら二人の画とみなす
 TWO_SHOT_WITHIN = 15.0
 
@@ -937,7 +938,7 @@ def main(argv: list[str] | None = None) -> int:
             found = check(spec, m, _body(spec))
             for b in found:
                 print(f"{b['level']}: {b['label']}（{b['at']} 秒）{b.get('why') or b['hits']}")
-            bad = [b for b in found if b["level"] in ("掛かる", "縁に掛かる", "早い")]
+            bad = [b for b in found if b["level"] in STOP_LEVELS]
             print("頭にも黒い縁にも掛かる飾りはありません" if not bad else f"掛かる {len(bad)} 件")
             return 1 if bad else 0
         r = place(spec, m, _body(spec))

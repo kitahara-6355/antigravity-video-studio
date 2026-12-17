@@ -67,13 +67,16 @@ def finish(spec: dict, out: Path, version: str, *, music_dir: str | None = None,
     items = ins.ready(ins.load_plan(plan_path), spec) if spec.get("inserts") is not False and plan_path.exists() else []
     note["inserts"] = [{k: it[k] for k in ("id", "at", "seconds", "mode", "keyword")} |
                        {"approved_by": it["decision"]["by"], "evidence": it["decision"]["evidence"]} for it in items]
+    heads_label = "飾りと差し込みが頭・黒い縁に掛からず、ゲストの名前は呼んだ後に出る"
     if m:
-        bad = [f"{b.get('label')} {b.get('at')}" for b in vision.check(spec, m, vision._body(spec)) if b["level"] == "掛かる"]
+        bad = [f"{b['level']}: {b.get('label')} {b.get('at')}" for b in vision.check(spec, m, vision._body(spec))
+               if b["level"] in vision.STOP_LEVELS]
         bad += [f"差し込み {i}" for i in ins.head_hits(items, m)]
-        note["checks"].append({"id": "heads", "label": "飾りと差し込みが頭に掛かっていない", "ok": not bad, "detail": bad})
+        note["checks"].append({"id": "heads", "label": heads_label, "ok": not bad, "detail": bad})
     else:
-        note["checks"].append({"id": "heads", "label": "飾りと差し込みが頭に掛かっていない", "ok": False,
+        note["checks"].append({"id": "heads", "label": heads_label, "ok": False,
                                "detail": "地図（--map）が無いので確かめていない"})
+    note["checks"].append(kigou_check(spec))
     audio = None
     if music:
         body_seconds = rx.duration(spec["source"])
@@ -114,8 +117,16 @@ def finish(spec: dict, out: Path, version: str, *, music_dir: str | None = None,
     q = pq.measure("episode", final)
     note["checks"].append({"id": "quality", "label": "品質ゲート（実測）", "ok": bool(q["passed"]),
                            "detail": pq.format_report(q)})
+    if audio:
+        note["checks"].append(like_first(spec, final, audio))
     if review:
-        note["review"] = rx.review_copy(final).name
+        # 門を一つでも通らない版は、確認用（人が見る版）にしない（2026-12-17 北原さん
+        # 「品質が低い動画をプレビューに出さないでください」）
+        held = [c["label"] for c in note["checks"] if not c["ok"]]
+        if held:
+            note["review_withheld"] = held
+        else:
+            note["review"] = rx.review_copy(final).name
     note["file"] = final.name
     note["music"] = bool(audio)
     ai = [f"{role}: {t.get('title')}（{t.get('made_with')}）" for role, t in ((audio or {}).get("tracks") or {}).items()
@@ -126,6 +137,34 @@ def finish(spec: dict, out: Path, version: str, *, music_dir: str | None = None,
     (out / f"{spec['recording']}_{version}_仕上げの控え.json").write_text(
         json.dumps(note, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     return note
+
+
+def kigou_check(spec: dict) -> dict:
+    """揮毫の門（S20）: 揮毫の途中のカットと短い声の字幕。指定の lock の字幕で見る。"""
+    from backend.program_package import kigou
+    label = "揮毫の途中を切らず、短い声を字幕にしていない（S20）"
+    lock = Path(spec["lock"]) if spec.get("lock") else None
+    if not lock or not lock.is_file():
+        return {"id": "kigou", "label": label, "ok": False, "detail": "固定（lock）が無いので確かめていない"}
+    r = kigou.check(json.loads(lock.read_text(encoding="utf-8")), spec.get("kigou_spans"))
+    detail = [n["why"] for n in r["ng"]] + [f"分からない: {u.get('why', u)}" for u in r["unsure"]]
+    return {"id": "kigou", "label": label, "ok": not detail, "detail": detail or f"揮毫 {len(r['spans'])} か所"}
+
+
+def like_first(spec: dict, final: Path, audio: dict) -> dict:
+    """第1回と照らす門: OP・ED の曲と入りの秒、声との差を、番組の見本（第1回の公開版を測った数）と照らす。"""
+    from backend.program_package import compare
+    label = "第1回の公開版と同じ曲・入り・音の釣り合い"
+    prog = ep.program_of(spec) or {}
+    ref = compare.reference_of(prog.get("name"))
+    if ref is None:
+        return {"id": "like_first", "label": label, "ok": False,
+                "detail": f"番組の見本がまだ無い（{compare.REFERENCE_DIR}/{prog.get('name')}.json を第1回の公開版から測って置く）"}
+    tl = rx.timeline(spec)
+    m = compare.measure(final, {"program": tl["program"], "ed": tl["ed"]}, audio)
+    bad = compare.failed(compare.check(m, ref))
+    return {"id": "like_first", "label": label, "ok": not bad,
+            "detail": [f"{r['label']}: {r['value']}（見本 {r['ref']}）" for r in bad] or "見本の中"}
 
 
 def main(argv: list[str] | None = None) -> int:

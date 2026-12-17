@@ -5337,6 +5337,15 @@
    "fingerprint": []
   },
   {
+   "id": "backend/program_package/vision.py::two_shot_from",
+   "file": "backend/program_package/vision.py",
+   "symbol": "two_shot_from",
+   "category": "品質スコア",
+   "status": "out_of_scope",
+   "reason": "`score` は顔検出の確からしさで、しきい値未満の顔を捨てるのに使うだけ。返すのは二人の画が始まる秒（見つからなければ None）で、品質の数字を作らない。",
+   "fingerprint": []
+  },
+  {
    "id": "backend/program_package/vision.py::thumb_candidates",
    "file": "backend/program_package/vision.py",
    "symbol": "thumb_candidates",

@@ -191,3 +191,56 @@ def test_OPの形の不合格は台帳に例外が書いてあるときだけ通
     shape = {c["id"]: c for c in note["checks"]}["op_shape"]
     assert shape["ok"] is bool(exception)
     assert ("例外" in shape["detail"]) is bool(exception)
+
+
+# ---- 門を通らない版は確認用にしない（2026-12-18）----
+# 12-17 北原さん「品質が低い動画をプレビューに出さないでください」。第2回 v1 は揮毫の途中のカットと「あっ」の
+# 字幕が入ったまま確認用になった。仕上げの確かめを一つでも通らなければ、確認用（360p）を作らない。
+
+NG_LOCK = {"ranges": [[0.0, 50.0], [55.0, 120.0]],  # 本編 50 秒で素材を 5 秒切っている
+           "segments": [{"start": 30.0, "end": 33.0, "text": "それでは書いていただきたいと思います"},
+                        {"start": 52.0, "end": 52.3, "text": "あっ"},
+                        {"start": 70.0, "end": 73.0, "text": "書きました"}]}
+
+
+def _quick(tmp_path, monkeypatch, lock):
+    spec = json.loads(SPEC.read_text(encoding="utf-8"))
+    (tmp_path / "lock.json").write_text(json.dumps(lock, ensure_ascii=False), encoding="utf-8")
+    spec.update(source=str(video(tmp_path / "v62.mp4", 3)), inserts=False, package=str(ROOT / spec["package"]),
+                program=str(PROGRAM), lock=str(tmp_path / "lock.json"))
+    monkeypatch.setattr(ep, "build", lambda s, out, cards_only=False: (
+        out.mkdir(parents=True, exist_ok=True), video(out / f"{s['recording']}_{s['version']}.mp4", 3))[1])
+    from backend.revenue import program_quality as pq
+    monkeypatch.setattr(pq, "measure", lambda kind, path: {"passed": True})
+    monkeypatch.setattr(pq, "format_report", lambda q: "ok")
+    (tmp_path / "map.json").write_text(json.dumps({"version": 1, "frames": []}), encoding="utf-8")
+    from backend.program_package import vision
+    monkeypatch.setattr(vision, "load", lambda p: {"frames": []})
+    monkeypatch.setattr(vision, "check", lambda *a, **k: [])
+    return spec
+
+
+def test_門を一つでも通らない版は確認用を作らない(tmp_path, monkeypatch):
+    spec = _quick(tmp_path, monkeypatch, NG_LOCK)
+    note = fin.finish(spec, tmp_path / "out", "v99", map_path=str(tmp_path / "map.json"), music=False, review=True)
+    kigou = {c["id"]: c for c in note["checks"]}["kigou"]
+    assert not kigou["ok"] and any("5.0 秒切っている" in d for d in kigou["detail"]) and any("あっ" in d for d in kigou["detail"])
+    assert "review" not in note and note["review_withheld"] == [kigou["label"]]
+    assert not list((tmp_path / "out").glob("*確認用*"))
+
+
+def test_門を全部通れば確認用を作る(tmp_path, monkeypatch):
+    ok = {"ranges": [[0.0, 120.0]], "segments": NG_LOCK["segments"][::2]}
+    spec = _quick(tmp_path, monkeypatch, ok)
+    note = fin.finish(spec, tmp_path / "out", "v99", map_path=str(tmp_path / "map.json"), music=False, review=True)
+    assert all(c["ok"] for c in note["checks"]), note["checks"]
+    assert note["review"].endswith("_確認用360p.mp4") and (tmp_path / "out" / note["review"]).exists()
+
+
+def test_第1回の見本がまだ無ければ照らす門は通さない(tmp_path, monkeypatch):
+    from backend.program_package import compare
+    monkeypatch.setattr(compare, "REFERENCE_DIR", tmp_path / "ref")
+    spec = json.loads(SPEC.read_text(encoding="utf-8"))
+    spec.update(program=str(PROGRAM))
+    c = fin.like_first(spec, tmp_path / "x.mp4", {"op_music": None})
+    assert not c["ok"] and "見本がまだ無い" in c["detail"]
