@@ -832,6 +832,32 @@ def board_candidates(m: dict, n: int = 6) -> list[dict]:
     return sorted(out, key=lambda c: -c["seconds"])[:n]
 
 
+SHIKISHI_INSET = 0.04  # 色紙の切り出しは紙の内側へこの割合だけ詰める（金縁や背景を入れない）
+
+
+def shikishi_pick(m: dict, reveal_at: float | None, source_size: tuple[int, int],
+                  inset: float = SHIKISHI_INSET) -> dict | None:
+    """書いた色紙を見せた後の、一番止まって大きく映るコマと、その紙の切り出し（source の画素）。
+
+    第2回 v1 は色紙の場所を絵を見ずに決め（12-17 の下書き）、サムネと ED の色紙がずれた（12-16 北原さん
+    「字の額縁ズレて変じゃない？」）。地図の色紙の検出（board）から決める。reveal_at（揮毫の門の「書きました」の秒）
+    があれば、その後の区間を選ぶ。返り値は {at, crop, note}。見つからなければ None（人が決める）。
+    """
+    cands = board_candidates(m, n=50)
+    if reveal_at is not None:
+        after = [c for c in cands if c["t"] >= reveal_at - 1.0]
+        cands = sorted(after, key=lambda c: c["t"]) or cands
+    if not cands:
+        return None
+    c = cands[0]
+    x0, y0, x1, y1 = c["box"]
+    dx, dy = (x1 - x0) * inset, (y1 - y0) * inset
+    k = source_size[0] / W
+    crop = [round((x0 + dx) * k), round((y0 + dy) * k), round((x1 - dx) * k), round((y1 - dy) * k)]
+    return {"at": c["t"], "crop": crop,
+            "note": f"地図の色紙の検出から自動（{c['t']:.1f} 秒・映る区間 {c['seconds']} 秒）"}
+
+
 def thumb_spec(left: list[dict], right: list[dict]) -> dict:
     """thumbnail.py の --options が読める形（記号 → 時刻）。"""
     return {"left": {f"L{i + 1}": c["t"] for i, c in enumerate(left)},

@@ -32,6 +32,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -123,14 +124,35 @@ def run(folder: Path, version: str, music_dir: str | None, *, burn=None, scan=No
     if changed:
         spec.update(changed)
         spec_path.write_text(json.dumps(spec, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    notices = []
+    if not spec.get("shikishi"):
+        pick = _shikishi(m, lock, r["raw"])
+        if pick:
+            spec["shikishi"] = pick
+            spec_path.write_text(json.dumps(spec, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+            placed["changes"].append(f"色紙のコマと切り出し: {pick['at']} 秒 {pick['crop']}（{pick['note']}）")
+        else:
+            notices.append("色紙: 書いた色紙が映るコマが見つからない（サムネと ED の色紙は人が決める）")
     hard = [u for u in placed["unplaced"] if "元のまま" not in u]
     if hard:
         raise KaiError("置き場や秒を決められない飾り（人が決める）: " + " / ".join(hard))
     note = (finish or fin.finish)(resolve(spec, folder), folder / "out", version, music_dir=music_dir,
                                   map_path=str(map_path), review=True)
     note["kai"] = {"steps": steps, "placed": placed["changes"],
-                   "notices": [u for u in placed["unplaced"] if u not in hard]}
+                   "notices": notices + [u for u in placed["unplaced"] if u not in hard]}
     return note
+
+
+def _shikishi(m: dict, lock: dict, raw: str) -> dict | None:
+    """書いた色紙のコマと切り出し（raw の画素）。揮毫の門の「書きました」の後を選ぶ。"""
+    from backend.program_package import kigou, vision
+    spans, _ = kigou.find_spans(lock.get("segments") or [])
+    reveal = spans[-1]["body"][1] if spans else None
+    try:
+        w, h, _ = vision.probe(Path(raw))
+    except (subprocess.CalledProcessError, KeyError, IndexError, ValueError):
+        return None  # 素材を読めないときは決めない（人が決める）
+    return vision.shikishi_pick(m, reveal, (w, h))
 
 
 def _burn(lock: dict, raw: str, out: str) -> None:
@@ -174,6 +196,8 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     for c in note["kai"]["placed"]:
         print("決めた: " + c)
+    for c in note["kai"]["notices"]:
+        print("知らせ: " + c)
     for c in note["checks"]:
         print(("✅ " if c["ok"] else "❌ ") + c["label"] + ("" if c["ok"] else f"  {c['detail']}"))
     if note.get("review"):

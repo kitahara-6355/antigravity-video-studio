@@ -486,3 +486,17 @@ def test_place_fills_the_guest_pop_time_when_it_is_left_empty(fonts, monkeypatch
     r = v.place(json.loads(json.dumps(GUEST)), make_map([[]] * 60), [], segments=INTRO)
     assert r["spec"]["name_pops"][1]["at"] == 15.2 and r["spec"]["name_pops"][0]["at"] == 0.4
     assert any("鈴木一郎: 名前のポップを 15.2 秒に" in c for c in r["changes"])
+
+
+def test_shikishi_is_cut_from_the_board_shown_after_the_reveal():
+    m = make_map([[] for _ in range(80)])
+    for r in m["frames"]:
+        if 5 <= r["t"] < 10:      # 揮毫の前に映った見本の作品
+            r["board"] = [100, 100, 400, 500]
+        if 30 <= r["t"] < 36:     # 書き終えて見せた色紙
+            r["board"] = [640, 160, 960, 520]
+    p = v.shikishi_pick(m, 29.0, (1920, 1080))
+    assert 30 <= p["at"] < 36 and "自動" in p["note"]
+    x0, y0, x1, y1 = p["crop"]   # 1280 の地図から 1920 の素材へ。紙の内側へ 4% 詰める
+    assert (x0, y0, x1, y1) == (979, 262, 1421, 758)
+    assert v.shikishi_pick(make_map([[]] * 10), None, (1920, 1080)) is None
