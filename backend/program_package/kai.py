@@ -733,6 +733,10 @@ def next_step(folder: Path, version: str = "v1") -> dict:
                     "command": ""}
         return {"step": "lock", "why": "字幕の固定 lock.json が無い。確認の印を当てて作る（書き出し直しなし）",
                 "command": f"{kai} lock {f}"}
+    if not (spec.get("ending") or {}).get("image"):
+        need = ending_spec(spec)[1]
+        if need:  # 言葉はチャプターの章・ED・概要欄が使う。プレゼントの締切は公開日から
+            return {"step": "ending", "why": " / ".join(need) + f"（{SPEC_NAME}）", "command": ""}
     if not (folder / NAMES["package"]).is_file():
         if not (folder / CHAPTER_DRAFT).is_file():
             return {"step": "chapters", "why": "本編のチャプターがまだ無い。番組の型の章の秒を字幕から入れた案を作る",

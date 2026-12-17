@@ -682,12 +682,16 @@ def test_kai_next_はフォルダの進み具合から次の1行を出す(tmp_pa
     nx = kai.next_step(f)
     assert nx["step"] == "lock" and nx["command"].endswith("lock " + str(f))
     (f / "lock.json").write_text("{}", encoding="utf-8")
+    nx = kai.next_step(f)
+    assert nx["step"] == "ending" and "post.word" in nx["why"]  # 章・ED・概要欄が使う言葉を先に
+    word = {"word": "一生懸命", "word_kind": "座右の銘"}
+    (f / "episode.json").write_text(json.dumps({"recording": "r3", "post": word}), encoding="utf-8")
     assert kai.next_step(f)["step"] == "chapters"
     (f / "チャプター案.txt").write_text("0:00 オープニング・ゲスト紹介\n", encoding="utf-8")
     assert kai.next_step(f)["step"] == "chapters_fill"
     (f / "chapters.txt").write_text("0:00 はじめ\n", encoding="utf-8")
     assert kai.next_step(f)["step"] == "run"
-    (f / "episode.json").write_text(json.dumps({"recording": "r3", "telop_candidates": [
+    (f / "episode.json").write_text(json.dumps({"recording": "r3", "post": word, "telop_candidates": [
         {"at": 1.0, "head": "剣閃", "body": "", "power": 3, "why": ""}]}), encoding="utf-8")
     got = kai.next_step(f)
     assert got["step"] == "telops" and '--take "剣閃=説明"' in got["command"]
