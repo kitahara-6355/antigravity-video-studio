@@ -485,6 +485,44 @@ def test_run_は字幕と地図から秒を決めて仕上げに渡す(tmp_path,
     assert seen["kw"]["review"] is True and seen["kw"]["map_path"] == str(f / "map.json")
 
 
+def test_字幕を直せば次の_run_が焼き直し区間が変われば地図も作り直す(tmp_path, monkeypatch):
+    """固定を直しても焼いた本編が残っていると、古い字幕のまま書き出していた（第2回の「手帳」→「揮毫」）。"""
+    from backend.program_package import kai, vision
+    f = _kai_folder(tmp_path)
+    _no_heads(monkeypatch)
+    burned, scanned = [], []
+
+    def burn(lock, raw, out):
+        burned.append([s["text"] for s in lock["segments"]])
+        Path(out).write_bytes(b"b")
+
+    def scan(video, progress=False):
+        scanned.append(video)
+        return {"version": vision.MAP_VERSION, "video": "body.mp4", "fps": 2.0, "frames": []}
+
+    def go():
+        return kai.run(f, "v1", None, burn=burn, scan=scan,
+                       finish=lambda *a, **k: {"checks": [], "review": "確認用.mp4"})
+    lock = json.loads((f / "lock.json").read_text(encoding="utf-8"))
+    lock["approved"] = {"run": "r1", "label": "試験", "sha256": "0" * 64}  # 本物の固定は edit_lock make が付ける
+    (f / "lock.json").write_text(json.dumps(lock, ensure_ascii=False), encoding="utf-8")
+    go()
+    go()
+    assert len(burned) == 1 and len(scanned) == 1  # 変わらなければ焼き直さない
+    got = kai.fix(f, [{"at": 1.0, "from": "書家", "to": "書道家"}], "北原", "12-18 チャット")
+    assert got[0]["after"].startswith("こんにちは　書道家")
+    note = go()
+    assert len(burned) == 2 and "書道家" in burned[1][0] and len(scanned) == 1
+    assert any("焼き直す" in x for x in note["kai"]["steps"])
+    lock = json.loads((f / "lock.json").read_text(encoding="utf-8"))
+    lock["ranges"] = [[0.0, 500.0]]
+    (f / "lock.json").write_text(json.dumps(lock, ensure_ascii=False), encoding="utf-8")
+    go()
+    assert len(burned) == 3 and len(scanned) == 2  # 区間が変われば秒がずれるので地図も
+    with pytest.raises(kai.KaiError, match="字幕がありません"):
+        kai.fix(f, [{"at": 100.0, "from": "無い字", "to": "x"}], "北原", "試験")
+
+
 def test_run_は色紙が見つからなければ書き出す前に人に返す(tmp_path, monkeypatch):
     """色紙が決まらないまま書き出すと、OP の最後と ED の絵が作れずに途中で落ちた（12-18 の通しの試し）。"""
     from backend.program_package import kai, vision

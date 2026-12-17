@@ -9,6 +9,7 @@
 - ``run``: 字幕を焼く → 映像を見て地図を作る → 飾りの秒と置き場・黒い縁・OP の名場面を決め、テロップの候補を出す → 仕上げ（飾り・曲）→ 門。
   書き出す前に、声の大きさと色紙の切り出しの端を確かめる。
   門（頭・黒い縁・名前の出る秒・揮毫・字幕のずれ・色紙の端・第1回と照らす・テロップ・直した部分・品質）を全部通ったときだけ確認用を作る
+- ``fix``: 字幕の直し（秒・違う字・正しい字・決めた人・証拠）を固定に入れる。固定が変われば run が焼き直す
 - ``thumbs``: サムネの候補。左右の人のコマと切り抜き枠を地図から決め（枠は頭が全部入り、相手の側と黒い縁に入らない）、
   候補の一覧と組んだ3枚を サムネ候補/ に作る。字は episode.json の thumb_text（tag・line1・line2）
 - ``package``: 門を通った版から 公開用/（本編の投稿用・貼り付け用・ショート・サムネ）と投稿の表を作る。何も上げない
@@ -140,6 +141,51 @@ def voice_level(source: str, measure=None) -> tuple[float | None, str]:
                "音の大きさをそろえてから通す")
 
 
+STAMP_NAME = "body.stamp.json"
+
+
+def _sha(obj) -> str:
+    import hashlib
+    return hashlib.sha256(json.dumps(obj, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
+
+
+def _stamp(folder: Path, lock: dict) -> None:
+    """焼いた本編が、どの固定から作られたか（字幕と区間の鍵）を残す。"""
+    (folder / STAMP_NAME).write_text(json.dumps({"segments": _sha(lock.get("segments")), "ranges": _sha(lock.get("ranges"))})
+                                     + "\n", encoding="utf-8")
+
+
+def _stale(folder: Path, lock: dict) -> str:
+    """焼いた本編が今の固定と違えば、何が違うか（"ranges" か "segments"）。同じ・本編が無い・控えが無いなら空。
+
+    固定を直した（kai fix・edit_lock amend）のに、焼いた本編が残っていると、古い字幕のまま書き出していた。"""
+    st = folder / STAMP_NAME
+    if not st.is_file() or not (folder / NAMES["source"]).is_file():
+        return ""
+    was = json.loads(st.read_text(encoding="utf-8"))
+    if was.get("ranges") != _sha(lock.get("ranges")):
+        return "ranges"
+    return "segments" if was.get("segments") != _sha(lock.get("segments")) else ""
+
+
+def fix(folder: Path, fixes: list[dict], by: str, evidence: str) -> list[dict]:
+    """字幕の直し（at・from・to）を固定に入れる。次の run が字幕を焼き直す（区間は変えないので地図はそのまま）。
+
+    第2回は第10章の「手帳」（揮毫の聞き違い）を直すのに、辞書を足して書き出しをやり直した（12-17）。"""
+    sys.path.insert(0, str(ROOT / "backend"))
+    from subtitle_engine import edit_lock
+    path = folder / NAMES["lock"]
+    lock = json.loads(path.read_text(encoding="utf-8"))
+    if (folder / NAMES["source"]).is_file() and not (folder / STAMP_NAME).is_file():
+        _stamp(folder, lock)  # 控えの無い前の本編も、直した後に焼き直すように
+    try:
+        new = edit_lock.amend(lock, fixes, by=by, evidence=evidence)
+    except edit_lock.LockError as e:
+        raise KaiError(str(e)) from e
+    path.write_text(json.dumps(new, ensure_ascii=False, indent=1), encoding="utf-8")
+    return new["amendments"][-1]["fixes"]
+
+
 def run(folder: Path, version: str, music_dir: str | None, *, burn=None, scan=None, finish=None,
         level=None, grab=None) -> dict:
     """回を通す。返り値は仕上げの控え（finish の note）に、place の変更を足したもの。"""
@@ -154,10 +200,18 @@ def run(folder: Path, version: str, music_dir: str | None, *, burn=None, scan=No
     r = resolve(spec, folder)
     lock = json.loads(Path(r["lock"]).read_text(encoding="utf-8"))
     steps = []
+    map_path = folder / MAP_NAME
+    stale = _stale(folder, lock)
+    if stale:
+        for f in (Path(r["source"]), *([map_path] if stale == "ranges" else [])):
+            if f.is_file():
+                f.unlink()
+        steps.append("固定（lock.json）が変わったので" + ("字幕を焼いた本編と地図を作り直す" if stale == "ranges"
+                                                      else "字幕を焼き直す（区間は同じなので地図はそのまま）"))
     if not Path(r["source"]).is_file():
         (burn or _burn)(lock, r["raw"], r["source"])
+        _stamp(folder, lock)
         steps.append("字幕を焼いた本編を作った")
-    map_path = folder / MAP_NAME
     if not map_path.is_file():
         m = (scan or vision.scan)(Path(r["source"]), progress=True)
         map_path.write_text(json.dumps(m, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
@@ -452,6 +506,13 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("folder", type=Path)
     r.add_argument("--version", default="v1")
     r.add_argument("--music-dir")
+    x = sub.add_parser("fix", help="字幕の直しを固定に入れる（次の run が焼き直す）")
+    x.add_argument("folder", type=Path)
+    x.add_argument("--at", type=float, required=True, help="本編の秒")
+    x.add_argument("--from", dest="old", required=True, help="違う字（字幕の中のその所だけ）")
+    x.add_argument("--to", dest="new", default="", help="正しい字（空なら消す）")
+    x.add_argument("--by", required=True, help="直しを決めた人")
+    x.add_argument("--evidence", required=True, help="いつ・どこで・どんな言葉で決めたか")
     t = sub.add_parser("thumbs", help="サムネの候補（コマ・切り抜き枠を地図から決めて数枚組む）")
     t.add_argument("folder", type=Path)
     t.add_argument("-n", type=int, default=8, help="左右それぞれのコマの候補の数")
@@ -462,6 +523,11 @@ def main(argv: list[str] | None = None) -> int:
     k.add_argument("--deadline", help="ショートを出し切る日（既定は公開の 14 日後）")
     a = p.parse_args(argv)
     try:
+        if a.cmd == "fix":
+            for d in fix(a.folder, [{"at": a.at, "from": a.old, "to": a.new}], a.by, a.evidence):
+                print(f"{d['at']:.1f} 秒  {d['before']!r} → {d['after']!r}")
+            print("直しました（次の run が字幕を焼き直します）")
+            return 0
         if a.cmd == "thumbs":
             got = thumbs(a.folder, a.n)
             print(f"切り抜き枠: 左 {got['sides']['left']}・右 {got['sides']['right']}（{THUMB_SPEC}）")
