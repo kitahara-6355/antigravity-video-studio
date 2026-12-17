@@ -38,6 +38,7 @@
       "account": "info@kitahara-birei.com",
       "kind": "standalone",
       "scriptId": "1u8QAvUKB1_aAaddW4sqlSY1WYy1TSQd8VTr-2ImurdenO6trljXdmvS2",
+      "deploymentId": "AKfycby5LXo4yD9Siep7XQNWyy4AsP4LYq2XtLMZt_lZ6A7RBer2fXHchX1fIPeBzw4sizHy",
       "source": "/mnt/project-files/office-automation/gas",
       "note": "PC の clasp フォルダに Backfill.js など project-files に無いファイルがある。最初の push は --dry-run で消えるファイルを確かめ、PC から写してから送る"
     },
