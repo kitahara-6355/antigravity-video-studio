@@ -1,4 +1,4 @@
-"""1人でカンタン自動編集の入口: 回のフォルダ1つと、3つのコマンドで本編を通す（AI なし・0円・2026-12-18）。
+"""1人でカンタン自動編集の入口: 回のフォルダ1つと、init・run・package の3つのコマンド（と、サムネの候補 thumbs）で本編を通す（AI なし・0円・2026-12-18）。
 
 第2回（上野回）は、白紙の下書きから回の指定を作り、40 行の手のコマンドで書き出した。第1回で決めたこと
 （美麗さんの名前の高さ、ゲストの名前を出す秒、黒い縁、揮毫中は切らない、曲）が抜けたまま確認用になった
@@ -9,6 +9,8 @@
 - ``run``: 字幕を焼く → 映像を見て地図を作る → 飾りの秒と置き場・黒い縁・OP の名場面を決め、テロップの候補を出す → 仕上げ（飾り・曲）→ 門。
   書き出す前に、声の大きさと色紙の切り出しの端を確かめる。
   門（頭・黒い縁・名前の出る秒・揮毫・字幕のずれ・色紙の端・第1回と照らす・テロップ・直した部分・品質）を全部通ったときだけ確認用を作る
+- ``thumbs``: サムネの候補。左右の人のコマと切り抜き枠を地図から決め（枠は頭が全部入り、相手の側と黒い縁に入らない）、
+  候補の一覧と組んだ3枚を サムネ候補/ に作る。字は episode.json の thumb_text（tag・line1・line2）
 - ``package``: 門を通った版から 公開用/（本編の投稿用・貼り付け用・ショート・サムネ）と投稿の表を作る。何も上げない
 
 回のフォルダの決まった名前（人が置くのは raw.mp4・lock.json・chapters.txt の3つ）::
@@ -33,6 +35,7 @@
         --guest 山田太郎 --lines 肩書き1 --lines 肩書き2 --tag 見出し
     python -m backend.program_package.kai init 回のフォルダ --recording ... --episode 第3回 --tag 見出し   # 台本.txt から
     python -m backend.program_package.kai run 回のフォルダ --music-dir 曲の置き場 [--version v1]
+    python -m backend.program_package.kai thumbs 回のフォルダ        # 選んだ1枚を サムネ.png として置く
     python -m backend.program_package.kai package 回のフォルダ --main-at 2027-02-20T20:00 [--version v1]
 
 終了コード: 0 = 確認用までできた、2 = 門で止めた（確認用は作らない・何が止めたかを出す）、1 = 作れなかった。
@@ -318,6 +321,68 @@ def package(folder: Path, version: str, main_at: datetime, deadline: date | None
             "deadline": deadline.isoformat()}
 
 
+THUMB_SPEC = "thumbnail.json"
+THUMB_DIR = "サムネ候補"
+THUMB_PICKS = 3
+
+
+def thumbs(folder: Path, n: int = 8, *, size=None) -> dict:
+    """サムネの候補: 地図から左右の人のコマと切り抜き枠を決め、候補の一覧と組んだ数枚を サムネ候補/ に作る。
+
+    第2回はサムネの指定（コマ・切り抜き枠・色紙）を手で書き、枠が合わずに3回作り直した（12-16〜17）。
+    ここでは run が決めた色紙と番組の色を使い、枠は顔の地図から決める（vision.thumb_sides）。字（tag・line1・
+    line2）は人が episode.json の thumb_text に書く（無ければ見出しと名前だけ）。顔が枠の端で切れる組は組まずに知らせる。
+    選んだ1枚を回のフォルダに サムネ.png として置けば、package が本編のサムネにする。"""
+    from backend.program_package import thumbnail as th
+    from backend.program_package import vision
+    spec = json.loads((folder / SPEC_NAME).read_text(encoding="utf-8"))
+    r = resolve(spec, folder)
+    if not spec.get("shikishi"):
+        raise KaiError("色紙が決まっていません（先に run）")
+    map_path = folder / MAP_NAME
+    if not map_path.is_file():
+        raise KaiError("映像の地図がありません（先に run）")
+    m = vision.load(map_path)
+    left, right = vision.thumb_candidates(m, "left", n), vision.thumb_candidates(m, "right", n)
+    if not left or not right:
+        raise KaiError("サムネの候補が片側にありません（地図に二人の顔が無い）")
+    w, h = size or vision.probe(Path(r["raw"]))[:2]
+    host, guest = spec["name_pops"][0], spec["name_pops"][1]
+    text = {"tag": spec["title"].get("tag", ""), "line1": "", "line2": "",
+            "left_name": " ".join([*host.get("lines", [])[:1], host.get("name", "")]).strip(),
+            "right_name": guest.get("name", ""), **(spec.get("thumb_text") or {})}
+    pairs = [(a, b) for a, b in vision.pairs(left, right)][:THUMB_PICKS] or \
+        [(left[i], right[j]) for i, j in ((0, 0), (0, 1), (1, 0)) if i < len(left) and j < len(right)]
+    lkey = {c["t"]: f"L{i + 1}" for i, c in enumerate(left)}
+    rkey = {c["t"]: f"R{i + 1}" for i, c in enumerate(right)}
+    tspec = {"recording": spec["recording"], "lock": r["lock"], "layout": "P1",
+             "note": "kai thumbs が地図から作った（コマ・切り抜き枠・色紙）。字は episode.json の thumb_text",
+             "text": text, "theme": {k: v for k, v in spec["theme"].items() if k != "note"},
+             "shikishi": {k: spec["shikishi"][k] for k in ("at", "crop")},
+             "sides": vision.thumb_sides(left, right, (w, h), vision.frame_of(m)),
+             "left": {lkey[c["t"]]: c["t"] for c in left}, "right": {rkey[c["t"]]: c["t"] for c in right},
+             "chosen": [[lkey[a["t"]], rkey[b["t"]]] for a, b in pairs]}
+    (folder / THUMB_SPEC).write_text(json.dumps(tspec, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    out = folder / THUMB_DIR
+    out.mkdir(exist_ok=True)
+    raw = Path(r["raw"])
+    th.options(tspec, raw).save(out / "切り抜き_候補.jpg", quality=90)
+    board = th.frame(tspec, raw, tspec["shikishi"]["at"]).crop(tuple(tspec["shikishi"]["crop"]))
+    made, skipped = [], []
+    for lk, rk in tspec["chosen"]:
+        try:
+            im = th.compose(tspec, th.side(tspec, raw, tspec["left"][lk], "left"),
+                            th.side(tspec, raw, tspec["right"][rk], "right"), board)
+        except ValueError as e:
+            skipped.append(f"{lk}+{rk}: {e}")
+            continue
+        path = out / f"サムネ_P1_{lk}_{rk}.png"
+        im.save(path)
+        made.append(path.name)
+    notices = [] if text["line1"] or text["line2"] else ["サムネの字（thumb_text の line1・line2）が空。人が書くと入る"]
+    return {"spec": THUMB_SPEC, "sides": tspec["sides"], "made": made, "skipped": skipped, "notices": notices}
+
+
 def script_of(folder: Path) -> dict | None:
     """回のフォルダの台本（あれば）を読んだ形。読めなければ KaiError。"""
     from backend.program_package import script
@@ -387,6 +452,9 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("folder", type=Path)
     r.add_argument("--version", default="v1")
     r.add_argument("--music-dir")
+    t = sub.add_parser("thumbs", help="サムネの候補（コマ・切り抜き枠を地図から決めて数枚組む）")
+    t.add_argument("folder", type=Path)
+    t.add_argument("-n", type=int, default=8, help="左右それぞれのコマの候補の数")
     k = sub.add_parser("package", help="門を通った版から 公開用/ と投稿の表を作る（上げない）")
     k.add_argument("folder", type=Path)
     k.add_argument("--version", default="v1")
@@ -394,6 +462,15 @@ def main(argv: list[str] | None = None) -> int:
     k.add_argument("--deadline", help="ショートを出し切る日（既定は公開の 14 日後）")
     a = p.parse_args(argv)
     try:
+        if a.cmd == "thumbs":
+            got = thumbs(a.folder, a.n)
+            print(f"切り抜き枠: 左 {got['sides']['left']}・右 {got['sides']['right']}（{THUMB_SPEC}）")
+            for x in got["made"]:
+                print(f"組んだ: {THUMB_DIR}/{x}")
+            for x in got["skipped"] + got["notices"]:
+                print("知らせ: " + x)
+            print(f"選んだ1枚を回のフォルダに {THUMB_NAMES[0]} として置く（package が本編のサムネにする）")
+            return 0 if got["made"] else 2
         if a.cmd == "package":
             got = package(a.folder, a.version, datetime.fromisoformat(a.main_at),
                           date.fromisoformat(a.deadline) if a.deadline else None)

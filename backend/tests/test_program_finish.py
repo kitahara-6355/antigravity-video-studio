@@ -391,6 +391,66 @@ def test_package_はサムネとショートが無ければ直す所に出す(tm
     assert kai.main(["package", str(f), "--main-at", "2099-02-20T20:00"]) == 2
 
 
+def _studio(w=1280, h=720):
+    """合成の収録のコマ: 薄紫の壁に二人（左に頭 x 300〜400、右に 860〜960）。"""
+    from PIL import Image, ImageDraw
+    im = Image.new("RGB", (w, h), (200, 150, 170))
+    d = ImageDraw.Draw(im)
+    for x in (300, 860):
+        d.rectangle((x - 60, 330, x + 160, h), fill=(40, 40, 90))       # 服
+        d.ellipse((x, 150, x + 100, 290), fill=(60, 45, 40))             # 髪
+        d.ellipse((x + 10, 180, x + 90, 300), fill=(225, 185, 160))      # 顔
+    return im
+
+
+def _face(x0):
+    """地図の顔（正面・口を開けた形）。"""
+    return {"box": [x0 + 10, 180, x0 + 90, 300], "score": 0.95,
+            "marks": [x0 + 30, 220, x0 + 70, 220, x0 + 50, 245, x0 + 32, 270, x0 + 68, 270]}
+
+
+def _two_map():
+    from backend.program_package import vision
+    return {"version": vision.MAP_VERSION, "video": "body.mp4", "fps": 2.0,
+            "frames": [{"t": float(t), "motion": 0.0, "faces": [_face(300), _face(860)]} for t in range(10, 200, 25)]}
+
+
+def test_サムネの切り抜き枠は候補の頭が全部入り相手の側に入らない():
+    """第2回は第1回の枠のままで美麗さん側が背景だけ、作り直した枠でも上野先生のメガネが切れた（12-17）。"""
+    from backend.program_package import vision
+    m = _two_map()
+    left, right = vision.thumb_candidates(m, "left", 4), vision.thumb_candidates(m, "right", 4)
+    sides = vision.thumb_sides(left, right, (1280, 720))
+    lh = vision.head_box(_face(300)["box"])
+    rh = vision.head_box(_face(860)["box"])
+    mid = (lh[2] + rh[0]) / 2
+    assert sides["left"][0] < lh[0] - 50 and lh[2] + 50 < sides["left"][2] <= mid
+    assert mid <= sides["right"][0] < rh[0] - 50 and sides["right"][2] > rh[2] + 50
+    assert sides["left"][1] < lh[1] and sides["left"][3] > lh[3] + 100
+    framed = vision.thumb_sides(left, right, (1280, 720), [24, 100, 1163, 683])
+    assert framed["left"][1] == 100 and framed["right"][3] == 683  # 黒い縁には入れない
+    big = vision.thumb_sides(left, right, (1920, 1080))
+    assert big["left"] == [round(v * 1.5) for v in sides["left"]] or \
+        all(abs(a - b * 1.5) <= 1 for a, b in zip(big["left"], sides["left"]))
+
+
+def test_kai_thumbs_は地図から枠とコマを決めてサムネを組む(tmp_path, monkeypatch):
+    from backend.program_package import kai
+    from backend.program_package import thumbnail as th
+    f = _kai_folder(tmp_path)
+    (f / "map.json").write_text(json.dumps(_two_map()), encoding="utf-8")
+    _no_heads(monkeypatch)
+    monkeypatch.setattr(th, "frame", lambda s, raw, at: _studio())
+    got = kai.thumbs(f, 4, size=(1280, 720))
+    assert len(got["made"]) == 3 and not got["skipped"]
+    assert all((f / "サムネ候補" / x).is_file() for x in got["made"])
+    assert (f / "サムネ候補" / "切り抜き_候補.jpg").is_file()
+    t = json.loads((f / "thumbnail.json").read_text(encoding="utf-8"))
+    assert t["text"]["right_name"] == "山田太郎" and t["text"]["left_name"] == "書家 北原美麗"
+    assert t["shikishi"]["at"] == 310.0 and t["sides"] == got["sides"]
+    assert got["notices"]  # 字（line1・line2）は人が書く
+
+
 def _no_heads(monkeypatch):
     import numpy as np
 

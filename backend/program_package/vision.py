@@ -949,6 +949,40 @@ def shikishi_trim(img, crop: list[int]) -> list[int] | None:
     return out
 
 
+SIDE_WIDE = 0.9   # 切り抜き枠を、頭の幅のこの倍だけ左右に広げる（肩とメガネのつるまで）
+SIDE_UP = 0.5     # 頭の高さのこの倍だけ上に広げる
+SIDE_DOWN = 2.2   # 頭の下から、頭の高さのこの倍まで（胸まで）
+
+
+def thumb_sides(left: list[dict], right: list[dict], source_size: tuple[int, int],
+                pic: list[int] | None = None) -> dict:
+    """サムネの左右の人の切り抜き枠（source の画素・[左, 上, 右, 下]）を、候補のコマの頭の位置から決める。
+
+    第2回は第1回の枠（SIDES）のままで美麗さん側が背景だけになり、作り直した枠でも上野先生のメガネが端で切れた
+    （12-17 北原さん「右顔、特にメガネが切れている」）。候補ぜんぶの頭が入る四角に、頭の幅の SIDE_WIDE 倍を
+    左右に足す。相手の側には入らない（二人の頭の間の真ん中まで）。pic（frame_of の絵のある所）があれば、
+    黒い縁には入れない（縁が頭の上に入ると「上で切れ」に見える）。"""
+    heads = {k: [head_box(c["box"]) for c in cands] for k, cands in (("left", left), ("right", right))}
+    if not heads["left"] or not heads["right"]:
+        raise VisionError("サムネの候補が片側にありません（地図に二人の顔が無い）")
+    mid = (max(h[2] for h in heads["left"]) + min(h[0] for h in heads["right"])) / 2
+    k = source_size[0] / W
+    px0, py0, px1, py1 = pic or (0, 0, W, H)
+    out = {}
+    for side, hs in heads.items():
+        hw = float(np.median([h[2] - h[0] for h in hs]))
+        hh = float(np.median([h[3] - h[1] for h in hs]))
+        a, b = min(h[0] for h in hs) - SIDE_WIDE * hw, max(h[2] for h in hs) + SIDE_WIDE * hw
+        if side == "left":
+            a, b = max(float(px0), a), min(b, mid)
+        else:
+            a, b = max(a, mid), min(float(px1), b)
+        top = max(float(py0), min(h[1] for h in hs) - SIDE_UP * hh)
+        bottom = min(float(py1), max(h[3] for h in hs) + SIDE_DOWN * hh)
+        out[side] = [round(a * k), round(top * k), round(b * k), round(bottom * k)]
+    return out
+
+
 def thumb_spec(left: list[dict], right: list[dict]) -> dict:
     """thumbnail.py の --options が読める形（記号 → 時刻）。"""
     return {"left": {f"L{i + 1}": c["t"] for i, c in enumerate(left)},
