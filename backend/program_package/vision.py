@@ -52,6 +52,8 @@ CHECK_MARGIN = 0                     # 掛かるかどうかは測った頭そ�
 NEAR_MARGIN = 12                     # 頭までこの距離より近い飾りは「近い」として知らせる
 FRONT_TRIM = 0.14                    # 横向きのとき、顔の向いている側を狭める割合
 BACK_PAD = 0.35                      # 横向きのとき、後ろ頭の側へさらに広げる割合
+PIC_LEVEL = 12        # 列・行の明るさの平均がこれ以下なら黒い縁（0〜255）
+PIC_SHARE = 0.98      # 絵のある所は、コマのこの割合で絵がある所（暗転の数コマに引きずられない）
 
 
 class VisionError(RuntimeError):
@@ -89,6 +91,48 @@ def frames(video: Path, fps: float, width: int = SCAN_WIDTH, start: float = 0.0,
                 break
             yield start + i / fps, np.frombuffer(buf, np.uint8).reshape(height, width, 3)
             i += 1
+
+
+# ---- 黒い縁 ----
+
+def picture_box(bgr: np.ndarray, level: float = PIC_LEVEL) -> list[int] | None:
+    """コマの中で絵のある所（黒い縁の内側）[左, 上, 右, 下]。座標は 1280x720。真っ黒なコマは None。
+
+    第2回は引きの画の左右と、寄りの画の上下に黒い縁があり、第1回の枠のままだと章の見出しが縁に掛かった
+    （2026-12-16 北原さん「章のタイトルも黒縁にかかっている」）。
+    """
+    g = bgr.astype(np.float32).mean(axis=2)
+    cols = np.where(g.mean(axis=0) > level)[0]
+    rows = np.where(g.mean(axis=1) > level)[0]
+    if len(cols) == 0 or len(rows) == 0:
+        return None
+    h, w = g.shape
+    return [round(cols[0] * W / w), round(rows[0] * H / h), round((cols[-1] + 1) * W / w), round((rows[-1] + 1) * H / h)]
+
+
+def frame_of(m: dict, at: float | None = None, seconds: float | None = None,
+             share: float = PIC_SHARE) -> list[int] | None:
+    """どのコマでも絵がある所（各コマの絵の所の重なり）。at・seconds を渡すとその間だけ。地図が古ければ None。
+
+    暗転や場面の切れ目の数コマに引きずられないよう、辺ごとに share の割合のコマが入る所を取る。
+    """
+    rows = m["frames"] if at is None else window(m, at, seconds or 0.0)
+    boxes = np.array([r["pic"] for r in rows if r.get("pic")], dtype=float)
+    if len(boxes) == 0:
+        return None
+    q = 100 * share
+    return [int(np.ceil(np.percentile(boxes[:, 0], q))), int(np.ceil(np.percentile(boxes[:, 1], q))),
+            int(np.floor(np.percentile(boxes[:, 2], 100 - q))), int(np.floor(np.percentile(boxes[:, 3], 100 - q)))]
+
+
+def _alpha_box(alpha: np.ndarray) -> list[int] | None:
+    ys, xs = np.nonzero(alpha)
+    return [int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1] if len(xs) else None
+
+
+def off_picture(box: list[int], pic: list[int]) -> bool:
+    """飾りの矩形 box が絵のある所 pic からはみ出す（黒い縁に掛かる）か。"""
+    return box[0] < pic[0] or box[1] < pic[1] or box[2] > pic[2] or box[3] > pic[3]
 
 
 # ---- 顔と頭 ----
@@ -253,6 +297,9 @@ def scan(video: Path, fps: float = 2.0, start: float = 0.0, seconds: float | Non
         b = board_box(bgr) if has_cv2 else None
         if b:
             row["board"] = b
+        pic = picture_box(bgr)
+        if pic:
+            row["pic"] = pic
         rows.append(row)
         prev = small
         if progress and len(rows) % 500 == 0:
@@ -454,12 +501,18 @@ def _bbox(im) -> list[int] | None:
 
 
 def check(spec: dict, m: dict, body: list[tuple[float, str]]) -> list[dict]:
-    """飾りが頭に掛かる所（level「掛かる」）と、掛からないが頭のすぐそばの所（「近い」）の一覧。"""
+    """飾りが頭に掛かる所（level「掛かる」）、掛からないが頭のすぐそばの所（「近い」）、
+    章の見出しやテロップが黒い縁に掛かる所（「縁に掛かる」・地図に絵の所があるとき）の一覧。"""
     from backend.program_package import episode as ep
     ep.use_frame(spec)
     out = []
     for o in overlay_times(spec, body):
         alpha = np.asarray(o["card"]())[..., 3]
+        pic = frame_of(m, o["at"], o["seconds"])
+        box = _alpha_box(alpha) if pic else None
+        if box and o["kind"] != "pop" and off_picture(box, pic):
+            out.append({"kind": o["kind"], "label": o["label"], "at": o["at"], "level": "縁に掛かる",
+                        "hits": [box], "picture": pic})
         for level, margin in (("掛かる", CHECK_MARGIN), ("近い", NEAR_MARGIN)):
             hit = covered(alpha, head_mask(m, o["at"], o["seconds"], margin))
             if hit:
@@ -476,9 +529,16 @@ def place(spec: dict, m: dict, body: list[tuple[float, str]]) -> dict:
     変えた所は changes に残す。置けなかったものは unplaced に残す（人が見て決める）。
     """
     from backend.program_package import episode as ep
-    ep.use_frame(spec)
     new = json.loads(json.dumps(spec))
     changes, unplaced = [], []
+    # 絵のある所: 指定が無ければ映像から測る（第1回は手で測った値・第2回は測らずに第1回の値のままだった）
+    if not new.get("frame"):
+        f = frame_of(m)
+        if f and list(f) != list(ep.DEFAULT_FRAME):
+            new["frame"] = f
+            new["frame_note"] = f"黒い縁の内側。映像から自動で測った（vision・{m['video']}）"
+            changes.append(f"絵のある所（黒い縁の内側）を測った値に: {f}")
+    ep.use_frame(new)
     overlays = overlay_times(new, body)
     # 章の見出し
     right = set(new.get("chapters_right", []))
@@ -780,8 +840,8 @@ def main(argv: list[str] | None = None) -> int:
             found = check(spec, m, _body(spec))
             for b in found:
                 print(f"{b['level']}: {b['label']}（{b['at']:.1f} 秒）{b['hits']}")
-            bad = [b for b in found if b["level"] == "掛かる"]
-            print("頭に掛かる飾りはありません" if not bad else f"掛かる {len(bad)} 件")
+            bad = [b for b in found if b["level"] in ("掛かる", "縁に掛かる")]
+            print("頭にも黒い縁にも掛かる飾りはありません" if not bad else f"掛かる {len(bad)} 件")
             return 1 if bad else 0
         r = place(spec, m, _body(spec))
         for c in r["changes"]:

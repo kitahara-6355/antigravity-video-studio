@@ -39,6 +39,7 @@ INK = (40, 16, 36)
 GOLD_LINE = (214, 164, 70)
 PANEL = (40, 14, 36, 170)
 CHAPTER_Y = 42  # 章の見出しの上端（絵の上端 37 のすぐ下）
+DEFAULT_FRAME = th.FRAME  # 第1回の絵のある所
 
 
 def stamp(t: float) -> str:

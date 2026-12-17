@@ -392,3 +392,53 @@ def test_scan_writes_one_row_per_sample_with_cuts(tmp_path):
     assert len(m["frames"]) == 8 and m["size"] == [1280, 720] and m["source_size"] == [320, 180]
     assert all(r["faces"] == [] for r in m["frames"])
     assert v.cuts(m) == [2.0]  # 壁の色 → 白 の切れ目
+
+
+# ---- 黒い縁（2026-12-18）----
+# 第2回は引きの画の左右と寄りの画の上下に黒い縁があり、章の見出しが縁に掛かった（12-16 北原さん）。
+# 絵のある所を映像から測り、指定（frame）に入れ、見出しやテロップが縁に掛かれば check が止める。
+
+def _bordered(left=0, top=0, right=0, bottom=0, w=960, h=540):
+    bgr = np.full((h, w, 3), 120, np.uint8)
+    bgr[:top] = 4
+    bgr[h - bottom:] = 4
+    bgr[:, :left] = 4
+    bgr[:, w - right:] = 4
+    return bgr
+
+
+def test_picture_box_finds_the_black_border_and_gives_1280x720():
+    assert v.picture_box(_bordered()) == [0, 0, 1280, 720]
+    assert v.picture_box(_bordered(left=60, right=60)) == [80, 0, 1200, 720]  # 引きの画: 左右の縁
+    assert v.picture_box(_bordered(top=45, bottom=45)) == [0, 60, 1280, 660]  # 寄りの画: 上下の縁
+    assert v.picture_box(np.zeros((540, 960, 3), np.uint8)) is None  # 暗転
+
+
+def _pic_map(boxes, fps=2.0):
+    m = make_map([[] for _ in boxes], fps)
+    for r, b in zip(m["frames"], boxes, strict=True):
+        if b:
+            r["pic"] = b
+    return m
+
+
+def test_frame_of_is_where_every_shot_has_picture_and_ignores_a_few_odd_frames():
+    wide, close = [80, 0, 1200, 720], [0, 60, 1280, 660]
+    m = _pic_map([wide] * 60 + [close] * 60 + [[600, 300, 700, 400]])  # 最後の 1 コマは暗転の途中
+    assert v.frame_of(m) == [80, 60, 1200, 660]
+    assert v.frame_of(m, 0, 10) == wide  # その間だけなら引きの画だけ
+    assert v.frame_of(make_map([[]])) is None  # 縁を測っていない古い地図
+
+
+def test_check_stops_a_chapter_heading_on_the_black_border_and_place_measures_the_frame(fonts, monkeypatch):
+    monkeypatch.setattr(v, "head_mask", lambda *a, **k: np.zeros((v.H, v.W), bool))  # 顔の無い場面（縁だけを見る）
+    monkeypatch.setattr(ep.th, "FRAME", ep.th.FRAME)  # 測った枠を次のテストへ持ち越さない
+    monkeypatch.setattr(ep, "CHAPTER_Y", ep.CHAPTER_Y)
+    body = [(0.0, "オープニング"), (20.0, "二人の話")]
+    wide, close = [80, 0, 1200, 720], [0, 60, 1280, 660]
+    m = _pic_map([close] * 80)  # 寄りの画。上に 60px の黒い縁
+    found = v.check({"chapter_seconds": 4.0}, m, body)
+    assert {b["level"] for b in found} == {"縁に掛かる"} and {b["kind"] for b in found} == {"chapter"}
+    r = v.place({"chapter_seconds": 4.0}, _pic_map([wide] * 40 + [close] * 40), body)
+    assert r["spec"]["frame"] == [80, 60, 1200, 660] and any("黒い縁" in c for c in r["changes"])
+    assert not v.check(r["spec"], m, body)  # 測った枠で作れば見出しは縁の内側
