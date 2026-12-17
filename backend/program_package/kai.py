@@ -109,7 +109,28 @@ def missing(folder: Path) -> list[str]:
     return [n for n in (NAMES["raw"], NAMES["lock"], NAMES["package"], SPEC_NAME) if not (folder / n).is_file()]
 
 
-def run(folder: Path, version: str, music_dir: str | None, *, burn=None, scan=None, finish=None) -> dict:
+def voice_level(source: str, measure=None) -> tuple[float | None, str]:
+    """本編の声の大きさ（LUFS）を書き出す前に測る。返り値は（値、ずれていれば理由）。
+
+    曲は声の大きさにそろえるので、仕上げの大きさは録った声で決まる。声が小さい録音のまま書き出すと、
+    最後の品質の表で「全体の音の大きさ」が落ち、1080p の書き出しが無駄になる（2026-12-18 通しの試しで
+    -34.1 LUFS）。線は品質の表と同じ program_quality.json の loudness_lufs。"""
+    from backend.program_package import music
+    from backend.revenue import program_quality
+    lo, hi = program_quality.load_config()["video"]["loudness_lufs"]
+    try:
+        v = (measure or music.lufs)(source)
+    except (RuntimeError, OSError, ValueError):
+        return None, ""
+    if lo <= v <= hi:
+        return v, ""
+    way = "小さい" if v < lo else "大きい"
+    return v, (f"本編の声が{way}（{v} LUFS・線 {lo}〜{hi} LUFS）。録音の音量を直した raw で焼き直すか、"
+               "音の大きさをそろえてから通す")
+
+
+def run(folder: Path, version: str, music_dir: str | None, *, burn=None, scan=None, finish=None,
+        level=None) -> dict:
     """回を通す。返り値は仕上げの控え（finish の note）に、place の変更を足したもの。"""
     from backend.program_package import finish as fin
     from backend.program_package import vision
@@ -183,8 +204,11 @@ def run(folder: Path, version: str, music_dir: str | None, *, burn=None, scan=No
         spec_path.write_text(json.dumps(spec, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
         placed["changes"].append(f"直した部分 {len(found)} 本を重ねる（{PATCH_DIR}/）")
     hard = [u for u in placed["unplaced"] if "元のまま" not in u]
+    _, loud = voice_level(r["source"], level)
+    if loud:
+        hard.append(loud)
     if hard:
-        raise KaiError("置き場や秒を決められない飾り（人が決める）: " + " / ".join(hard))
+        raise KaiError("書き出す前に人が決めること: " + " / ".join(hard))
     note = (finish or fin.finish)(resolve(spec, folder), folder / "out", version, music_dir=music_dir,
                                   map_path=str(map_path), review=True)
     note["post"] = _post(folder, note)

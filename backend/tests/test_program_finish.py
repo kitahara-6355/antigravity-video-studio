@@ -375,6 +375,30 @@ def test_run_は色紙が見つからなければ書き出す前に人に返す(
                 finish=lambda *a, **k: pytest.fail("書き出しまで進んだ"))
 
 
+def test_声の大きさは品質の表と同じ線で書き出す前に測る():
+    """声が小さい録音のまま書き出すと、最後の品質の表で落ちて 1080p の書き出しが無駄になる（12-18 の通しの試し）。"""
+    from backend.program_package import kai
+    assert kai.voice_level("x.mp4", lambda p: -15.6) == (-15.6, "")
+    v, why = kai.voice_level("x.mp4", lambda p: -34.1)
+    assert v == -34.1 and "小さい" in why and "-24.0" in why
+    assert "大きい" in kai.voice_level("x.mp4", lambda p: -6.0)[1]
+
+    def broken(p):
+        raise RuntimeError("音の大きさが測れません")
+    assert kai.voice_level("x.mp4", broken) == (None, "")
+
+
+def test_run_は声が小さければ書き出す前に人に返す(tmp_path, monkeypatch):
+    from backend.program_package import kai, vision
+    f = _kai_folder(tmp_path)
+    _no_heads(monkeypatch)
+    with pytest.raises(kai.KaiError, match="声が小さい"):
+        kai.run(f, "v1", None, burn=lambda lock, raw, out: Path(out).write_bytes(b"b"),
+                scan=lambda video, progress=False: {"version": vision.MAP_VERSION, "video": "body.mp4",
+                                                    "fps": 2.0, "frames": []},
+                finish=lambda *a, **k: pytest.fail("書き出しまで進んだ"), level=lambda p: -34.1)
+
+
 def test_run_は置く物が無ければ書き出す前に止まる(tmp_path):
     from backend.program_package import kai
     f = _kai_folder(tmp_path)
