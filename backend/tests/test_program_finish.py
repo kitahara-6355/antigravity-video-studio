@@ -169,3 +169,25 @@ def test_渡した音の指定でもOPの使い始めが無ければ山に合わ
     assert a["op_music"]["start"] == pytest.approx(19.5, abs=0.1) and "山の入り" in a["op_music"]["start_note"]
     audio.write_text(json.dumps({"op_music": {"path": str(songs / "a.wav"), "start": 0.0}}), encoding="utf-8")
     assert fin.audio_of(spec, None, str(audio), None, 30.0)["op_music"]["start"] == 0.0  # 書いた数はそのまま
+
+
+@pytest.mark.parametrize("exception", [None, "2026-11-26 北原さん「この回は例外としてOK」"])
+def test_OPの形の不合格は台帳に例外が書いてあるときだけ通す(tmp_path, songs, monkeypatch, exception):
+    """第1回の OP（カラフルな生活）は S31 を満たさないが、北原さんが例外と決めた（2026-11-26）。
+    例外は台帳に決めた人と言葉で書き、仕上げの控えに「例外」と残す。書いていなければ不合格のまま。"""
+    spec = json.loads(SPEC.read_text(encoding="utf-8"))
+    spec.update(source=str(video(tmp_path / "v62.mp4", 30)), inserts=False,
+                package=str(ROOT / spec["package"]), program=str(PROGRAM))
+    total = ep.op_length(spec) + 30 + spec["ending"]["seconds"]
+    monkeypatch.setattr(ep, "build", lambda s, out, cards_only=False: (
+        out.mkdir(parents=True, exist_ok=True), video(out / f"{s['recording']}_{s['version']}.mp4", total))[1])
+    led = ledger()
+    if exception:
+        led["programs"]["美麗の書道対談"]["op"]["s31_exception"] = exception
+    monkeypatch.setattr(mu, "LEDGER", tmp_path / "music.json")
+    (tmp_path / "music.json").write_text(json.dumps(led, ensure_ascii=False), encoding="utf-8")
+    song(songs / "a.wav", loud=((0.0, 60.0, 0.3),))  # ためも開きも無い曲
+    note = fin.finish(spec, tmp_path / "out", "v99", music_dir=str(songs))
+    shape = {c["id"]: c for c in note["checks"]}["op_shape"]
+    assert shape["ok"] is bool(exception)
+    assert ("例外" in shape["detail"]) is bool(exception)

@@ -1,6 +1,6 @@
 {
   "recording": "20250922_久木田ヒロノブ",
-  "version": "v66",
+  "version": "v72",
   "source": "/home/user/work/v62/v62.mp4",
   "raw": "/home/user/work/raw4_concat.mp4",
   "lock": "/mnt/project-files/outputs/raw4_repro_20261018/assets/r61.lock.json",
@@ -79,10 +79,12 @@
       "応募はこの動画のコメント欄へ",
       "締切 {deadline}"
     ],
-    "publish_date": null,
+    "publish_date": "2026-11-29",
     "deadline_days": 14,
     "deadline_note": "締切は動画の公開日から2週間後（2026-10-23 北原さん）。公開日は北原さんが後日知らせる。決まったら publish_date に YYYY-MM-DD で入れて書き出し直す",
-    "subscribe": "チャンネル登録をお願いします"
+    "subscribe": "チャンネル登録をお願いします",
+    "image": null,
+    "image_note": "endscreen で作った下絵（Drive の第1回の置き場の ED 終了画面の png）を作業場に落としてここに書く。null なら 10 月のひな形（end_card）"
   },
   "name_pops": [
     {
@@ -132,5 +134,18 @@
   ],
   "chapters_right": [
     1
-  ]
+  ],
+  "version_note": "公開版 v72（2026-11-28 限定公開→11-29 公開）にそろえた。v67〜v72 は手のコマンドで作っていたので、その分を指定に戻した（2026-12-18）: 曲は台帳（music.json）、ED の先入れは台帳の ed.lead、お知らせ画面は notice、1080p は height、ED の下絵は ending.image。美麗さんが自分で直した冒頭の顔（38秒）は patches_note の手順で重ねる",
+  "height": 1080,
+  "notice": {
+    "seconds": 7,
+    "head": "お知らせ",
+    "lines": [
+      "筆文字で伝えたいことば大賞は",
+      "2026年度から文部科学省の後援および",
+      "文部科学大臣賞の交付が決定しました。"
+    ],
+    "note": "2026-11-26 久木田先生の依頼（v70）。番組の背景・本編の後・ED の前・7秒・チャプターにしない。行の分け方は v70 の画面と照らして確かめる"
+  },
+  "patches_note": "美麗さんが直した冒頭 33.4〜72.0 秒（顔）を PowerDirector の 1080p 書き出しから重ねた（v72）。手順は episode-finish の「本人が直した部分を差し込む」"
 }

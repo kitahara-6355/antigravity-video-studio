@@ -44,13 +44,20 @@
   "title_char_seconds": 0.24,
   "title_seconds": 4.5,
   "music": {
-    "path": "/home/user/work/music/milky_way.m4a",
-    "drive": "20_素材/共通/03. Milky Way.m4a（1nI4GC-doFSbRIOp3UoGVXlCCMhkC_cA6）",
-    "title": "Milky Way / Seimo Yamaguchi（アルバム Hikarihurubasho）",
-    "provisional": true,
-    "note": "仮の曲（北原さんのライブパフォーマンス用）。公開には使わない。北原さんがオリジナル曲を作ったら差し替える（2026-10-23）",
-    "start": 20.0,
-    "volume": 0.9
+    "ledger": "backend/config/music.json",
+    "note": "曲は曲の台帳（music.json の programs.美麗の書道対談）だけで決める。番組 OP の資産は無音で作り、仕上げ（finish → remix）で台帳の曲を入れる（2026-12-18・第1回の公開版 v72 とそろえるため）",
+    "history": [
+      {
+        "path": "/home/user/work/music/milky_way.m4a",
+        "drive": "20_素材/共通/03. Milky Way.m4a（1nI4GC-doFSbRIOp3UoGVXlCCMhkC_cA6）",
+        "title": "Milky Way / Seimo Yamaguchi（アルバム Hikarihurubasho）",
+        "provisional": true,
+        "note": "仮の曲（北原さんのライブパフォーマンス用）。公開には使わない。北原さんがオリジナル曲を作ったら差し替える（2026-10-23）",
+        "start": 20.0,
+        "volume": 0.9,
+        "until": "2026-11-12（11-12 に台帳へ移し、11-26 に美麗さんの選曲へ）"
+      }
+    ]
   },
   "history": [
     "10-23 カット集は今回のハイライトと役割が重なる → 文字だけのタイトル映像",

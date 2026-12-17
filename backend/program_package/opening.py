@@ -492,7 +492,7 @@ def render(program: dict, dst: Path, form: str = "横") -> float:
         proc.stdin.close()
         if proc.wait():
             raise SystemExit("番組 OP の書き出しに失敗")
-        if music:
+        if music and music.get("path"):  # 曲を台帳（music.json）で決める番組は無音で作り、remix が入れる
             st = music.get("start", 0.0)  # 曲のどこから使うか（番組名で盛り上がる所に合わせる）
             mix = (f"[1:a]atrim={st}:{st + total:.3f},asetpts=PTS-STARTPTS,"
                    f"aformat=sample_rates=48000:channel_layouts=stereo,volume={music.get('volume', 1.0)},"

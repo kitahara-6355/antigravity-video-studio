@@ -91,8 +91,11 @@ def finish(spec: dict, out: Path, version: str, *, music_dir: str | None = None,
         bad = [w for k, w in (("head", "頭が薄い"), ("no_dip", f"{sh['dip_at']:.0f}秒目でやせる"),
                               ("rise", "番組名で上がらない"),
                               ("tame", "番組名の前にためが無い")) if not sh["ok"][k]]
+        detail = "、".join(bad) or f"上がり {sh['rise_db']} dB"
+        if not sh["pass"] and op.get("s31_exception"):  # 人が例外と決めた曲（台帳に決めた人と日付がある）
+            detail += f"（例外: {op['s31_exception']}）"
         note["checks"].append({"id": "op_shape", "label": "OP の曲の形（頭から厚い・やせない・ためて番組名で開く）",
-                               "ok": sh["pass"], "detail": "、".join(bad) or f"上がり {sh['rise_db']} dB"})
+                               "ok": sh["pass"] or bool(op.get("s31_exception")), "detail": detail})
     base = ep.build(spec, out / "_飾りまで")
     note["steps"].append({"step": "飾り", "file": base.name, "inserts": len(items)})
     final = base
