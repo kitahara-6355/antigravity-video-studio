@@ -315,7 +315,8 @@ def plan(program: dict, ledger: dict, music_dir: str | Path | None, quiet: list[
         path = Path(music_dir) / t["file"]
         if not path.exists():
             raise MusicError(f"曲のファイルがありません: {path}")
-        item = {k: v for k, v in r.items() if k not in ("track", "start_note") and v is not None}
+        item = {k: v for k, v in r.items()
+                if k != "track" and not k.endswith("_note") and v is not None}
         item.update(path=str(path), provisional=bool(t.get("provisional")))
         if role == "op" and r.get("start") is None:
             item.update(fit_or_head(path, program))

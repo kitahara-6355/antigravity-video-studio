@@ -7,8 +7,10 @@
   今回の名場面へのつなぎ目（FADE 秒）で、前の曲の残りを消して新しい曲を下げ切る
 - **BGM**: 本編の時刻（完成版 v62 の時刻）の区間に、曲を小さく敷く。話している間は自動で下げる
   （``sidechaincompress``・話し声を合図にする）。区間の頭と終わりはふわっと出し入れする
-- **ED の曲**: 最後の ED（``ending.seconds`` 秒）に曲を敷く。頭はふわっと入れ、最後で下げ切る。
-  ED の曲があるとき、BGM の既定の範囲は本編の終わりまで（ED の手前）
+- **ED の曲**: 最後の ED（``ending.seconds`` 秒・お知らせ画面 ``notice`` があればその分も）に曲を敷く。
+  頭はふわっと入れ、最後で下げ切る。ED の曲があるとき、BGM の既定の範囲は本編の終わりまで（ED の手前）
+- **ED の曲の先入れ**（``lead``・``lead_db``・``rise``）: 画面の ``lead`` 秒前（締めの言葉の途中）から
+  ``lead_db`` で入れ、画面の ``rise`` 秒前から上げて、画面の頭で元の大きさ（第1回 v69・2026-11-26 美麗さん）
 - **音割れ止め**: 最後に全体の上限（既定 -1.5 dBFS・4 倍に上げて掛ける）を掛ける。v62 は 7:34 付近で +5.8 dBFS まで出ていた
 
 指定（``AUDIO.json``）::
@@ -51,7 +53,13 @@ def duration(path: str | Path) -> float:
 def timeline(spec: dict) -> dict:
     """仕上げ版の中の区切り（秒）。番組 OP の終わりと本編の頭。"""
     return {"program": ep.program_length(spec), "body": ep.op_length(spec),
-            "ed": float((spec.get("ending") or {}).get("seconds", 0.0))}
+            "ed": float((spec.get("ending") or {}).get("seconds", 0.0)) + notice_seconds(spec)}
+
+
+def notice_seconds(spec: dict) -> float:
+    """ED の前のお知らせ画面の長さ（v70・無ければ 0）。曲の上では ED の一部として扱う。"""
+    n = spec.get("notice")
+    return float(n.get("seconds", 7.0)) if n else 0.0
 
 
 def _fmt(label: str) -> str:
@@ -140,9 +148,24 @@ def graph(audio: dict, tl: dict, total: float) -> tuple[list[str], str]:
             raise ValueError("この回の指定には ED がありません（ed_music は使えない）")
         st = total - e
         fi, fo = float(ed.get("fade_in", 1.0)), float(ed.get("fade_out", 3.0))
-        inputs += ["-stream_loop", "-1", "-ss", f"{float(ed.get('start', 0.0)):.3f}", "-t", f"{e:.3f}", "-i", ed["path"]]
-        g.append(f"[{n}:a]{_fmt('')},volume={float(ed.get('volume', 0.9))},afade=t=in:d={fi},"
-                 f"afade=t=out:st={max(0.0, e - fo):.3f}:d={fo},adelay={int(round(st * 1000))}:all=1[edm]")
+        lead = float(ed.get("lead", 0.0))
+        if lead and lead >= st - tl["body"]:
+            raise ValueError(f"ED の曲の先入れ {lead} 秒が本編より長い")
+        # 先入れ（v69・美麗さん）: ED の画面の lead 秒前、締めの言葉の途中から小さく入れ、画面の頭で元の大きさ。
+        # 曲の start 秒目が ED の画面の頭に来るように、曲は start - lead 秒目から鳴らす（足りなければ無音を前に置く）
+        s0 = float(ed.get("start", 0.0)) - lead
+        pad = max(0.0, -s0)
+        length = e + lead
+        inputs += ["-stream_loop", "-1", "-ss", f"{max(0.0, s0):.3f}", "-t", f"{length - pad:.3f}", "-i", ed["path"]]
+        env = ""
+        if lead:
+            low = 10 ** (float(ed.get("lead_db", -14.0)) / 20)
+            r = min(float(ed.get("rise", 2.0)), lead)
+            env = (f",volume='if(lt(t,{lead - r:.3f}),{low:.5f},if(lt(t,{lead:.3f}),"
+                   f"{low:.5f}+{1 - low:.5f}*(t-{lead - r:.3f})/{r:.3f},1))':eval=frame")
+        delay = f",adelay={round(pad * 1000)}:all=1" if pad else ""
+        g.append(f"[{n}:a]{_fmt('')}{delay},volume={float(ed.get('volume', 0.9))}{env},afade=t=in:d={fi},"
+                 f"afade=t=out:st={max(0.0, length - fo):.3f}:d={fo},adelay={int(round((st - lead) * 1000))}:all=1[edm]")
         mixes.append("[edm]")
         n += 1
     if mixes:

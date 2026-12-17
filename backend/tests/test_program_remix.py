@@ -11,6 +11,7 @@ from backend.program_package import remix
 
 SPEC = {"recording": "rec"}
 TL = {"program": 4.0, "body": 6.0}
+REAL_TIMELINE = remix.timeline
 
 
 def _ff(*args):
@@ -139,3 +140,38 @@ def test_ed_music_sits_only_on_the_ending(tmp_path, episode, tone, monkeypatch):
     assert inputs[inputs.index("b") - 2] == "3.000"     # BGM は本編 0〜3 秒（12 − 6 − 3）
     with pytest.raises(ValueError):
         remix.graph({"ed_music": {"path": "e"}}, TL, 12.0)
+
+
+def test_ed_music_can_start_quietly_under_the_closing_words(tmp_path, episode, tone, monkeypatch):
+    """第1回 v69（2026-11-26 美麗さん「EDは私の言葉の途中から」）: ED の画面（9 秒）の 2 秒前から -14dB で入れ、
+    画面の 0.5 秒前から上げて、画面の頭で元の大きさ。"""
+    tl = {**TL, "ed": 3.0}
+    monkeypatch.setattr(remix, "timeline", lambda spec: tl)
+    ed = {"path": str(tone(1000, "ed.m4a")), "volume": 0.5, "fade_in": 0.05, "fade_out": 0.5, "start": 2.0,
+          "lead": 2.0, "lead_db": -14.0, "rise": 0.5}
+    dst = remix.remix(SPEC, episode, {"ed_music": ed}, "v67", tmp_path / "out")
+    full = level(dst, 9.6, 11.0, band=1000)
+    low = level(dst, 7.2, 8.3, band=1000)
+    assert full > -40
+    assert -17 < low - full < -11                      # 締めの言葉の下では約 14dB 小さい
+    assert level(dst, 6.2, 6.8, band=1000) < low - 10  # 先入れより前には出ない
+
+
+def test_the_ed_screen_lands_on_the_song_start_even_with_a_lead():
+    """曲の start 秒目が ED の画面の頭に来る。先入れの分だけ曲を前から鳴らし、足りなければ無音を前に置く。"""
+    tl = {**TL, "ed": 20.0}
+    inputs, g = remix.graph({"ed_music": {"path": "e", "start": 25.0, "lead": 18.0}}, tl, 60.0)
+    assert inputs[inputs.index("-ss") + 1] == "7.000"   # 25 − 18
+    assert "adelay=22000" in g                          # 60 − 20 − 18 秒から鳴る
+    inputs, g = remix.graph({"ed_music": {"path": "e", "start": 5.0, "lead": 8.0}}, tl, 60.0)
+    assert inputs[inputs.index("-ss") + 1] == "0.000" and "adelay=3000:all=1,volume" in g
+    with pytest.raises(ValueError):                     # 本編より長い先入れは止める
+        remix.graph({"ed_music": {"path": "e", "lead": 40.0}}, tl, 60.0)
+
+
+def test_the_notice_screen_counts_as_part_of_the_ending_for_the_music(monkeypatch):
+    """お知らせ画面（v70・7 秒）は ED の前に入るので、曲の上では ED の一部（ED の曲はお知らせの頭で元の大きさ）。"""
+    monkeypatch.setattr(remix.ep, "program_length", lambda spec: 4.0)
+    monkeypatch.setattr(remix.ep, "op_length", lambda spec: 6.0)
+    assert REAL_TIMELINE({"ending": {"seconds": 20}})["ed"] == 20.0
+    assert REAL_TIMELINE({"ending": {"seconds": 20}, "notice": {"lines": ["a"]}})["ed"] == 27.0
