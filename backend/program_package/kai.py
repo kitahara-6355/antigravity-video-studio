@@ -283,8 +283,13 @@ def pre(folder: Path) -> dict:
     sub_path(folder, "pre").write_text(json.dumps(sc, ensure_ascii=False), encoding="utf-8")
     sub_path(folder, "pre_sheet").write_text(json.dumps(sh, ensure_ascii=False, separators=(",", ":")),
                                              encoding="utf-8")
+    # 決まりの点検。残った決まりは、直すか、直さない理由を通し読みの standards_ok（{"S08": "理由"}）に書く
+    excused = reading.get("standards_ok") or {}
+    failed = [r["id"] for r in edit_standards.failed(edit_standards.check(sc, edit_standards.load()))
+              if r["id"] not in excused]
+    log["standards_failed"] = failed
+    log["standards_ok"] = excused
     sub_path(folder, "pre_log").write_text(json.dumps(log, ensure_ascii=False, indent=1), encoding="utf-8")
-    failed = [r["id"] for r in edit_standards.failed(edit_standards.check(sc, edit_standards.load()))]
     return {"copied": copied, "need": "", "stats": log.get("stats") or {}, "standards_failed": failed,
             "flags": len(sh.get("flags") or []), "cuts": len(sh.get("cuts") or []), "asr": asr.is_file()}
 
@@ -636,6 +641,13 @@ def next_step(folder: Path, version: str = "v1") -> dict:
             return {"step": "pre", "why": f"通し読み（と聞き直しの答え {SUB['answers']}・あれば）と決まりを当てて、"
                                           "人に見せる字幕を作る",
                     "command": f"{kai} pre {f}"}
+        pre_log = sub_path(folder, "pre_log")
+        left = (json.loads(pre_log.read_text(encoding="utf-8")).get("standards_failed") or []) if pre_log.is_file() else []
+        if left:
+            return {"step": "pre_fix",
+                    "why": f"決まりの点検で残った: {'・'.join(left)}。通し読みで直すか、直さない理由を "
+                           f"{SUB['reading']} の standards_ok に書いて、もう一度",
+                    "command": f"{kai} pre {f}"}
         if not sub_path(folder, "marks").is_file() and not (folder / SUB_DIR / PACK_DIR / "review_pack.json").is_file():
             return {"step": "pack", "why": "字幕の確認の画面に渡す物（字幕を焼かない 360p の小分けと控え）を作って Drive に置く",
                     "command": f"{kai} pack {f} --parent <Drive の 40_完成/回 の id>"}
@@ -962,7 +974,8 @@ def main(argv: list[str] | None = None) -> int:
                 return 0
             print(f"仕上げました: {a.folder / SUB_DIR / SUB['pre']}（要確認 {got['flags']} か所・カットの候補 {got['cuts']}）")
             if got["standards_failed"]:
-                print("決まりの点検で残った: " + "・".join(got["standards_failed"]) + "（通し読みを直してもう一度）")
+                print("決まりの点検で残った: " + "・".join(got["standards_failed"])
+                      + f"（通し読みで直すか、直さない理由を {SUB['reading']} の standards_ok に書いてもう一度）")
                 return 1
             print("決まりの点検: 0 件")
             return 0
@@ -1037,9 +1050,10 @@ def main(argv: list[str] | None = None) -> int:
                 raise KaiError("ゲストの名前がありません（--guest か、回のフォルダに 台本.txt）")
             dst.write_text(json.dumps(spec, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
             print(f"作りました: {dst}")
-            gone = [n for n in missing(a.folder) if n != SPEC_NAME]
-            if gone:
-                print("次に置く物: " + "・".join(gone))
+            nx = next_step(a.folder)
+            print(f"次: {nx['why']}")
+            if nx["command"]:
+                print(nx["command"])
             return 0
         note = run(a.folder, a.version, a.music_dir or os.environ.get("AVS_MUSIC_DIR"))
     except KaiError as e:

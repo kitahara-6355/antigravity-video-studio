@@ -619,6 +619,12 @@ def test_kai_pre_は_job_の出力を写し_通し読みと決まりを当てて
     (f / "字幕" / "通し読み.json").write_text(json.dumps(reading, ensure_ascii=False), encoding="utf-8")
     got = kai.pre(f)
     assert got["copied"] == [] and got["flags"] == 0 and got["cuts"] >= 1 and got["standards_failed"] == []
+    (f / "字幕" / "仕上げの記録.json").write_text(json.dumps({"standards_failed": ["S08"]}), encoding="utf-8")
+    (f / "episode.json").write_text(json.dumps({"recording": "r"}), encoding="utf-8")
+    nx = kai.next_step(f)
+    assert nx["step"] == "pre_fix" and "S08" in nx["why"]
+    (f / "episode.json").unlink()
+    kai.pre(f)
     pre = json.loads((f / "字幕" / "仕上げた.subtitles.json").read_text(encoding="utf-8"))
     assert [s["text"] for s in pre["segments"]][1:] == ["上野雅巳先生です", "よろしくお願いします"]
     assert json.loads((f / "字幕" / "仕上げた_確認の控え.json").read_text(encoding="utf-8"))["overlay"] is True
