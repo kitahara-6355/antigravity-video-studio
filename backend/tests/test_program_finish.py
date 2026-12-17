@@ -562,6 +562,31 @@ def test_kai_chapters_は案を書き_chapters_txt_は上書きしない(tmp_pat
         kai.chapters_draft(f)
 
 
+def test_kai_lock_は確認の印を当てて素材に結び付けた固定を作る(tmp_path):
+    from backend.program_package import kai
+    f = tmp_path / "回"
+    f.mkdir()
+    side = {"ranges": [[0.0, 30.0]], "segments": [
+        {"start": 1.0, "end": 3.0, "text": "テイク1です"}, {"start": 5.0, "end": 8.0, "text": "書家の先生"},
+        {"start": 10.0, "end": 13.0, "text": "よろしく"}]}
+    (f / "pre.subtitles.json").write_text(json.dumps(side, ensure_ascii=False), encoding="utf-8")
+    marks = [{"cap": 0, "cut": True, "cutTo": 0, "state": "fixed"},
+             {"cap": 1, "fix": "書道家の先生", "state": "fixed"}]
+    with pytest.raises(kai.KaiError, match="raw.mp4"):
+        kai.lock(f, f / "pre.subtitles.json", marks)
+    (f / "raw.mp4").write_bytes(b"material")
+    with pytest.raises(kai.KaiError, match="合わない印"):
+        kai.lock(f, f / "pre.subtitles.json", [{"cap": 9, "fix": "x"}])
+    log = kai.lock(f, f / "pre.subtitles.json", marks)
+    got = json.loads((f / "lock.json").read_text(encoding="utf-8"))
+    assert log["fixed"] == [1] and len(log["cuts"]) == 1
+    assert [s["text"] for s in got["segments"]] == ["書道家の先生", "よろしく"]
+    assert got["segments"][0]["start"] < 5.0 and got["material"]["name"] == "raw.mp4"
+    with pytest.raises(kai.KaiError, match="上書きしない"):
+        kai.lock(f, f / "pre.subtitles.json", marks)
+    assert kai.next_step(f)["step"] == "init"  # 指定がまだ無い
+
+
 def test_kai_next_はフォルダの進み具合から次の1行を出す(tmp_path):
     from backend.program_package import kai
     f = tmp_path / "第3回"

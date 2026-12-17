@@ -9,6 +9,7 @@
 - ``run``: 字幕を焼く → 映像を見て地図を作る → 飾りの秒と置き場・黒い縁・OP の名場面を決め、テロップの候補を出す → 仕上げ（飾り・曲）→ 門。
   書き出す前に、声の大きさと色紙の切り出しの端を確かめる。
   門（頭・黒い縁・名前の出る秒・揮毫・字幕のずれ・色紙の端・第1回と照らす・テロップ・直した部分・品質）を全部通ったときだけ確認用を作る
+- ``lock``: 字幕の確認で選んだ印（直す字・切る所）を当てて、素材に結び付けた固定（lock.json）を作る
 - ``chapters``: 番組の型の章（大切にしている言葉・座右の銘・揮毫）の秒を字幕から入れたチャプター案
 - ``next``: 回のフォルダを見て、次に打つ1行を出す（どこまで済んだかを人が覚えなくてよい）
 - ``telops``: テロップを候補から決める（--take "頭=説明"）か、要らない理由を書く（--none）
@@ -187,6 +188,34 @@ def fix(folder: Path, fixes: list[dict], by: str, evidence: str) -> list[dict]:
         raise KaiError(str(e)) from e
     path.write_text(json.dumps(new, ensure_ascii=False, indent=1), encoding="utf-8")
     return new["amendments"][-1]["fixes"]
+
+
+def lock(folder: Path, sidecar: Path, marks: list[dict], run_id: str = "r1", label: str = "") -> dict:
+    """字幕の確認で選んだ印（直す字・切る所）を、仕上げた字幕に当てて、素材（raw.mp4）に結び付けた固定を作る。
+
+    書き出し直し（AI の呼び直し）をしない。印の形は確認の画面の「朱入れの印」（prereview.apply_marks が読む形）。
+    第2回は、この当てと固定づくりを手の Python と3行のコマンドでした（12-17）。lock.json は上書きしない。"""
+    sys.path.insert(0, str(ROOT / "backend"))
+    from subtitle_engine import edit_lock, prereview
+    raw = folder / NAMES["raw"]
+    if not raw.is_file():
+        raise KaiError(f"{NAMES['raw']} がまだありません（固定は素材に結び付ける）")
+    out = folder / NAMES["lock"]
+    if out.exists():
+        raise KaiError(f"{NAMES['lock']} はもうあります（上書きしない。後の直しは kai fix）")
+    side = json.loads(Path(sidecar).read_text(encoding="utf-8"))
+    n = len(side.get("segments") or [])
+    bad = [m for m in marks if not 0 <= int(m.get("cap", -1)) < n or int(m.get("cutTo", m.get("cap", 0))) >= n]
+    if bad:
+        raise KaiError(f"字幕の番号が字幕の数（{n} 枚）に合わない印が {len(bad)} つ（別の字幕の印では？）")
+    new, log = prereview.apply_marks(side, marks)
+    try:
+        made = edit_lock.make(new, raw, run=run_id, label=label or f"{run_id} 確認の印 {len(marks)} つ")
+    except edit_lock.LockError as e:
+        raise KaiError(str(e)) from e
+    out.write_text(json.dumps(made, ensure_ascii=False, indent=1), encoding="utf-8")
+    (folder / "lock.log.json").write_text(json.dumps(log, ensure_ascii=False, indent=1), encoding="utf-8")
+    return log
 
 
 def run(folder: Path, version: str, music_dir: str | None, *, burn=None, scan=None, finish=None,
@@ -425,8 +454,8 @@ def next_step(folder: Path, version: str = "v1") -> dict:
         return {"step": "raw", "why": "つないだ素材 raw.mp4 が無い。収録の raw を edit_job でつなぎ"
                 "（同じ中身は音で除く）、できた素材を raw.mp4 として置く", "command": ""}
     if not (folder / NAMES["lock"]).is_file():
-        return {"step": "lock", "why": "字幕の固定 lock.json が無い。字幕の確認（要確認の所だけ選ぶ）を済ませ、"
-                "承認した字幕から edit_lock make で作って lock.json として置く", "command": ""}
+        return {"step": "lock", "why": "字幕の固定 lock.json が無い。字幕の確認（要確認とカットの候補だけ選ぶ）の印を当てて作る",
+                "command": f"{kai} lock {f} --sidecar <仕上げた字幕>.subtitles.json --marks <確認の印>.json"}
     if not (folder / NAMES["package"]).is_file():
         if not (folder / CHAPTER_DRAFT).is_file():
             return {"step": "chapters", "why": "本編のチャプターがまだ無い。番組の型の章の秒を字幕から入れた案を作る",
@@ -615,6 +644,11 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("folder", type=Path)
     r.add_argument("--version", default="v1")
     r.add_argument("--music-dir")
+    lk = sub.add_parser("lock", help="字幕の確認の印を当てて固定（lock.json）を作る（書き出し直しをしない）")
+    lk.add_argument("folder", type=Path)
+    lk.add_argument("--sidecar", type=Path, required=True, help="人に見せる前に仕上げた字幕（*.subtitles.json）")
+    lk.add_argument("--marks", type=Path, help="確認の画面の印（json の配列）。無ければ印なし")
+    lk.add_argument("--run", default="r1")
     cp = sub.add_parser("chapters", help="番組の型の章（大切にしている言葉・座右の銘・揮毫）の秒を入れたチャプター案を作る")
     cp.add_argument("folder", type=Path)
     nx = sub.add_parser("next", help="回のフォルダを見て、次に打つ1行を出す（何も動かさない）")
@@ -641,6 +675,13 @@ def main(argv: list[str] | None = None) -> int:
     k.add_argument("--deadline", help="ショートを出し切る日（既定は公開の 14 日後）")
     a = p.parse_args(argv)
     try:
+        if a.cmd == "lock":
+            marks = json.loads(a.marks.read_text(encoding="utf-8")) if a.marks else []
+            got = lock(a.folder, a.sidecar, marks, a.run)
+            print(f"直した字幕 {len(got['fixed'])} 枚・切った所 {len(got['cuts'])} か所"
+                  f"（{got['seconds_before']:.0f} 秒 → {got['seconds_after']:.0f} 秒）")
+            print(f"固定しました: {a.folder / NAMES['lock']}")
+            return 0
         if a.cmd == "chapters":
             from backend.program_package import chapters as ch
             for t, x in chapters_draft(a.folder):
