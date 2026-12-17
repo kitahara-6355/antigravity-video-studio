@@ -330,6 +330,67 @@ def _kai_folder(tmp_path):
     return f
 
 
+def _ran(f, *, passed=True):
+    """run が終わった回のフォルダ（門を通った控え・本編・貼り付け用）。"""
+    from backend.program_package import description, kai
+    out = f / "out"
+    out.mkdir()
+    final = video(out / "20270110_山田太郎_v1.mp4", 3)
+    note = {"file": final.name, **({"review": "確認用.mp4"} if passed else {"review_withheld": ["品質ゲート（実測）"]})}
+    (out / "20270110_山田太郎_v1_仕上げの控え.json").write_text(json.dumps(note, ensure_ascii=False), encoding="utf-8")
+    spec = json.loads((f / kai.SPEC_NAME).read_text(encoding="utf-8"))
+    spec["post"].update(title="山田太郎先生と語る", summary="病院の話", intro="市立病院の院長")
+    (f / kai.SPEC_NAME).write_text(json.dumps(spec, ensure_ascii=False), encoding="utf-8")
+    (out / "本編_貼り付け用.txt").write_text(description.for_folder(f, 3.0)["text"], encoding="utf-8")
+    return final
+
+
+def test_package_は門を通った版から公開用の一式と投稿の表を作り何も上げない(tmp_path):
+    """第2回は本編・貼り付け用・ショート・サムネを手で 公開用 に写し、投稿の表を手で作った（pc_commands の最後）。"""
+    from datetime import datetime, timedelta, timezone
+
+    from backend.program_package import kai
+    f = _kai_folder(tmp_path)
+    _ran(f)
+    shorts = f / "solo" / "render" / "投稿用"
+    shorts.mkdir(parents=True)
+    video(shorts / "S1.mp4", 1)
+    (shorts / "投稿文.txt").write_text("■ 01 S1.mp4\n【タイトル】\n人と喋るのが好き\n【説明】\n院長の話 #美麗の書道対談\n",
+                                       encoding="utf-8")
+    (f / "サムネ.png").write_bytes(b"png")
+    got = kai.package(f, "v1", datetime(2099, 2, 20, 20, 0, tzinfo=timezone(timedelta(hours=9))))
+    pub = f / "公開用"
+    assert (pub / "20270110_山田太郎_v1_投稿用.mp4").is_file() and (pub / "S1.mp4").is_file()
+    assert (pub / "本編_貼り付け用_20270110_山田太郎.txt").is_file() and (pub / "サムネ.png").is_file()
+    assert got["items"] == 2 and got["deadline"] == "2099-03-06"
+    table = (pub / "投稿の表.md").read_text(encoding="utf-8")
+    assert "山田太郎先生と語る" in table and "人と喋るのが好き" in table and "--yes" in table
+    assert not [x for x in got["problems"] if "サムネ" in x or "ショート" in x]
+
+
+def test_package_は門を通らない版を投稿の表にしない(tmp_path):
+    from datetime import datetime, timedelta, timezone
+
+    from backend.program_package import kai
+    f = _kai_folder(tmp_path)
+    _ran(f, passed=False)
+    with pytest.raises(kai.KaiError, match="門を通っていない"):
+        kai.package(f, "v1", datetime(2099, 2, 20, 20, 0, tzinfo=timezone(timedelta(hours=9))))
+    assert not (f / "公開用").exists()
+
+
+def test_package_はサムネとショートが無ければ直す所に出す(tmp_path):
+    from datetime import datetime, timedelta, timezone
+
+    from backend.program_package import kai
+    f = _kai_folder(tmp_path)
+    _ran(f)
+    got = kai.package(f, "v1", datetime(2099, 2, 20, 20, 0, tzinfo=timezone(timedelta(hours=9))))
+    assert got["items"] == 1
+    assert any("サムネ" in x for x in got["problems"]) and any("ショート" in x for x in got["problems"])
+    assert kai.main(["package", str(f), "--main-at", "2099-02-20T20:00"]) == 2
+
+
 def _no_heads(monkeypatch):
     import numpy as np
 

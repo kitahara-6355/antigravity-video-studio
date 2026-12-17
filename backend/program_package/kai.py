@@ -1,4 +1,4 @@
-"""1人でカンタン自動編集の入口: 回のフォルダ1つと、2つのコマンドで本編を通す（AI なし・0円・2026-12-18）。
+"""1人でカンタン自動編集の入口: 回のフォルダ1つと、3つのコマンドで本編を通す（AI なし・0円・2026-12-18）。
 
 第2回（上野回）は、白紙の下書きから回の指定を作り、40 行の手のコマンドで書き出した。第1回で決めたこと
 （美麗さんの名前の高さ、ゲストの名前を出す秒、黒い縁、揮毫中は切らない、曲）が抜けたまま確認用になった
@@ -7,7 +7,9 @@
 - ``init``: 番組の型（program の episode_defaults ＝第1回の決め事）から回の指定を作る。人が書くのはゲストの
   名前・肩書き・見出しだけ（台本.txt を置けば、名前・肩書き・揮毫の言葉は台本から写す）。秒や置き場は空のまま（run が映像と字幕から決める）
 - ``run``: 字幕を焼く → 映像を見て地図を作る → 飾りの秒と置き場・黒い縁・OP の名場面を決め、テロップの候補を出す → 仕上げ（飾り・曲）→ 門。
-  門（頭・黒い縁・名前の出る秒・揮毫・字幕のずれ・第1回と照らす・テロップ・直した部分・品質）を全部通ったときだけ確認用を作る
+  書き出す前に、声の大きさと色紙の切り出しの端を確かめる。
+  門（頭・黒い縁・名前の出る秒・揮毫・字幕のずれ・色紙の端・第1回と照らす・テロップ・直した部分・品質）を全部通ったときだけ確認用を作る
+- ``package``: 門を通った版から 公開用/（本編の投稿用・貼り付け用・ショート・サムネ）と投稿の表を作る。何も上げない
 
 回のフォルダの決まった名前（人が置くのは raw.mp4・lock.json・chapters.txt の3つ）::
 
@@ -21,6 +23,9 @@
     台本.txt       当日手持ち台本（あれば・台本.pdf も可）。init がゲストの名前・肩書き・揮毫の言葉を写し、
                    run が台本の言葉の字幕に無い物（聞き違いの見込み）を知らせる
     直した/        人が直した部分（美麗さんの顔の補正など・あれば）。投稿用の版の同じ所に音で合わせて重ねる
+    サムネ.png     決めたサムネ（あれば）。package が本編のサムネにする
+    solo/render/投稿用/  ショートの一式（solo_finish render が作る・あれば）。package が 公開用 に並べる
+    公開用/        package が作る（投稿の表.md も）
 
 使い方（リポジトリ直下で）::
 
@@ -28,6 +33,7 @@
         --guest 山田太郎 --lines 肩書き1 --lines 肩書き2 --tag 見出し
     python -m backend.program_package.kai init 回のフォルダ --recording ... --episode 第3回 --tag 見出し   # 台本.txt から
     python -m backend.program_package.kai run 回のフォルダ --music-dir 曲の置き場 [--version v1]
+    python -m backend.program_package.kai package 回のフォルダ --main-at 2027-02-20T20:00 [--version v1]
 
 終了コード: 0 = 確認用までできた、2 = 門で止めた（確認用は作らない・何が止めたかを出す）、1 = 作れなかった。
 """
@@ -36,8 +42,10 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shutil
 import subprocess
 import sys
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -234,6 +242,82 @@ def _post(folder: Path, note: dict) -> dict:
     return {"file": out.name, "problems": r["problems"]}
 
 
+PUBLISH_DIR = "公開用"
+SHORTS_DIR = Path("solo") / "render" / "投稿用"
+THUMB_NAMES = ("サムネ.png", "サムネ.jpg")
+SHORTS_DAYS = 14  # ショートを出し切るまでの既定の日数（第2回: 12/27 → 1/10）
+
+
+def _place(src: Path, dst: Path) -> None:
+    """大きな mp4 は同じ所に二つ作らない（同じドライブならリンク、だめなら写す）。"""
+    if dst.exists():
+        dst.unlink()
+    try:
+        os.link(src, dst)
+    except OSError:
+        shutil.copy2(src, dst)
+
+
+def package(folder: Path, version: str, main_at: datetime, deadline: date | None = None) -> dict:
+    """門を通った版から、投稿の一式（公開用/）と投稿の表を作る。何も上げない。
+
+    第2回は本編・貼り付け用・ショート・サムネを手で 公開用 に写し、youtube_publish plan を手で打った
+    （pc_commands の最後の 8 行）。ここでは run の控えと回のフォルダから同じ物を作る。"""
+    from backend import youtube_publish as yp
+    spec = json.loads((folder / SPEC_NAME).read_text(encoding="utf-8"))
+    rec = spec["recording"]
+    note_path = folder / "out" / f"{rec}_{version}_仕上げの控え.json"
+    if not note_path.is_file():
+        raise KaiError(f"{version} の仕上げの控えがありません（先に run）: {note_path.name}")
+    note = json.loads(note_path.read_text(encoding="utf-8"))
+    if not note.get("review"):
+        raise KaiError("門を通っていない版は投稿の表にしない: " + "・".join(note.get("review_withheld") or ["確認用なし"]))
+    final = folder / "out" / note["file"]
+    paste = folder / "out" / "本編_貼り付け用.txt"
+    for f in (final, paste):
+        if not f.is_file():
+            raise KaiError(f"run で作った物がありません: {f.name}")
+    dst = folder / PUBLISH_DIR
+    dst.mkdir(exist_ok=True)
+    main_name = f"{rec}_{version}_投稿用.mp4"
+    _place(final, dst / main_name)
+    for old in dst.glob("本編_貼り付け用_*.txt"):
+        old.unlink()
+    shutil.copy2(paste, dst / f"本編_貼り付け用_{rec}.txt")
+    steps = [f"本編 {main_name}", f"貼り付け用 本編_貼り付け用_{rec}.txt"]
+    shorts = folder / SHORTS_DIR
+    if shorts.is_dir():
+        got = [f for f in sorted(shorts.iterdir()) if f.is_file()]
+        for f in got:
+            (_place if f.suffix == ".mp4" else shutil.copy2)(f, dst / f.name)
+        steps.append(f"ショートの一式 {len(got)} 個（{SHORTS_DIR.as_posix()}）")
+    thumb = next((n for n in THUMB_NAMES if (folder / n).is_file()), None)
+    if thumb:
+        shutil.copy2(folder / thumb, dst / thumb)
+        steps.append(f"サムネ {thumb}")
+    if main_at.tzinfo is None:
+        main_at = main_at.replace(tzinfo=yp.JST)
+    deadline = deadline or (main_at.astimezone(yp.JST) + timedelta(days=SHORTS_DAYS)).date()
+    try:
+        items = yp.build_plan(dst, main_at=main_at, deadline=deadline, main=main_name, thumb=thumb)
+    except yp.PublishError as e:
+        raise KaiError(str(e)) from e
+    problems = yp.validate(items, dst)
+    if not thumb:
+        problems.append(f"本編のサムネがありません（回のフォルダに {THUMB_NAMES[0]} を置く）")
+    if not shorts.is_dir():
+        problems.append(f"ショートがまだありません（{SHORTS_DIR.as_posix()}。本編だけ先に予約もできる）")
+    from backend.program_package import compare, description
+    problems += description.for_folder(folder, compare.probe(final)["duration"])["problems"]
+    table = yp.render_plan(items, yp.load_log(dst))
+    text = (f"# 投稿の表（下書き・{version}）\n\n{table}\n\nショートは {deadline} までに出し切る。\n"
+            + ("\n## 上げる前に直す所\n" + "".join(f"- {x}\n" for x in problems) if problems else "\n直す所はありません。\n")
+            + "\n北原さんの OK の後に `python -m backend.youtube_publish run 公開用 --main-at ... --deadline ... --yes`。\n")
+    (dst / "投稿の表.md").write_text(text, encoding="utf-8")
+    return {"folder": str(dst), "items": len(items), "steps": steps, "problems": problems, "table": table,
+            "deadline": deadline.isoformat()}
+
+
 def script_of(folder: Path) -> dict | None:
     """回のフォルダの台本（あれば）を読んだ形。読めなければ KaiError。"""
     from backend.program_package import script
@@ -303,8 +387,23 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("folder", type=Path)
     r.add_argument("--version", default="v1")
     r.add_argument("--music-dir")
+    k = sub.add_parser("package", help="門を通った版から 公開用/ と投稿の表を作る（上げない）")
+    k.add_argument("folder", type=Path)
+    k.add_argument("--version", default="v1")
+    k.add_argument("--main-at", required=True, help="本編の公開日時（JST）例 2027-02-20T20:00")
+    k.add_argument("--deadline", help="ショートを出し切る日（既定は公開の 14 日後）")
     a = p.parse_args(argv)
     try:
+        if a.cmd == "package":
+            got = package(a.folder, a.version, datetime.fromisoformat(a.main_at),
+                          date.fromisoformat(a.deadline) if a.deadline else None)
+            for x in got["steps"]:
+                print("置いた: " + x)
+            print(got["table"])
+            for x in got["problems"]:
+                print("❌ " + x)
+            print(f"投稿の表: {Path(got['folder']) / '投稿の表.md'}（何も上げていません）")
+            return 2 if got["problems"] else 0
         if a.cmd == "init":
             a.folder.mkdir(parents=True, exist_ok=True)
             dst = a.folder / SPEC_NAME

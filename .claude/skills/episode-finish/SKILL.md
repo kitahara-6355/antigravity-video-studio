@@ -20,6 +20,7 @@ description: 目視OKの対談の完成版に、番組の飾り（番組 OP・�
 ```
 python -m backend.program_package.kai init 回のフォルダ --recording <収録ID> --episode 第3回 --tag 見出し
 python -m backend.program_package.kai run 回のフォルダ --music-dir 曲の置き場
+python -m backend.program_package.kai package 回のフォルダ --main-at 2027-02-20T20:00   # 門を通った版から 公開用/ と投稿の表（上げない）
 ```
 
 | 人が置く物 | 道具が決める物 |
@@ -27,6 +28,7 @@ python -m backend.program_package.kai run 回のフォルダ --music-dir 曲の�
 | `raw.mp4`（edit_job の join が同じ中身の素材を音で除いてつなぐ）・`lock.json`・`chapters.txt` | 名前のポップの秒（名前を呼び終えた後の二人の画）・置き場（頭を避ける）・黒い縁と章の見出しの左右・色紙の切り出し |
 | `台本.txt`（あれば。ゲストの名前・肩書き・揮毫の言葉を写す。字幕に無い台本の言葉を知らせる） | OP の名場面3つ（つかみ→書いている所→見せる所） |
 | `直した/`（美麗さんが直した部分。あれば） | テロップの候補（人が `telops` に移すか、`telops_none` に理由を書くまで確認用を作らない） |
+| `サムネ.png`（決めたサムネ）・`solo/render/投稿用/`（ショートの一式。あれば） | 公開用/ の一式（`<収録ID>_<版>_投稿用.mp4`・貼り付け用・ショート・サムネ）と `投稿の表.md`（ショートは公開の 14 日後までに出し切る並び） |
 | `episode.json` の `post`（題・要約・紹介。概要欄の回の所） | 概要欄の貼り付け用 `out/本編_貼り付け用.txt`（番組の型・チャプター・曲のクレジット・プレゼント） |
 
 書き出す前に止める物: 声の大きさが品質の表の線（program_quality.json の loudness_lufs）の外、色紙の切り出しの端に背景・縁の線・指（線は内へ詰めて直す。直らなければ人に返す）、置き場や秒を決められない飾り。
