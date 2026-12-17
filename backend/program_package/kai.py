@@ -144,8 +144,11 @@ def run(folder: Path, version: str, music_dir: str | None, *, burn=None, scan=No
             spec["shikishi"] = pick
             spec_path.write_text(json.dumps(spec, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
             placed["changes"].append(f"色紙のコマと切り出し: {pick['at']} 秒 {pick['crop']}（{pick['note']}）")
+        elif spec.get("thumbnail"):
+            notices.append("色紙: 書いた色紙が映るコマが見つからない（サムネの指定の色紙を使う）")
         else:
-            notices.append("色紙: 書いた色紙が映るコマが見つからない（サムネと ED の色紙は人が決める）")
+            placed["unplaced"].append("色紙: 書いた色紙が映るコマが見つからない（OP の最後と ED の色紙。"
+                                      "shikishi に at（本編の秒）と crop（raw の画素）を書く）")
     if not (spec.get("opening") or {}).get("cuts"):
         from backend.program_package import highlights
         h = highlights.propose(lock)
@@ -279,6 +282,9 @@ def main(argv: list[str] | None = None) -> int:
         note = run(a.folder, a.version, a.music_dir or os.environ.get("AVS_MUSIC_DIR"))
     except KaiError as e:
         print(f"止めました: {e}", file=sys.stderr)
+        return 1
+    except RuntimeError as e:  # 曲の置き場・素材が読めないなど（道具ごとの理由をそのまま出す）
+        print(f"止めました: {type(e).__name__}: {e}", file=sys.stderr)
         return 1
     for c in note["kai"]["placed"]:
         print("決めた: " + c)

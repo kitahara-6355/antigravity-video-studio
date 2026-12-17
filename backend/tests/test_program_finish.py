@@ -321,6 +321,7 @@ def _kai_folder(tmp_path):
     (f / "lock.json").write_text(json.dumps(lock, ensure_ascii=False), encoding="utf-8")
     (f / "chapters.txt").write_text("0:00 オープニング\n1:00 二人の話\n4:00 エンディング\n", encoding="utf-8")
     spec = kai.init("20270110_山田太郎", "第3回", "山田太郎", ["市立病院 院長"], "院長")
+    spec["shikishi"] = {"at": 310.0, "crop": [400, 100, 800, 600], "note": "試験（地図に色紙が無いので決めておく）"}
     (f / "episode.json").write_text(json.dumps(spec, ensure_ascii=False), encoding="utf-8")
     return f
 
@@ -357,6 +358,21 @@ def test_run_は字幕と地図から秒を決めて仕上げに渡す(tmp_path,
     assert guest["at"] == 12.2 and "名前を呼び終えた後" in guest["at_note"]  # 指定に書き戻す（次の run も同じ）
     assert seen["spec"]["lock"] == str(f / "lock.json") and seen["spec"]["program"].endswith("美麗の書道対談.json")
     assert seen["kw"]["review"] is True and seen["kw"]["map_path"] == str(f / "map.json")
+
+
+def test_run_は色紙が見つからなければ書き出す前に人に返す(tmp_path, monkeypatch):
+    """色紙が決まらないまま書き出すと、OP の最後と ED の絵が作れずに途中で落ちた（12-18 の通しの試し）。"""
+    from backend.program_package import kai, vision
+    f = _kai_folder(tmp_path)
+    spec = json.loads((f / "episode.json").read_text(encoding="utf-8"))
+    del spec["shikishi"]
+    (f / "episode.json").write_text(json.dumps(spec, ensure_ascii=False), encoding="utf-8")
+    _no_heads(monkeypatch)
+    with pytest.raises(kai.KaiError, match="色紙"):
+        kai.run(f, "v1", None, burn=lambda lock, raw, out: Path(out).write_bytes(b"b"),
+                scan=lambda video, progress=False: {"version": vision.MAP_VERSION, "video": "body.mp4",
+                                                    "fps": 2.0, "frames": []},
+                finish=lambda *a, **k: pytest.fail("書き出しまで進んだ"))
 
 
 def test_run_は置く物が無ければ書き出す前に止まる(tmp_path):
