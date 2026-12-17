@@ -45,6 +45,61 @@ def problems(chapters: list[tuple[int, str]], duration: float) -> list[str]:
     return out
 
 
+LEAD = re.compile(r"^(はい|じゃあ|では|それでは|さて|今日は|ここで)")
+LEAD_BACK = 15.0   # 話の頭の言葉（はい・じゃあ・今日は など）を、目印の字幕から何秒さかのぼって探すか
+ASK_BEFORE = 300.0  # 揮毫の頼みの何秒前までを「大切にしている言葉」の前置きと見るか
+
+
+def stamp(t: float) -> str:
+    t = int(t)
+    return f"{t // 3600}:{t % 3600 // 60:02d}:{t % 60:02d}" if t >= 3600 else f"{t // 60}:{t % 60:02d}"
+
+
+def _head(segs: list[dict], i: int) -> float:
+    """目印の字幕 i から、話の頭（はい・じゃあ・今日は…で始まる字幕）までさかのぼる。無ければ目印そのもの。"""
+    at = float(segs[i]["start"])
+    for j in range(i - 1, -1, -1):
+        st = float(segs[j]["start"])
+        if at - st > LEAD_BACK:
+            break
+        if LEAD.match(str(segs[j].get("text", "")).replace("\n", "")):
+            return st
+    return at
+
+
+def skeleton(segments: list[dict], word: str = "", word_kind: str = "") -> list[tuple[float, str]]:
+    """番組の型で毎回ある章（オープニング・大切にしている言葉・座右の銘・揮毫）の秒を、字幕から出す。
+
+    第1回・第2回の人の章と同じ所に立つ（第2回は 4 つとも秒が同じ）。話題の章は字幕を読んで人か Claude が足す
+    （program-package）。エンディングは ED の頭の秒なので、ここでは出さない。"""
+    from backend.program_package import kigou
+    out: list[tuple[float, str]] = [(0.0, "オープニング・ゲスト紹介")]
+    segs = [s for s in segments if "start" in s]
+    spans, _ = kigou.find_spans(segs)
+    if not spans:
+        return out
+    ask = spans[0]["from"]
+    ai = next((i for i, s in enumerate(segs) if str(s.get("text", "")).replace("\n", "") == ask), None)
+    if ai is None:
+        return out
+    ask_at = float(segs[ai]["start"])
+    first = next((i for i, s in enumerate(segs) if ask_at - ASK_BEFORE <= float(s["start"]) < ask_at - 30
+                  and kigou.REQUEST.search(str(s.get("text", "")))), None)
+    if first is not None:
+        out.append((_head(segs, first), f"大切にしている言葉「{word}」" if word else "大切にしている言葉を書いていただく"))
+    if word_kind == "座右の銘" and word:
+        mi = next((i for i, s in enumerate(segs) if ask_at - ASK_BEFORE <= float(s["start"]) < ask_at
+                   and "座右の銘" in str(s.get("text", ""))), None)
+        if mi is not None:
+            out.append((_head(segs, mi), f"座右の銘は「{word}」"))
+    k = ai
+    if word:  # 頼みの直前に言葉を言っていれば、そこから（第2回「その先生の気持ちを込めた『一生懸命』という字を」）
+        k = next((j for j in range(ai - 1, -1, -1) if ask_at - float(segs[j]["start"]) <= 10
+                  and word in str(segs[j].get("text", ""))), ai)
+    out.append((float(segs[k]["start"]), f"揮毫「{word}」" if word else "揮毫"))
+    return sorted(set(out))
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description="チャプターが YouTube の決まりに合うか")
     p.add_argument("text")

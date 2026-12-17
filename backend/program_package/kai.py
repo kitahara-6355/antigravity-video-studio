@@ -9,6 +9,7 @@
 - ``run``: 字幕を焼く → 映像を見て地図を作る → 飾りの秒と置き場・黒い縁・OP の名場面を決め、テロップの候補を出す → 仕上げ（飾り・曲）→ 門。
   書き出す前に、声の大きさと色紙の切り出しの端を確かめる。
   門（頭・黒い縁・名前の出る秒・揮毫・字幕のずれ・色紙の端・第1回と照らす・テロップ・直した部分・品質）を全部通ったときだけ確認用を作る
+- ``chapters``: 番組の型の章（大切にしている言葉・座右の銘・揮毫）の秒を字幕から入れたチャプター案
 - ``next``: 回のフォルダを見て、次に打つ1行を出す（どこまで済んだかを人が覚えなくてよい）
 - ``telops``: テロップを候補から決める（--take "頭=説明"）か、要らない理由を書く（--none）
 - ``fix``: 字幕の直し（秒・違う字・正しい字・決めた人・証拠）を固定に入れる。固定が変われば run が焼き直す
@@ -427,8 +428,11 @@ def next_step(folder: Path, version: str = "v1") -> dict:
         return {"step": "lock", "why": "字幕の固定 lock.json が無い。字幕の確認（要確認の所だけ選ぶ）を済ませ、"
                 "承認した字幕から edit_lock make で作って lock.json として置く", "command": ""}
     if not (folder / NAMES["package"]).is_file():
-        return {"step": "chapters", "why": "本編のチャプター chapters.txt が無い（0:00 から3つ以上、"
-                "どれも10秒以上。chapters の門で確かめる）", "command": ""}
+        if not (folder / CHAPTER_DRAFT).is_file():
+            return {"step": "chapters", "why": "本編のチャプターがまだ無い。番組の型の章の秒を字幕から入れた案を作る",
+                    "command": f"{kai} chapters {f}"}
+        return {"step": "chapters_fill", "why": f"{CHAPTER_DRAFT} に話題の章を足し、{NAMES['package']} として保存する",
+                "command": ""}
     rec = spec.get("recording", "")
     note_path = folder / "out" / f"{rec}_{version}_仕上げの控え.json"
     reviewed = note_path.is_file() and json.loads(note_path.read_text(encoding="utf-8")).get("review")
@@ -452,6 +456,32 @@ def next_step(folder: Path, version: str = "v1") -> dict:
         return {"step": "package", "why": "公開用フォルダと投稿の表がまだ無い（何も上げない）",
                 "command": f"{kai} package {f} --version {version} --main-at <公開日時 例 2027-02-20T20:00>"}
     return {"step": "done", "why": "投稿の表まで済んでいる。表を見て、予約は人が決める", "command": ""}
+
+
+CHAPTER_DRAFT = "チャプター案.txt"
+
+
+def chapters_draft(folder: Path) -> list[tuple[float, str]]:
+    """固定の字幕から、番組の型の章（オープニング・大切にしている言葉・座右の銘・揮毫）の秒を入れた案を書く。
+
+    話題の章は、字幕を読んで足す（program-package の決まり: 話題の変わり目・字幕の時刻）。
+    できたら chapters.txt として置く。chapters.txt は上書きしない。"""
+    from backend.program_package import chapters as ch
+    if (folder / NAMES["package"]).is_file():
+        raise KaiError(f"{NAMES['package']} はもうあります（上書きしない）")
+    lock_path = folder / NAMES["lock"]
+    if not lock_path.is_file():
+        raise KaiError(f"{NAMES['lock']} がまだありません（字幕の固定の後に作る）")
+    spec_path = folder / SPEC_NAME
+    post = (json.loads(spec_path.read_text(encoding="utf-8")).get("post") or {}) if spec_path.is_file() else {}
+    lock = json.loads(lock_path.read_text(encoding="utf-8"))
+    got = ch.skeleton(lock.get("segments") or [], post.get("word", ""), post.get("word_kind", ""))
+    lines = [f"{ch.stamp(t)} {x}" for t, x in got]
+    note = ["# 番組の型の章は字幕から秒を入れた（第2回の人の章と同じ所に立つ）。",
+            "# 話題の章を、字幕を読んで2〜3分おきに足す。最後に エンディング（ED の頭の秒）。",
+            f"# できたら # の行を消して {NAMES['package']} として保存する（chapters の門が 0:00・3つ以上・10秒以上を確かめる）。"]
+    (folder / CHAPTER_DRAFT).write_text("\n".join(note + lines) + "\n", encoding="utf-8")
+    return got
 
 
 THUMB_SPEC = "thumbnail.json"
@@ -585,6 +615,8 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("folder", type=Path)
     r.add_argument("--version", default="v1")
     r.add_argument("--music-dir")
+    cp = sub.add_parser("chapters", help="番組の型の章（大切にしている言葉・座右の銘・揮毫）の秒を入れたチャプター案を作る")
+    cp.add_argument("folder", type=Path)
     nx = sub.add_parser("next", help="回のフォルダを見て、次に打つ1行を出す（何も動かさない）")
     nx.add_argument("folder", type=Path)
     nx.add_argument("--version", default="v1")
@@ -609,6 +641,12 @@ def main(argv: list[str] | None = None) -> int:
     k.add_argument("--deadline", help="ショートを出し切る日（既定は公開の 14 日後）")
     a = p.parse_args(argv)
     try:
+        if a.cmd == "chapters":
+            from backend.program_package import chapters as ch
+            for t, x in chapters_draft(a.folder):
+                print(f"{ch.stamp(t)} {x}")
+            print(f"案: {a.folder / CHAPTER_DRAFT}（話題の章を足して {NAMES['package']} に）")
+            return 0
         if a.cmd == "next":
             got = next_step(a.folder, a.version)
             print(f"次: {got['why']}")

@@ -523,6 +523,45 @@ def test_字幕を直せば次の_run_が焼き直し区間が変われば地図
         kai.fix(f, [{"at": 100.0, "from": "無い字", "to": "x"}], "北原", "試験")
 
 
+def _talk(rows):
+    return [{"start": float(a), "end": float(a) + 3.0, "text": t} for a, t in rows]
+
+
+def test_chapters_skeleton_は番組の型の章を話の頭から立てる():
+    from backend.program_package import chapters as ch
+    segs = _talk([(10, "今日のお客さまです"), (300, "それは確かです"), (301, "よろしくお願いします"),
+                  (303, "はい じゃあここで"), (306, "みなさんに"), (309, "言葉を書いていただく"),
+                  (370, "ふだんは書かない"), (373, "今日は考えてきてもらったんですよね"), (376, "座右の銘というか"),
+                  (430, "分かりました"), (432, "その思いを込めた「前進」という字を"), (435, "書いていただきたいと思います"),
+                  (500, "書きました"), (520, "ありがとうございました")])
+    got = ch.skeleton(segs, "前進", "座右の銘")
+    assert [(ch.stamp(t), x) for t, x in got] == [
+        ("0:00", "オープニング・ゲスト紹介"), ("5:03", "大切にしている言葉「前進」"),
+        ("6:13", "座右の銘は「前進」"), ("7:12", "揮毫「前進」")]
+    assert ch.skeleton(segs)[-1] == (435.0, "揮毫")          # 言葉が無ければ頼みの所
+    assert ch.skeleton(_talk([(5, "こんにちは")])) == [(0.0, "オープニング・ゲスト紹介")]
+
+
+def test_kai_chapters_は案を書き_chapters_txt_は上書きしない(tmp_path):
+    from backend.program_package import kai
+    f = tmp_path / "回"
+    f.mkdir()
+    (f / "episode.json").write_text(json.dumps({"recording": "r", "post": {"word": "前進", "word_kind": ""}}),
+                                    encoding="utf-8")
+    with pytest.raises(kai.KaiError, match="lock.json"):
+        kai.chapters_draft(f)
+    (f / "lock.json").write_text(json.dumps({"segments": _talk(
+        [(300, "言葉を書いていただく"), (432, "「前進」という字を"), (435, "書いていただきたいと思います"),
+         (500, "書きました")])}), encoding="utf-8")
+    got = kai.chapters_draft(f)
+    assert got[-1] == (432.0, "揮毫「前進」") and (300.0, "大切にしている言葉「前進」") in got
+    text = (f / "チャプター案.txt").read_text(encoding="utf-8")
+    assert "7:12 揮毫「前進」" in text
+    (f / "chapters.txt").write_text("x", encoding="utf-8")
+    with pytest.raises(kai.KaiError, match="上書きしない"):
+        kai.chapters_draft(f)
+
+
 def test_kai_next_はフォルダの進み具合から次の1行を出す(tmp_path):
     from backend.program_package import kai
     f = tmp_path / "第3回"
@@ -534,6 +573,8 @@ def test_kai_next_はフォルダの進み具合から次の1行を出す(tmp_pa
     assert kai.next_step(f)["step"] == "lock"
     (f / "lock.json").write_text("{}", encoding="utf-8")
     assert kai.next_step(f)["step"] == "chapters"
+    (f / "チャプター案.txt").write_text("0:00 オープニング・ゲスト紹介\n", encoding="utf-8")
+    assert kai.next_step(f)["step"] == "chapters_fill"
     (f / "chapters.txt").write_text("0:00 はじめ\n", encoding="utf-8")
     assert kai.next_step(f)["step"] == "run"
     (f / "episode.json").write_text(json.dumps({"recording": "r3", "telop_candidates": [
