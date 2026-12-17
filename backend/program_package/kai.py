@@ -130,7 +130,7 @@ def voice_level(source: str, measure=None) -> tuple[float | None, str]:
 
 
 def run(folder: Path, version: str, music_dir: str | None, *, burn=None, scan=None, finish=None,
-        level=None) -> dict:
+        level=None, grab=None) -> dict:
     """回を通す。返り値は仕上げの控え（finish の note）に、place の変更を足したもの。"""
     from backend.program_package import finish as fin
     from backend.program_package import vision
@@ -160,8 +160,13 @@ def run(folder: Path, version: str, music_dir: str | None, *, burn=None, scan=No
         spec_path.write_text(json.dumps(spec, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     notices = []
     if not spec.get("shikishi"):
-        pick = _shikishi(m, lock, r["raw"])
-        if pick:
+        pick = _shikishi(m, lock, r["raw"], r["lock"], grab)
+        if pick and pick.get("problems") and spec.get("thumbnail"):
+            notices.append("色紙: 切り出しの端が直らない（" + "・".join(pick["problems"]) + "）。サムネの指定の色紙を使う")
+        elif pick and pick.get("problems"):
+            placed["unplaced"].append("色紙: 切り出しの端が直らない（" + "・".join(pick["problems"]) +
+                                      "）。shikishi に別の at（本編の秒）と crop（raw の画素）を書く")
+        elif pick:
             spec["shikishi"] = pick
             spec_path.write_text(json.dumps(spec, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
             placed["changes"].append(f"色紙のコマと切り出し: {pick['at']} 秒 {pick['crop']}（{pick['note']}）")
@@ -249,8 +254,11 @@ def patches_in(folder: Path) -> list[dict]:
     return [{"file": f"{PATCH_DIR}/{f.name}"} for f in sorted(d.iterdir()) if f.suffix.lower() in CLIPS]
 
 
-def _shikishi(m: dict, lock: dict, raw: str) -> dict | None:
-    """書いた色紙のコマと切り出し（raw の画素）。揮毫の門の「書きました」の後を選ぶ。"""
+def _shikishi(m: dict, lock: dict, raw: str, lock_path: str = "", grab=None) -> dict | None:
+    """書いた色紙のコマと切り出し（raw の画素）。揮毫の門の「書きました」の後を選ぶ。
+
+    切り出しの端に背景や縁の線が入れば内へ詰める。詰めても直らない・指が入るときは problems を付けて返す
+    （人が別のコマか切り出しを決める）。"""
     from backend.program_package import kigou, vision
     spans, _ = kigou.find_spans(lock.get("segments") or [])
     reveal = spans[-1]["body"][1] if spans else None
@@ -258,7 +266,20 @@ def _shikishi(m: dict, lock: dict, raw: str) -> dict | None:
         w, h, _ = vision.probe(Path(raw))
     except (subprocess.CalledProcessError, KeyError, IndexError, ValueError):
         return None  # 素材を読めないときは決めない（人が決める）
-    return vision.shikishi_pick(m, reveal, (w, h))
+    pick = vision.shikishi_pick(m, reveal, (w, h))
+    if pick is None:
+        return None
+    from backend.program_package import thumbnail as th
+    try:
+        board = (grab or th.frame)({"lock": lock_path}, Path(raw), pick["at"]).crop(tuple(pick["crop"]))
+    except (subprocess.CalledProcessError, OSError):
+        return pick  # コマを取れないときは仕上げの色紙の門に任せる
+    crop = vision.shikishi_trim(board, pick["crop"])
+    if crop is None:
+        return {**pick, "problems": vision.shikishi_edges(board)["problems"]}
+    if crop != pick["crop"]:
+        pick = {**pick, "crop": crop, "note": pick["note"] + "・端の線を避けて内へ詰めた"}
+    return pick
 
 
 def _burn(lock: dict, raw: str, out: str) -> None:

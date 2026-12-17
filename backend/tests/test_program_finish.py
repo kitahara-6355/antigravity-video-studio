@@ -217,6 +217,10 @@ def _quick(tmp_path, monkeypatch, lock):
     from backend.program_package import vision
     monkeypatch.setattr(vision, "load", lambda p: {"frames": []})
     monkeypatch.setattr(vision, "check", lambda *a, **k: [])
+    from PIL import Image
+
+    from backend.program_package import thumbnail as th
+    monkeypatch.setattr(th, "frame", lambda s, raw, at: Image.new("RGB", (1920, 1080), (240, 236, 228)))
     return spec
 
 
@@ -397,6 +401,91 @@ def test_run_は声が小さければ書き出す前に人に返す(tmp_path, mo
                 scan=lambda video, progress=False: {"version": vision.MAP_VERSION, "video": "body.mp4",
                                                     "fps": 2.0, "frames": []},
                 finish=lambda *a, **k: pytest.fail("書き出しまで進んだ"), level=lambda p: -34.1)
+
+
+def _paper_board(w=400, h=560):
+    """合成の色紙: 薄いクリームの紙に、真ん中だけ墨の太い線（縦書きの字の代わり）。"""
+    from PIL import Image, ImageDraw
+    im = Image.new("RGB", (w, h), (238, 232, 218))
+    d = ImageDraw.Draw(im)
+    d.rectangle((w // 2 - 20, h // 5, w // 2 + 20, h * 4 // 5), fill=(25, 25, 25))
+    d.rectangle((w // 3, h // 2 - 10, w * 2 // 3, h // 2 + 10), fill=(25, 25, 25))
+    return im
+
+
+def test_色紙の端の門は紙だけなら通し背景の帯や金縁や指を止める():
+    """第2回 v1 は切り出しが紙からずれ、OP の最後と ED の色紙の端に背景が残った（12-16 北原さん「額縁ズレ」）。"""
+    from PIL import ImageDraw
+
+    from backend.program_package import vision
+    assert vision.shikishi_edges(_paper_board())["problems"] == []
+    bg = _paper_board()
+    ImageDraw.Draw(bg).rectangle((0, 0, 15, 559), fill=(70, 60, 55))  # 左に背景の帯
+    e = vision.shikishi_edges(bg)
+    assert list(e["lines"]) == ["left"] and e["lines"]["left"] == 16 and "左の端" in e["problems"][0]
+    gold = _paper_board()
+    ImageDraw.Draw(gold).rectangle((0, 6, 399, 10), fill=(200, 160, 60))  # 上に金縁の線
+    assert list(vision.shikishi_edges(gold)["lines"]) == ["top"]
+    finger = _paper_board()
+    ImageDraw.Draw(finger).ellipse((150, 520, 260, 600), fill=(222, 170, 140))  # 下から指
+    f = vision.shikishi_edges(finger)
+    assert f["fingers"] == ["bottom"] and any("指" in x for x in f["problems"])
+
+
+def test_色紙の切り出しは端の線を避けて内へ詰め直らなければ人に返す():
+    from PIL import ImageDraw
+
+    from backend.program_package import vision
+    bg = _paper_board()
+    ImageDraw.Draw(bg).rectangle((384, 0, 399, 559), fill=(70, 60, 55))  # 右に背景の帯 16 画素
+    crop = [1000, 200, 1200, 480]  # raw の画素（絵の半分の大きさ）
+    got = vision.shikishi_trim(bg, crop)
+    assert got[:3] == [1000, 200, 1200 - 9] and got[3] == 480  # 18 画素 × 0.5
+    assert vision.shikishi_trim(_paper_board(), crop) == crop
+    wide = _paper_board()
+    ImageDraw.Draw(wide).rectangle((0, 0, 60, 559), fill=(70, 60, 55))  # 詰めすぎになる帯
+    assert vision.shikishi_trim(wide, crop) is None
+    finger = _paper_board()
+    ImageDraw.Draw(finger).ellipse((150, 520, 260, 600), fill=(222, 170, 140))
+    assert vision.shikishi_trim(finger, crop) is None
+
+
+def test_kaiは地図から選んだ色紙の端を見て詰めるか人に返す(monkeypatch):
+    from PIL import ImageDraw
+
+    from backend.program_package import kai, vision
+    monkeypatch.setattr(vision, "probe", lambda p: (1920, 1080, 30.0))
+    monkeypatch.setattr(vision, "shikishi_pick", lambda m, reveal, size: {"at": 300.0, "crop": [0, 0, 400, 560],
+                                                                          "note": "地図から"})
+
+    def band(s, raw, at):
+        im = _paper_board()
+        ImageDraw.Draw(im).rectangle((384, 0, 399, 559), fill=(70, 60, 55))
+        return im
+
+    def finger(s, raw, at):
+        im = _paper_board()
+        ImageDraw.Draw(im).ellipse((150, 520, 260, 600), fill=(222, 170, 140))
+        return im
+    got = kai._shikishi({}, {"segments": []}, "raw.mp4", "lock.json", band)
+    assert got["crop"] == [0, 0, 382, 560] and "詰めた" in got["note"] and "problems" not in got
+    ng = kai._shikishi({}, {"segments": []}, "raw.mp4", "lock.json", finger)
+    assert any("指" in x for x in ng["problems"])
+
+
+def test_色紙の端の門は仕上げの門に入る(tmp_path):
+    from PIL import ImageDraw
+    spec = {"shikishi": {"at": 3.0, "crop": [0, 0, 400, 560]}, "lock": "x.json", "raw": "raw.mp4"}
+    ok = fin.shikishi_check(spec, grab=lambda s, raw, at: _paper_board())
+    assert ok["ok"] and ok["id"] == "shikishi"
+
+    def bad(s, raw, at):
+        im = _paper_board()
+        ImageDraw.Draw(im).rectangle((0, 0, 15, 559), fill=(70, 60, 55))
+        return im
+    ng = fin.shikishi_check(spec, grab=bad)
+    assert not ng["ok"] and "左の端" in ng["detail"][0]
+    assert not fin.shikishi_check({"lock": "x.json", "raw": "r"})["ok"]
 
 
 def test_run_は置く物が無ければ書き出す前に止まる(tmp_path):

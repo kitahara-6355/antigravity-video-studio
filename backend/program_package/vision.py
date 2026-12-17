@@ -858,6 +858,97 @@ def shikishi_pick(m: dict, reveal_at: float | None, source_size: tuple[int, int]
             "note": f"地図の色紙の検出から自動（{c['t']:.1f} 秒・映る区間 {c['seconds']} 秒）"}
 
 
+# 色紙の端の門: 切り出しの端に紙の外（背景・金縁・紙の縁の線）や指が入っていないか。
+# 第2回 v1 は切り出しが紙からずれ、OP の最後と ED の色紙の端に背景が帯で残った（12-16 北原さん「額縁ズレ」）。
+EDGE_BAND = 0.08    # 端から見る幅（紙の短い辺に対する割合）
+EDGE_OFF = 40       # 紙の色からこれだけ離れた画素を「紙でない」とする（0〜255）
+EDGE_LINE = 0.7     # 1 本の行（列）のうちこの割合が紙でなければ、まっすぐな線（紙の外か縁）
+FINGER_SHARE = 0.03  # 端の帯のうち肌の色がこの割合を超えたら指が入っている
+TRIM_MAX = 0.12     # 線を避けて内へ詰めるのは辺の長さのこの割合まで
+SIDE_NAMES = {"top": "上", "bottom": "下", "left": "左", "right": "右"}
+
+
+def _paper(a: np.ndarray) -> np.ndarray:
+    """紙の色: 内側（端の帯を除く）の画素の中央値。墨は少ないので紙の色になる。"""
+    h, w = a.shape[:2]
+    d = max(2, round(min(h, w) * EDGE_BAND))
+    inner = a[d:h - d, d:w - d].reshape(-1, 3)
+    return np.median(inner if len(inner) else a.reshape(-1, 3), axis=0)
+
+
+def _side_lines(off: np.ndarray, side: str, d: int) -> list[int]:
+    """端の帯の中で、紙でない画素が EDGE_LINE 以上並ぶ行（列）の、端からの距離。"""
+    if side == "top":
+        share = off[:d].mean(axis=1)
+    elif side == "bottom":
+        share = off[::-1][:d].mean(axis=1)
+    elif side == "left":
+        share = off[:, :d].mean(axis=0)
+    else:
+        share = off[:, ::-1][:, :d].mean(axis=0)
+    return [i for i, v in enumerate(share) if v >= EDGE_LINE]
+
+
+def _skin(a: np.ndarray) -> np.ndarray:
+    r, g, b = (a[..., i].astype(float) for i in range(3))
+    y = 0.299 * r + 0.587 * g + 0.114 * b
+    cr = 0.5 * r - 0.4187 * g - 0.0813 * b + 128
+    cb = -0.1687 * r - 0.3313 * g + 0.5 * b + 128
+    return (y > 60) & (cr > 138) & (cr < 175) & (cb > 85) & (cb < 128) & (r > g) & (g > b)
+
+
+def shikishi_edges(img) -> dict:
+    """切り出した色紙の絵（PIL か RGB の配列）の四つの端を見る。
+
+    返り値: {"problems": [文], "lines": {辺: 端から線までの画素}, "fingers": [辺]}。problems が空なら合格。
+    線は行（列）の大半が紙の色でないまっすぐな並び（背景の帯・金縁・紙の縁）。墨の線は一部だけなので数えない。
+    """
+    a = np.asarray(img.convert("RGB") if hasattr(img, "convert") else img)[..., :3]
+    h, w = a.shape[:2]
+    d = max(2, round(min(h, w) * EDGE_BAND))
+    paper = _paper(a)
+    off = np.abs(a.astype(float) - paper).max(axis=2) > EDGE_OFF
+    skin = _skin(a) & off
+    lines, fingers, problems = {}, [], []
+    for side in ("top", "bottom", "left", "right"):
+        got = _side_lines(off, side, d)
+        if got:
+            lines[side] = max(got) + 1
+            problems.append(f"{SIDE_NAMES[side]}の端に紙の外か縁の線（端から {lines[side]} 画素）")
+        band = {"top": skin[:d], "bottom": skin[h - d:], "left": skin[:, :d], "right": skin[:, w - d:]}[side]
+        if band.mean() > FINGER_SHARE:
+            fingers.append(side)
+            problems.append(f"{SIDE_NAMES[side]}の端に指（肌の色）が入っている")
+    return {"problems": problems, "lines": lines, "fingers": fingers}
+
+
+def shikishi_trim(img, crop: list[int]) -> list[int] | None:
+    """端の線を避けて切り出しを内へ詰めた crop（元の画素）。詰めても直らない・詰めすぎになるなら None。
+
+    img は crop で切り出した絵。指は詰めても消えるとは限らないので、ここでは直さない（人が別のコマを選ぶ）。
+    """
+    e = shikishi_edges(img)
+    if e["fingers"]:
+        return None
+    if not e["lines"]:
+        return list(crop)
+    x0, y0, x1, y1 = crop
+    w, h = img.size if hasattr(img, "size") else (img.shape[1], img.shape[0])
+    sx, sy = (x1 - x0) / w, (y1 - y0) / h
+    cut = {k: v + 2 for k, v in e["lines"].items()}
+    if any(cut.get(k, 0) > TRIM_MAX * (w if k in ("left", "right") else h) for k in cut):
+        return None
+    out = [round(x0 + cut.get("left", 0) * sx), round(y0 + cut.get("top", 0) * sy),
+           round(x1 - cut.get("right", 0) * sx), round(y1 - cut.get("bottom", 0) * sy)]
+    sub = (img if hasattr(img, "crop") else None)
+    if sub is not None:
+        lx, ty = cut.get("left", 0), cut.get("top", 0)
+        again = shikishi_edges(sub.crop((lx, ty, w - cut.get("right", 0), h - cut.get("bottom", 0))))
+        if again["problems"]:
+            return None
+    return out
+
+
 def thumb_spec(left: list[dict], right: list[dict]) -> dict:
     """thumbnail.py の --options が読める形（記号 → 時刻）。"""
     return {"left": {f"L{i + 1}": c["t"] for i, c in enumerate(left)},

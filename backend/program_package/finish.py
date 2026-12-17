@@ -78,6 +78,7 @@ def finish(spec: dict, out: Path, version: str, *, music_dir: str | None = None,
                                "detail": "地図（--map）が無いので確かめていない"})
     note["checks"].append(kigou_check(spec))
     note["checks"].append(sync_check(spec))
+    note["checks"].append(shikishi_check(spec))
     from backend.program_package import telops
     note["checks"].append(telops.decided(spec))
     audio = None
@@ -191,6 +192,36 @@ def sync_check(spec: dict) -> dict:
     measured = [x for x in r["rows"] if x["measured"]]
     return {"id": "sync", "label": label, "ok": r["ok"],
             "detail": r["detail"] or (f"{len(measured)} か所で 0.4 秒以内" if measured else "測れる所が無かった（静か・字幕が少ない）")}
+
+
+def shikishi_place(spec: dict) -> tuple[dict, dict] | None:
+    """色紙のコマと切り出しの指定と、そのコマを取る指定（lock）。kai の回は自分の shikishi、手の指定はサムネの指定。"""
+    if spec.get("shikishi"):
+        return spec["shikishi"], {"lock": spec["lock"]}
+    if spec.get("thumbnail") and Path(spec["thumbnail"]).is_file():
+        t = json.loads(Path(spec["thumbnail"]).read_text(encoding="utf-8"))
+        if t.get("shikishi"):
+            return t["shikishi"], {"lock": spec.get("lock", t.get("lock"))}
+    return None
+
+
+def shikishi_check(spec: dict, grab=None) -> dict:
+    """色紙の端の門: OP の最後と ED に使う色紙の切り出しの端に、背景・金縁・紙の縁の線や指が入っていないか。"""
+    import subprocess
+
+    from backend.program_package import thumbnail as th
+    label = "色紙の切り出しの端に背景・縁の線・指が入っていない"
+    where = shikishi_place(spec)
+    if where is None:
+        return {"id": "shikishi", "label": label, "ok": False, "detail": "色紙が決まっていない"}
+    s, fspec = where
+    try:
+        board = (grab or th.frame)(fspec, Path(spec["raw"]), s["at"]).crop(tuple(s["crop"]))
+    except (subprocess.CalledProcessError, OSError, KeyError, ValueError) as e:
+        return {"id": "shikishi", "label": label, "ok": False, "detail": f"色紙のコマを取れない（{e}）"}
+    e = vision.shikishi_edges(board)
+    return {"id": "shikishi", "label": label, "ok": not e["problems"],
+            "detail": e["problems"] or f"{s['at']} 秒のコマ・四つの端とも紙"}
 
 
 def like_first(spec: dict, final: Path, audio: dict) -> dict:
