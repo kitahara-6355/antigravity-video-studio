@@ -1,0 +1,191 @@
+"""1人でカンタン自動編集の入口: 回のフォルダ1つと、2つのコマンドで本編を通す（AI なし・0円・2026-12-18）。
+
+第2回（上野回）は、白紙の下書きから回の指定を作り、40 行の手のコマンドで書き出した。第1回で決めたこと
+（美麗さんの名前の高さ、ゲストの名前を出す秒、黒い縁、揮毫中は切らない、曲）が抜けたまま確認用になった
+（12-16 北原さん）。ここでは、
+
+- ``init``: 番組の型（program の episode_defaults ＝第1回の決め事）から回の指定を作る。人が書くのはゲストの
+  名前・肩書き・見出しだけ。秒や置き場は空のまま（run が映像と字幕から決める）
+- ``run``: 字幕を焼く → 映像を見て地図を作る → 飾りの秒と置き場・黒い縁を決める → 仕上げ（飾り・曲）→ 門。
+  門（頭・黒い縁・名前の出る秒・揮毫・第1回と照らす・品質）を全部通ったときだけ確認用を作る
+
+回のフォルダの決まった名前（人が置くのは raw.mp4・lock.json・chapters.txt の3つ）::
+
+    raw.mp4        つないだ素材
+    lock.json      承認した編集の固定（残す区間と字幕）
+    chapters.txt   本編のチャプター（投稿パッケージの形）
+    episode.json   回の指定（init が作る）
+    body.mp4       字幕を焼いた本編（run が作る）
+    map.json       映像の地図（run が作る）
+    out/           仕上げ（run が作る）
+
+使い方（リポジトリ直下で）::
+
+    python -m backend.program_package.kai init 回のフォルダ --recording 20270110_山田太郎 --episode 第3回 \\
+        --guest 山田太郎 --lines 肩書き1 --lines 肩書き2 --tag 見出し
+    python -m backend.program_package.kai run 回のフォルダ --music-dir 曲の置き場 [--version v1]
+
+終了コード: 0 = 確認用までできた、2 = 門で止めた（確認用は作らない・何が止めたかを出す）、1 = 作れなかった。
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+PROGRAM = "backend/config/program/美麗の書道対談.json"
+NAMES = {"raw": "raw.mp4", "lock": "lock.json", "package": "chapters.txt", "source": "body.mp4"}
+SPEC_NAME = "episode.json"
+MAP_NAME = "map.json"
+
+
+class KaiError(RuntimeError):
+    pass
+
+
+def defaults_of(program: str | Path) -> dict:
+    p = Path(program)
+    p = p if p.is_absolute() else ROOT / p
+    d = json.loads(p.read_text(encoding="utf-8")).get("episode_defaults")
+    if not d:
+        raise KaiError(f"番組の指定に episode_defaults（第1回の決め事）がありません: {p}")
+    return d
+
+
+def init(recording: str, episode: str, guest: str, lines: list[str], tag: str,
+         program: str = PROGRAM) -> dict:
+    """番組の型から回の指定を作る。場所はフォルダの中の決まった名前（相対）で書く。"""
+    d = json.loads(json.dumps(defaults_of(program)))
+    host = {k: v for k, v in d["host_pop"].items() if k != "note"}
+    gp = {k: v for k, v in d["guest_pop"].items() if k != "note"}
+    spec = {
+        "recording": recording, "version": "v1", **NAMES, "program": program, "program_asset": None,
+        "note": f"kai init で番組の型（{program} の episode_defaults ＝第1回の決め事）から作った。"
+                "秒と置き場（名前のポップの at・avoid、黒い縁 frame、章の見出しの左右）は kai run が映像と字幕から決める",
+        "title": {**d["title"], "episode": episode, "tag": tag, "guest": guest},
+        "opening": d["opening"], "op_chapter": d["op_chapter"], "chapter_seconds": d["chapter_seconds"],
+        "chapters_skip": d["chapters_skip"], "telops": [], "height": d["height"],
+        "ending": {**d["ending"], "gift_title": "", "gift_lines": [], "publish_date": None, "image": None},
+        "name_pops": [host, {**gp, "name": guest, "lines": list(lines), "at": None}],
+    }
+    return spec
+
+
+def resolve(spec: dict, folder: Path) -> dict:
+    """指定の中の相対の場所を、回のフォルダ（素材）とリポジトリ（番組の型）から引いた場所にする。"""
+    out = dict(spec)
+    for k in ("raw", "lock", "package", "source", "thumbnail", "inserts"):
+        v = out.get(k)
+        if isinstance(v, str) and v and not Path(v).is_absolute():
+            out[k] = str(folder / v)
+    for k in ("program",):
+        v = out.get(k)
+        if isinstance(v, str) and v and not Path(v).is_absolute():
+            out[k] = str(ROOT / v)
+    e = out.get("ending") or {}
+    if isinstance(e.get("image"), str) and e["image"] and not Path(e["image"]).is_absolute():
+        out["ending"] = {**e, "image": str(folder / e["image"])}
+    return out
+
+
+def missing(folder: Path) -> list[str]:
+    return [n for n in (NAMES["raw"], NAMES["lock"], NAMES["package"], SPEC_NAME) if not (folder / n).is_file()]
+
+
+def run(folder: Path, version: str, music_dir: str | None, *, burn=None, scan=None, finish=None) -> dict:
+    """回を通す。返り値は仕上げの控え（finish の note）に、place の変更を足したもの。"""
+    from backend.program_package import finish as fin
+    from backend.program_package import vision
+
+    gone = missing(folder)
+    if gone:
+        raise KaiError("回のフォルダに無い物: " + "・".join(gone))
+    spec_path = folder / SPEC_NAME
+    spec = json.loads(spec_path.read_text(encoding="utf-8"))
+    r = resolve(spec, folder)
+    lock = json.loads(Path(r["lock"]).read_text(encoding="utf-8"))
+    steps = []
+    if not Path(r["source"]).is_file():
+        (burn or _burn)(lock, r["raw"], r["source"])
+        steps.append("字幕を焼いた本編を作った")
+    map_path = folder / MAP_NAME
+    if not map_path.is_file():
+        m = (scan or vision.scan)(Path(r["source"]), progress=True)
+        map_path.write_text(json.dumps(m, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+        steps.append("映像の地図を作った")
+    m = vision.load(map_path)
+    placed = vision.place(r, m, vision._body(r), lock.get("segments") or [])
+    keep = ("name_pops", "chapters_right", "frame", "frame_note")
+    changed = {k: placed["spec"][k] for k in keep if k in placed["spec"] and placed["spec"].get(k) != spec.get(k)}
+    if changed:
+        spec.update(changed)
+        spec_path.write_text(json.dumps(spec, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    hard = [u for u in placed["unplaced"] if "元のまま" not in u]
+    if hard:
+        raise KaiError("置き場や秒を決められない飾り（人が決める）: " + " / ".join(hard))
+    note = (finish or fin.finish)(resolve(spec, folder), folder / "out", version, music_dir=music_dir,
+                                  map_path=str(map_path), review=True)
+    note["kai"] = {"steps": steps, "placed": placed["changes"],
+                   "notices": [u for u in placed["unplaced"] if u not in hard]}
+    return note
+
+
+def _burn(lock: dict, raw: str, out: str) -> None:
+    sys.path.insert(0, str(ROOT / "backend"))  # edit_lock は backend を起点に読む
+    from subtitle_engine import edit_lock
+    edit_lock.render(lock, raw, out)
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = argparse.ArgumentParser(description="1人でカンタン自動編集: 回のフォルダ1つで本編を通す")
+    sub = p.add_subparsers(dest="cmd", required=True)
+    i = sub.add_parser("init", help="番組の型（第1回の決め事）から回の指定を作る")
+    i.add_argument("folder", type=Path)
+    i.add_argument("--recording", required=True)
+    i.add_argument("--episode", required=True, help="第3回 など")
+    i.add_argument("--guest", required=True)
+    i.add_argument("--lines", action="append", default=[], help="肩書き（1行ずつ・何回でも）")
+    i.add_argument("--tag", default="", help="タイトルの見出し（肩書きの短い形）")
+    i.add_argument("--program", default=PROGRAM)
+    r = sub.add_parser("run", help="字幕・地図・置き場・仕上げ・門を通す")
+    r.add_argument("folder", type=Path)
+    r.add_argument("--version", default="v1")
+    r.add_argument("--music-dir")
+    a = p.parse_args(argv)
+    try:
+        if a.cmd == "init":
+            a.folder.mkdir(parents=True, exist_ok=True)
+            dst = a.folder / SPEC_NAME
+            if dst.exists():
+                raise KaiError(f"回の指定はもうあります（上書きしない）: {dst}")
+            spec = init(a.recording, a.episode, a.guest, a.lines, a.tag, a.program)
+            dst.write_text(json.dumps(spec, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+            print(f"作りました: {dst}")
+            gone = [n for n in missing(a.folder) if n != SPEC_NAME]
+            if gone:
+                print("次に置く物: " + "・".join(gone))
+            return 0
+        note = run(a.folder, a.version, a.music_dir or os.environ.get("AVS_MUSIC_DIR"))
+    except KaiError as e:
+        print(f"止めました: {e}", file=sys.stderr)
+        return 1
+    for c in note["kai"]["placed"]:
+        print("決めた: " + c)
+    for c in note["checks"]:
+        print(("✅ " if c["ok"] else "❌ ") + c["label"] + ("" if c["ok"] else f"  {c['detail']}"))
+    if note.get("review"):
+        print(f"確認用: {folder_file(a.folder, note['review'])}")
+        return 0
+    print("門を通らないので、確認用は作っていません（上の ❌ を直して、もう一度 run）")
+    return 2
+
+
+def folder_file(folder: Path, name: str) -> Path:
+    return folder / "out" / name
+
+
+if __name__ == "__main__":
+    sys.exit(main())

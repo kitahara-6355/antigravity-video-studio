@@ -244,3 +244,95 @@ def test_第1回の見本がまだ無ければ照らす門は通さない(tmp_pa
     spec.update(program=str(PROGRAM))
     c = fin.like_first(spec, tmp_path / "x.mp4", {"op_music": None})
     assert not c["ok"] and "見本がまだ無い" in c["detail"]
+
+
+# ---- 1人でカンタン自動編集の入口（kai.py・2026-12-18）----
+# 第2回は白紙の下書きから回の指定を作り、第1回の決め事が抜けた。init は番組の型（第1回の決め事）から作る。
+
+def test_init_は第1回の決め事どおりの指定を作る():
+    from backend.program_package import kai
+    first = json.loads(SPEC.read_text(encoding="utf-8"))
+    s = kai.init("20270110_山田太郎", "第3回", "山田太郎", ["市立病院 院長"], "市立病院 院長")
+    for k in ("op_chapter", "chapter_seconds", "chapters_skip", "height", "program"):
+        assert s[k] == first[k], k
+    assert s["opening"]["title_seconds"] == first["opening"]["title_seconds"]
+    for k in ("seconds", "deadline_days", "subscribe"):
+        assert s["ending"][k] == first["ending"][k], k
+    assert s["title"]["series"] == first["title"]["series"] and s["title"]["host"] == first["title"]["host"]
+    host, guest = s["name_pops"]
+    assert host == first["name_pops"][0]  # 美麗さんの名前は y=190（第2回 v1 は 42 で字に被った）
+    want = first["name_pops"][1]
+    assert {k: guest[k] for k in ("seconds", "y", "pitch", "size", "right")} == \
+        {k: want[k] for k in ("seconds", "y", "pitch", "size", "right")}
+    assert guest["at"] is None and guest["name"] == "山田太郎"  # 出す秒は run が字幕と映像から決める
+    assert s["raw"] == "raw.mp4" and s["lock"] == "lock.json"  # 回のフォルダの決まった名前（手で書き換えない）
+
+
+def _kai_folder(tmp_path):
+    from backend.program_package import kai
+    f = tmp_path / "ep3"
+    f.mkdir()
+    (f / "raw.mp4").write_bytes(b"x")
+    lock = {"ranges": [[0.0, 300.0]], "segments": [
+        {"start": 0.4, "end": 3.0, "text": "こんにちは　書家の北原美麗です"},
+        {"start": 8.0, "end": 12.0, "text": "本日のゲストは\n山田太郎先生です"},
+        {"start": 12.2, "end": 14.0, "text": "よろしくお願いします"}]}
+    (f / "lock.json").write_text(json.dumps(lock, ensure_ascii=False), encoding="utf-8")
+    (f / "chapters.txt").write_text("0:00 オープニング\n1:00 二人の話\n4:00 エンディング\n", encoding="utf-8")
+    spec = kai.init("20270110_山田太郎", "第3回", "山田太郎", ["市立病院 院長"], "院長")
+    (f / "episode.json").write_text(json.dumps(spec, ensure_ascii=False), encoding="utf-8")
+    return f
+
+
+def _no_heads(monkeypatch):
+    import numpy as np
+
+    from backend.program_package import vision
+    monkeypatch.setattr(vision, "head_zones", lambda *a, **k: [[0, 600, 60, 700]])  # 左下の隅に頭（飾りに掛からない）
+    monkeypatch.setattr(vision, "head_mask", lambda *a, **k: np.zeros((vision.H, vision.W), bool))
+    monkeypatch.setattr(ep.th, "FRAME", ep.th.FRAME)
+    monkeypatch.setattr(ep, "CHAPTER_Y", ep.CHAPTER_Y)
+    if not all((ep.th.FONT_DIR / f).exists() for f in ep.th.FONTS.values()):
+        from PIL import ImageFont
+        monkeypatch.setattr(ep.th, "font", lambda key, size: ImageFont.load_default(size))
+
+
+def test_run_は字幕と地図から秒を決めて仕上げに渡す(tmp_path, monkeypatch):
+    from backend.program_package import kai, vision
+    f = _kai_folder(tmp_path)
+    _no_heads(monkeypatch)
+    seen = {}
+
+    def fake_finish(spec, out, version, **kw):
+        seen.update(spec=spec, kw=kw)
+        return {"checks": [{"id": "x", "label": "門", "ok": True}], "review": "v1_確認用360p.mp4"}
+
+    note = kai.run(f, "v1", None, burn=lambda lock, raw, out: Path(out).write_bytes(b"b"),
+                   scan=lambda video, progress=False: {"version": vision.MAP_VERSION, "video": "body.mp4",
+                                                       "fps": 2.0, "frames": []},
+                   finish=fake_finish)
+    assert note["kai"]["steps"] == ["字幕を焼いた本編を作った", "映像の地図を作った"]
+    guest = json.loads((f / "episode.json").read_text(encoding="utf-8"))["name_pops"][1]
+    assert guest["at"] == 12.2 and "名前を呼び終えた後" in guest["at_note"]  # 指定に書き戻す（次の run も同じ）
+    assert seen["spec"]["lock"] == str(f / "lock.json") and seen["spec"]["program"].endswith("美麗の書道対談.json")
+    assert seen["kw"]["review"] is True and seen["kw"]["map_path"] == str(f / "map.json")
+
+
+def test_run_は置く物が無ければ書き出す前に止まる(tmp_path):
+    from backend.program_package import kai
+    f = _kai_folder(tmp_path)
+    (f / "lock.json").unlink()
+    with pytest.raises(kai.KaiError, match="lock.json"):
+        kai.run(f, "v1", None, finish=lambda *a, **k: pytest.fail("仕上げまで進んだ"))
+
+
+def test_run_は名前が字幕に無いゲストを人に返す(tmp_path, monkeypatch):
+    from backend.program_package import kai, vision
+    f = _kai_folder(tmp_path)
+    _no_heads(monkeypatch)
+    (f / "lock.json").write_text(json.dumps({"ranges": [[0, 300]], "segments": []}), encoding="utf-8")
+    (f / "body.mp4").write_bytes(b"b")
+    (f / "map.json").write_text(json.dumps({"version": vision.MAP_VERSION, "video": "body.mp4", "frames": [], "fps": 2.0}),
+                                 encoding="utf-8")
+    with pytest.raises(kai.KaiError, match="人が決める"):
+        kai.run(f, "v1", None, finish=lambda *a, **k: pytest.fail("仕上げまで進んだ"))

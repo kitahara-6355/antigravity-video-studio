@@ -628,8 +628,8 @@ def place(spec: dict, m: dict, body: list[tuple[float, str]], segments: list[dic
     # ゲストの名前のポップを出す秒: 指定が無い（at が空）か at_auto なら、字幕と地図から決める
     segs = segments_of(new) if segments is None else segments
     for i, pop in enumerate(new.get("name_pops", [])):
-        if role_of(new, i) == "guest" and (pop.get("at") is None or pop.get("at_auto")) and segs:
-            t = guest_pop_time(segs, m, pop["name"])
+        if role_of(new, i) == "guest" and (pop.get("at") is None or pop.get("at_auto")):
+            t = guest_pop_time(segs, m, pop["name"]) if segs else None
             if t:
                 pop.update(t)
                 changes.append(f"{pop['name']}: 名前のポップを {t['at']} 秒に（{t['at_note']}）")
