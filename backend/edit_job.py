@@ -14,7 +14,8 @@
     name       作業の名前（作業場と置き場のフォルダ名になる）
     label      人が読む名前
     raw        {"folder": raw のフォルダ（10_raw）の中の収録ID のフォルダ名（null なら raw のフォルダそのもの）,
-                "parts": [つなぐ順のファイル名]}
+                "parts": [つなぐ順のファイル名],
+                "keep_all": true にすると、同じ中身の本も除かずにつなぐ（既定は除く・media_concat.unique）}
     material   つないだ素材のファイル名
     versions   [{"key", "label", "review": 校正台帳（無ければ台帳なし）}]。この順に書き出す
     approved   物差しにする書き出しの字幕（`*.subtitles.json`）。あれば各版と比べる
@@ -464,7 +465,8 @@ def _summary(key: str, result: dict) -> str:
     if kind == "fetch":
         return f"{len(result.get('parts') or [])} 本（{result.get('mb')} MB）・md5 一致"
     if kind == "join":
-        return f"{result.get('mode')}・{result.get('clock')}・素材の鍵 {result.get('key')}"
+        gone = f"・同じ中身で除いた {len(result['dropped'])} 本" if result.get("dropped") else ""
+        return f"{result.get('mode')}・{result.get('clock')}・素材の鍵 {result.get('key')}{gone}"
     if kind == "edit":
         minutes = round((result.get("duration_sec") or 0) / 60)
         return (f"{result.get('status')}・品質 {result.get('quality')}・AI {result.get('calls')} 回・"
@@ -783,18 +785,25 @@ class Runner:
         from backend import media_concat
         from subtitle_engine.video_hash import content_digest
 
-        names = list(self.job["raw"]["parts"])
+        listed = list(self.job["raw"]["parts"])
         manifest_file = media_concat.manifest_path(self.material)
         manifest = None
         if self.material.is_file() and manifest_file.is_file():
             saved = json.loads(manifest_file.read_text(encoding="utf-8"))
-            if ([p["name"] for p in saved.get("parts") or []] == names
+            used = [p["name"] for p in saved.get("parts") or []]
+            gone = [d["name"] for d in saved.get("dropped") or []]
+            if (sorted(used + gone) == sorted(listed) and [n for n in listed if n in used] == used
                     and saved.get("size") == self.material.stat().st_size):
                 manifest = saved  # 前の通しでつないだ物（同じ並び・同じ大きさ）
         if manifest is None:
-            manifest = media_concat.join([self.work / "raw" / n for n in names], self.material)
+            # 同じ中身の本（録画の mkv と、それを mp4 にした物など）を除いてからつなぐ（2026-12-18〜）
+            keep, dropped = (([self.work / "raw" / n for n in listed], [])
+                             if self.job["raw"].get("keep_all")
+                             else media_concat.unique([self.work / "raw" / n for n in listed]))
+            manifest = media_concat.join(keep, self.material, dropped=dropped)
         seconds = float(manifest["duration"])
         return {"mode": manifest["mode"], "duration": seconds,
+                "dropped": [f"{d['name']}（{d['reason']}）" for d in manifest.get("dropped") or []],
                 "clock": f"{int(seconds) // 60}:{int(seconds) % 60:02d}",
                 "size": manifest["size"], "key": content_digest(self.material)[:8],
                 "parts": [{"name": p["name"], "start": p["start"]} for p in manifest["parts"]]}
