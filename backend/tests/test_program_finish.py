@@ -622,6 +622,13 @@ def test_kai_pre_は_job_の出力を写し_通し読みと決まりを当てて
     pre = json.loads((f / "字幕" / "仕上げた.subtitles.json").read_text(encoding="utf-8"))
     assert [s["text"] for s in pre["segments"]][1:] == ["上野雅巳先生です", "よろしくお願いします"]
     assert json.loads((f / "字幕" / "仕上げた_確認の控え.json").read_text(encoding="utf-8"))["overlay"] is True
+    seen = {}
+    got = kai.pack(f, "drive-folder", cut=lambda raw, ranges, out: (seen.update(ranges=ranges), video(out, 3)),
+                   upload=lambda d, parent: f"{parent}-child")
+    assert seen["ranges"] == [[0.0, 30.0]] and got["folder"] == "drive-folder-child" and got["cuts"] >= 1
+    pk = json.loads((f / "字幕" / "確認用_小分け" / "review_pack.json").read_text(encoding="utf-8"))
+    assert pk["overlay"] is True and pk["video"] == "確認用360p.mp4" and pk["duration"] == 30.0 and pk["segments"]
+    assert (f / "字幕" / "確認の画面の置き場.txt").read_text(encoding="utf-8").strip() == "drive-folder-child"
     (f / "字幕" / "確認の印.json").write_text(json.dumps([{"cap": 0, "cut": True, "cutTo": 0, "state": "fixed"}]),
                                           encoding="utf-8")
     log = kai.lock(f)
@@ -654,6 +661,10 @@ def test_kai_next_はフォルダの進み具合から次の1行を出す(tmp_pa
     (f / "字幕" / "通し読み.json").write_text("{}", encoding="utf-8")
     assert kai.next_step(f)["step"] == "pre"
     (f / "字幕" / "仕上げた.subtitles.json").write_text("{}", encoding="utf-8")
+    nx = kai.next_step(f)
+    assert nx["step"] == "pack" and "--parent" in nx["command"]
+    (f / "字幕" / "確認用_小分け").mkdir()
+    (f / "字幕" / "確認用_小分け" / "review_pack.json").write_text("{}", encoding="utf-8")
     assert kai.next_step(f)["step"] == "review"
     (f / "字幕" / "確認の印.json").write_text("[]", encoding="utf-8")
     nx = kai.next_step(f)

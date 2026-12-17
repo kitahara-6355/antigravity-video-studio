@@ -12,6 +12,7 @@
 - ``job``: raw を取ってつなぐ edit_job の job を回の指定から作る（raw はフォルダの動画を全部）
 - ``pre``: 人に見せる前の仕上げ。job の出力（ゼロの字幕・確認の控え・音声認識）を 字幕/ に写し、Claude の
   通し読み（字幕/通し読み.json）と聞き直しの答えと決まり（S01・S10）を当てる。決まりの点検が 0 件になるまで
+- ``pack``: 字幕の確認の画面に渡す物（字幕を焼かない 360p の小分けと控え）を作り、--parent があれば Drive に置く
 - ``lock``: 字幕の確認で選んだ印（直す字・切る所）を当てて、素材に結び付けた固定（lock.json）を作る
 - ``chapters``: 番組の型の章（大切にしている言葉・座右の銘・揮毫）の秒を字幕から入れたチャプター案
 - ``next``: 回のフォルダを見て、次に打つ1行を出す（どこまで済んだかを人が覚えなくてよい）
@@ -286,6 +287,65 @@ def pre(folder: Path) -> dict:
     failed = [r["id"] for r in edit_standards.failed(edit_standards.check(sc, edit_standards.load()))]
     return {"copied": copied, "need": "", "stats": log.get("stats") or {}, "standards_failed": failed,
             "flags": len(sh.get("flags") or []), "cuts": len(sh.get("cuts") or []), "asr": asr.is_file()}
+
+
+PACK_VIDEO = "確認用360p.mp4"
+PACK_DIR = "確認用_小分け"
+
+
+def _cut360(raw: Path, ranges: list, out: Path) -> None:
+    """素材を残す区間で切り、字幕を焼かずに 360p にする（確認の画面が字幕を重ねる）。"""
+    sys.path.insert(0, str(ROOT / "backend"))
+    import smart_cut_engine as sce
+    from video_editor_engine import video_editor
+    tmp = out.with_name(out.stem + ".cut.tmp.mp4")
+    try:
+        if not sce._cut_kept_ranges_exact(video_editor.ffmpeg, raw, [(float(a), float(b)) for a, b in ranges], tmp):
+            raise KaiError("残す区間で切れませんでした（ffmpeg）")
+        subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", str(tmp), "-vf", "scale=-2:360",
+                        "-c:v", "libx264", "-preset", "veryfast", "-crf", "28", "-c:a", "aac", "-b:a", "96k",
+                        "-movflags", "+faststart", str(out)], check=True)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def pack(folder: Path, parent: str = "", *, cut=None, upload=None) -> dict:
+    """字幕の確認の画面に渡す物（字幕を焼かない 360p の小分けと控え）を、仕上げた字幕から作る。
+
+    第2回は確認用の書き出し・控えの時間合わせ・小分け・Drive に置く、を4つのコマンドで手で打った
+    （caption-review 3b）。ここでは 字幕/ の仕上げた字幕と控えから作り、parent（Drive の 40_完成/<回> の id）が
+    あれば置く。画面の印は 字幕/確認の印.json として戻す（kai lock が読む）。"""
+    sys.path.insert(0, str(ROOT / "backend"))
+    from subtitle_engine import review_pack as rp
+    raw = folder / NAMES["raw"]
+    for p in (raw, sub_path(folder, "pre"), sub_path(folder, "pre_sheet")):
+        if not p.is_file():
+            raise KaiError(f"{p.name} がありません（先に kai pre）")
+    side = json.loads(sub_path(folder, "pre").read_text(encoding="utf-8"))
+    ranges = side.get("ranges") or []
+    if not ranges:
+        raise KaiError("仕上げた字幕に残す区間（ranges）がありません")
+    d = folder / SUB_DIR
+    video = d / PACK_VIDEO
+    if not video.is_file():
+        (cut or _cut360)(raw, ranges, video)
+    sheet = json.loads(sub_path(folder, "pre_sheet").read_text(encoding="utf-8"))
+    spec_path = folder / SPEC_NAME
+    label = sheet.get("label") or ""
+    if spec_path.is_file():
+        sp = json.loads(spec_path.read_text(encoding="utf-8"))
+        label = f"{(sp.get('title') or {}).get('episode', '')} 字幕の確認".strip()
+    sheet.update(video=PACK_VIDEO, duration=round(sum(float(b) - float(a) for a, b in ranges), 3),
+                 label=label or "字幕の確認", overlay=True)
+    sheet_path = d / "確認の画面の控え.json"
+    sheet_path.write_text(json.dumps(sheet, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    made = rp.make(video, sheet_path, d / PACK_DIR)
+    got = {"pack": str(made), "flags": len(sheet.get("flags") or []), "cuts": len(sheet.get("cuts") or []),
+           "folder": ""}
+    if parent:
+        got["folder"] = (upload or rp.upload)(d / PACK_DIR, parent)
+        (d / "確認の画面の置き場.txt").write_text(got["folder"] + "\n", encoding="utf-8")
+    return got
 
 
 def lock(folder: Path, sidecar: Path | None = None, marks: list[dict] | None = None, run_id: str = "r1",
@@ -576,10 +636,13 @@ def next_step(folder: Path, version: str = "v1") -> dict:
             return {"step": "pre", "why": f"通し読み（と聞き直しの答え {SUB['answers']}・あれば）と決まりを当てて、"
                                           "人に見せる字幕を作る",
                     "command": f"{kai} pre {f}"}
+        if not sub_path(folder, "marks").is_file() and not (folder / SUB_DIR / PACK_DIR / "review_pack.json").is_file():
+            return {"step": "pack", "why": "字幕の確認の画面に渡す物（字幕を焼かない 360p の小分けと控え）を作って Drive に置く",
+                    "command": f"{kai} pack {f} --parent <Drive の 40_完成/回 の id>"}
         if not sub_path(folder, "marks").is_file():
             return {"step": "review",
-                    "why": f"確認の画面で、カットの候補と要確認だけ選ぶ（{SUB_DIR}/{SUB['pre_sheet']}・字幕を焼かない 360p）。"
-                           f"印を {SUB_DIR}/{SUB['marks']} に置く（直しが無ければ [] ）",
+                    "why": "確認の画面で、カットの候補と要確認だけ選ぶ（1回で締める）。画面の印を "
+                           f"{SUB_DIR}/{SUB['marks']} に置く（caption-review 手順4・直しが無ければ [] ）",
                     "command": ""}
         return {"step": "lock", "why": "字幕の固定 lock.json が無い。確認の印を当てて作る（書き出し直しなし）",
                 "command": f"{kai} lock {f}"}
@@ -845,6 +908,9 @@ def main(argv: list[str] | None = None) -> int:
     lk.add_argument("--run", default="r1")
     pr = sub.add_parser("pre", help="人に見せる前の仕上げ（job の出力を 字幕/ に写し、通し読みと決まりを当てる）")
     pr.add_argument("folder", type=Path)
+    pk = sub.add_parser("pack", help="字幕の確認の画面に渡す物（字幕を焼かない 360p の小分け）を作り、Drive に置く")
+    pk.add_argument("folder", type=Path)
+    pk.add_argument("--parent", default="", help="Drive の 40_完成/<回> の id（無ければ作るだけ）")
     cp = sub.add_parser("chapters", help="番組の型の章（大切にしている言葉・座右の銘・揮毫）の秒を入れたチャプター案を作る")
     cp.add_argument("folder", type=Path)
     nx = sub.add_parser("next", help="回のフォルダを見て、次に打つ1行を出す（何も動かさない）")
@@ -899,6 +965,12 @@ def main(argv: list[str] | None = None) -> int:
                 print("決まりの点検で残った: " + "・".join(got["standards_failed"]) + "（通し読みを直してもう一度）")
                 return 1
             print("決まりの点検: 0 件")
+            return 0
+        if a.cmd == "pack":
+            got = pack(a.folder, a.parent)
+            print(f"確認の画面に渡す物: {got['pack']}（カットの候補 {got['cuts']}・要確認 {got['flags']}）")
+            if got["folder"]:
+                print(f"Drive のフォルダ {got['folder']}（画面の URL に ?pack={got['folder']} を付けて開く）")
             return 0
         if a.cmd == "chapters":
             from backend.program_package import chapters as ch
