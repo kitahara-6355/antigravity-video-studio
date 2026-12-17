@@ -414,24 +414,37 @@
     {
       "id": "S20",
       "group": "カット",
-      "rule": "字を書く場面など、10秒以上だれも話さない所は会話の間ではなく場面なので切らない",
+      "rule": "字を書く場面（揮毫）は切らない。10秒以上だれも話さない所は場面として残し、書きながら話す場面も、書いてもらう頼みから見せる言葉までを場面として切らない。その途中の短い声（あっ・うん）は字幕にしない",
       "from": {
         "day": "2026-10-14",
         "by": "北原",
         "said": "決定カード「全部残す」（字を書く場面を残す）"
       },
-      "failure": "書いている場面が詰められていた",
+      "failure": "書いている場面が詰められていた（第1回）。第2回は書きながら話したので無言の場面と分からず、途中を5秒切り「あっ」も字幕にした",
       "where": [
         "backend/cut_plan.py::DEFAULT_CUT_RULES.keep_scenes",
         "backend/cut_plan.py::DEFAULT_CUT_RULES.scene_min_sec",
-        "backend/cut_plan.py::find_scenes"
+        "backend/cut_plan.py::find_scenes",
+        "backend/program_package/kigou.py::find_spans",
+        "backend/program_package/kigou.py::check",
+        "backend/edit_standards.py::check_kigou_kept"
       ],
       "tests": [
         "backend/tests/test_cut_plan.py::test_a_long_stretch_where_nobody_speaks_is_kept_as_a_scene",
         "backend/tests/test_cut_plan.py::test_keeping_scenes_can_be_turned_off_in_the_template",
-        "backend/tests/test_cut_plan.py::test_a_pause_shorter_than_a_scene_is_still_cut"
+        "backend/tests/test_cut_plan.py::test_a_pause_shorter_than_a_scene_is_still_cut",
+        "backend/tests/test_program_episode.py::test_kigou_stops_a_cut_in_the_middle_of_the_writing_and_a_short_voice",
+        "backend/tests/test_program_episode.py::test_kigou_lets_the_preparation_be_trimmed_and_the_talk_after_the_reveal_be_cut",
+        "backend/tests/test_program_episode.py::test_kigou_does_not_pass_silently_when_the_reveal_is_not_found"
       ],
-      "check": null
+      "check": "kigou_kept",
+      "also": [
+        {
+          "day": "2026-12-16",
+          "by": "北原",
+          "said": "揮毫中はカットしないルールのはず（13分40〜45秒のカットと「あっ」の字幕）"
+        }
+      ]
     },
     {
       "id": "S21",

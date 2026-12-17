@@ -187,8 +187,8 @@ def test_the_ending_uses_the_endscreen_picture_when_given(tmp_path):
 
 def test_the_endscreen_picture_is_laid_at_full_size_after_going_up_to_1080p(tmp_path, fonts):
     """ED の下絵（1920x1080）は縮めて上げると字が甘くなる。上げた後に元の大きさで重ね直す（第1回 v67〜v72 と同じ）。"""
-    from PIL import Image, ImageDraw
     import numpy as np
+    from PIL import Image, ImageDraw
     src = tmp_path / "body.mp4"
     _ff("-f", "lavfi", "-i", "color=c=gray:size=1280x720:rate=30", "-f", "lavfi", "-i", "sine=f=440:sample_rate=48000",
         "-t", "2", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-ac", "2", str(src))
@@ -212,3 +212,50 @@ def test_the_endscreen_picture_is_laid_at_full_size_after_going_up_to_1080p(tmp_
     got = np.asarray(Image.open(frame).convert("L"), dtype=float)[300:700, 100:1800]
     want = np.asarray(ed.convert("L"), dtype=float)[300:700, 100:1800]
     assert np.abs(got - want).mean() < 25  # 縮めて上げた絵だと縞が灰色につぶれて 100 を超える
+
+
+# ---- 揮毫の門（backend/program_package/kigou.py・2026-12-18） ----------------------------------
+# 字幕は作り物。回の中身（本物の字幕）はリポジトリに入れない。
+
+def _kigou_lock(ranges, texts):
+    return {"ranges": ranges, "segments": [{"start": a, "end": b, "text": t} for a, b, t in texts]}
+
+
+_TALK = [(0.0, 5.0, "今日は書いていただく日です"), (60.0, 64.0, "ではこの字を書いていただきたいと思います"),
+         (64.1, 66.0, "よろしくお願いします")]
+
+
+def test_kigou_stops_a_cut_in_the_middle_of_the_writing_and_a_short_voice():
+    """第2回 v1（2026-12-16 北原さん）: 書きながら話したので無言の場面と分からず、途中を切り「あっ」も字幕にした。"""
+    from backend.program_package import kigou
+    lock = _kigou_lock([[0, 90], [95, 200]],  # 素材 90〜95 秒を切った → 本編 90 秒
+                       [*_TALK, (85.0, 86.0, "あっ"), (120.0, 122.0, "書きました"), (123.0, 124.0, "じゃーん")])
+    r = kigou.check(lock)
+    assert [sp["body"] for sp in r["spans"]] == [[74.0, 120.0]]  # 頼みの 10 秒後から、見せる言葉まで
+    assert sorted(x["kind"] for x in r["ng"]) == ["cut", "voice"]
+    assert any(x["kind"] == "cut" and x["at"] == 90.0 for x in r["ng"])
+
+
+def test_kigou_lets_the_preparation_be_trimmed_and_the_talk_after_the_reveal_be_cut():
+    """北原さんが通した v2: 頼みの直後（筆を取る所）と、見せた後は切ってよい。前振りの「書いていただく」は始まりにしない。"""
+    from backend.program_package import kigou
+    lock = _kigou_lock([[0, 68], [75, 125], [130, 200]],
+                       [*_TALK, (115.0, 117.0, "今書いていただいたんですけど"), (118.0, 120.0, "書きました")])
+    r = kigou.check(lock)
+    assert r["ng"] == [] and r["unsure"] == []
+    assert r["spans"][0]["from"].startswith("ではこの字を")
+
+
+def test_kigou_does_not_pass_silently_when_the_reveal_is_not_found():
+    from backend.program_package import kigou
+    r = kigou.check(_kigou_lock([[0, 100], [101, 3000]], [*_TALK, (2000.0, 2001.0, "ありがとうございました")]))
+    assert r["ng"] == [] and len(r["unsure"]) == 1
+
+
+def test_kigou_command_exit_codes(tmp_path):
+    from backend.program_package import kigou
+    p = tmp_path / "x.lock.json"
+    p.write_text(json.dumps(_kigou_lock([[0, 90], [95, 200]], [*_TALK, (120.0, 122.0, "書きました")]),
+                            ensure_ascii=False), encoding="utf-8")
+    assert kigou.main(["check", str(p)]) == 1
+    assert kigou.main(["check", str(p), "--span", "0", "10"]) == 0
