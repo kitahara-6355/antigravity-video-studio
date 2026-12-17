@@ -10,6 +10,8 @@
   書き出す前に、声の大きさと色紙の切り出しの端を確かめる。
   門（頭・黒い縁・名前の出る秒・揮毫・字幕のずれ・色紙の端・第1回と照らす・テロップ・直した部分・品質）を全部通ったときだけ確認用を作る
 - ``job``: raw を取ってつなぐ edit_job の job を回の指定から作る（raw はフォルダの動画を全部）
+- ``pre``: 人に見せる前の仕上げ。job の出力（ゼロの字幕・確認の控え・音声認識）を 字幕/ に写し、Claude の
+  通し読み（字幕/通し読み.json）と聞き直しの答えと決まり（S01・S10）を当てる。決まりの点検が 0 件になるまで
 - ``lock``: 字幕の確認で選んだ印（直す字・切る所）を当てて、素材に結び付けた固定（lock.json）を作る
 - ``chapters``: 番組の型の章（大切にしている言葉・座右の銘・揮毫）の秒を字幕から入れたチャプター案
 - ``next``: 回のフォルダを見て、次に打つ1行を出す（どこまで済んだかを人が覚えなくてよい）
@@ -213,7 +215,81 @@ def job(folder: Path, out: str) -> dict:
     return data
 
 
-def lock(folder: Path, sidecar: Path, marks: list[dict], run_id: str = "r1", label: str = "") -> dict:
+SUB_DIR = "字幕"
+SUB = {"zero": "ゼロ.subtitles.json", "zero_sheet": "ゼロ_確認の控え.json", "reading": "通し読み.json",
+       "answers": "聞き直し.json", "pre": "仕上げた.subtitles.json", "pre_sheet": "仕上げた_確認の控え.json",
+       "pre_log": "仕上げの記録.json", "marks": "確認の印.json"}
+
+
+def sub_path(folder: Path, key: str) -> Path:
+    return folder / SUB_DIR / SUB[key]
+
+
+def _asr_name(raw: Path) -> str:
+    sys.path.insert(0, str(ROOT / "backend"))
+    from subtitle_engine.video_hash import content_digest
+    return f"_align_rz_{content_digest(raw)[:8]}.json"
+
+
+def pre(folder: Path) -> dict:
+    """人に見せる前の仕上げ（prereview）を、回のフォルダの決まった名前で通す。
+
+    第2回は、edit_job の出力（ゼロの字幕・確認の控え・音声認識の控え）を探して、prereview に8つの引数を
+    手で渡した（12-08）。ここでは job.json の out から 字幕/ に写し、Claude の通し読み（字幕/通し読み.json）と
+    聞き直しの答え（字幕/聞き直し.json・あれば）を当てて、字幕/仕上げた.subtitles.json と確認の控え
+    （字幕を焼かない確認用・画面が字幕を重ねる）を作る。通し読みがまだなら、写すところで止める。
+    固定（lock.json）の後は作り直さない（後の直しは kai fix）。"""
+    sys.path.insert(0, str(ROOT / "backend"))
+    from subtitle_engine import aligner, prereview
+
+    from backend import edit_standards
+    if (folder / NAMES["lock"]).is_file():
+        raise KaiError(f"{NAMES['lock']} はもうあります（後の直しは kai fix）")
+    raw = folder / NAMES["raw"]
+    if not raw.is_file():
+        raise KaiError(f"{NAMES['raw']} がまだありません（先に job を回す）")
+    d = folder / SUB_DIR
+    d.mkdir(exist_ok=True)
+    asr = d / _asr_name(raw)
+    copied = []
+    if not sub_path(folder, "zero").is_file():
+        jp = folder / JOB_NAME
+        if not jp.is_file():
+            raise KaiError(f"{SUB_DIR}/{SUB['zero']} も {JOB_NAME} もありません（ゼロの字幕の置き場が分からない）")
+        out = Path(json.loads(jp.read_text(encoding="utf-8"))["out"])
+        src = {"zero": out / "assets" / "captions" / "zero.subtitles.json",
+               "zero_sheet": out / "zero" / "review_captions.json"}
+        gone = [str(p) for p in src.values() if not p.is_file()]
+        if gone:
+            raise KaiError("job の出力がありません（edit_job run が終わっていない？）: " + "・".join(gone))
+        for k, p in src.items():
+            shutil.copy2(p, sub_path(folder, k))
+            copied.append(SUB[k])
+        a = out / "assets" / "ai" / asr.name
+        if a.is_file() and not asr.is_file():
+            shutil.copy2(a, asr)
+            copied.append(asr.name)
+    if not sub_path(folder, "reading").is_file():
+        return {"copied": copied, "need": "reading"}
+    side = json.loads(sub_path(folder, "zero").read_text(encoding="utf-8"))
+    sheet = json.loads(sub_path(folder, "zero_sheet").read_text(encoding="utf-8"))
+    reading = json.loads(sub_path(folder, "reading").read_text(encoding="utf-8"))
+    ans_path = sub_path(folder, "answers")
+    answers = json.loads(ans_path.read_text(encoding="utf-8")) if ans_path.is_file() else {}
+    tokens = aligner.to_output(aligner.cached_tokens(str(asr)), side.get("ranges") or []) if asr.is_file() else None
+    sc, sh, log = prereview.build(side, sheet, reading, answers, tokens)
+    sh["overlay"] = True
+    sub_path(folder, "pre").write_text(json.dumps(sc, ensure_ascii=False), encoding="utf-8")
+    sub_path(folder, "pre_sheet").write_text(json.dumps(sh, ensure_ascii=False, separators=(",", ":")),
+                                             encoding="utf-8")
+    sub_path(folder, "pre_log").write_text(json.dumps(log, ensure_ascii=False, indent=1), encoding="utf-8")
+    failed = [r["id"] for r in edit_standards.failed(edit_standards.check(sc, edit_standards.load()))]
+    return {"copied": copied, "need": "", "stats": log.get("stats") or {}, "standards_failed": failed,
+            "flags": len(sh.get("flags") or []), "cuts": len(sh.get("cuts") or []), "asr": asr.is_file()}
+
+
+def lock(folder: Path, sidecar: Path | None = None, marks: list[dict] | None = None, run_id: str = "r1",
+         label: str = "") -> dict:
     """字幕の確認で選んだ印（直す字・切る所）を、仕上げた字幕に当てて、素材（raw.mp4）に結び付けた固定を作る。
 
     書き出し直し（AI の呼び直し）をしない。印の形は確認の画面の「朱入れの印」（prereview.apply_marks が読む形）。
@@ -226,6 +302,12 @@ def lock(folder: Path, sidecar: Path, marks: list[dict], run_id: str = "r1", lab
     out = folder / NAMES["lock"]
     if out.exists():
         raise KaiError(f"{NAMES['lock']} はもうあります（上書きしない。後の直しは kai fix）")
+    sidecar = sidecar or sub_path(folder, "pre")
+    if not Path(sidecar).is_file():
+        raise KaiError(f"仕上げた字幕がありません: {sidecar}（先に kai pre）")
+    if marks is None:
+        mp = sub_path(folder, "marks")
+        marks = json.loads(mp.read_text(encoding="utf-8")) if mp.is_file() else []
     side = json.loads(Path(sidecar).read_text(encoding="utf-8"))
     n = len(side.get("segments") or [])
     bad = [m for m in marks if not 0 <= int(m.get("cap", -1)) < n or int(m.get("cutTo", m.get("cap", 0))) >= n]
@@ -482,8 +564,25 @@ def next_step(folder: Path, version: str = "v1") -> dict:
                 "command": f"python -m backend.edit_job run {folder / JOB_NAME} && "
                            f"cp pipeline_work/jobs/{name}/material/material.mp4 {folder / NAMES['raw']}"}
     if not (folder / NAMES["lock"]).is_file():
-        return {"step": "lock", "why": "字幕の固定 lock.json が無い。字幕の確認（要確認とカットの候補だけ選ぶ）の印を当てて作る",
-                "command": f"{kai} lock {f} --sidecar <仕上げた字幕>.subtitles.json --marks <確認の印>.json"}
+        if not sub_path(folder, "zero").is_file():
+            return {"step": "take", "why": f"ゼロの字幕を job の出力から {SUB_DIR}/ に写す（通し読みの前）",
+                    "command": f"{kai} pre {f}"}
+        if not sub_path(folder, "reading").is_file():
+            return {"step": "reading",
+                    "why": f"Claude が台本と字幕を通しで読み、直す・そのまま・聞き直す・意訳案・カットの候補を "
+                           f"{SUB_DIR}/{SUB['reading']} に書く（caption-review 手順1〜2）",
+                    "command": ""}
+        if not sub_path(folder, "pre").is_file():
+            return {"step": "pre", "why": f"通し読み（と聞き直しの答え {SUB['answers']}・あれば）と決まりを当てて、"
+                                          "人に見せる字幕を作る",
+                    "command": f"{kai} pre {f}"}
+        if not sub_path(folder, "marks").is_file():
+            return {"step": "review",
+                    "why": f"確認の画面で、カットの候補と要確認だけ選ぶ（{SUB_DIR}/{SUB['pre_sheet']}・字幕を焼かない 360p）。"
+                           f"印を {SUB_DIR}/{SUB['marks']} に置く（直しが無ければ [] ）",
+                    "command": ""}
+        return {"step": "lock", "why": "字幕の固定 lock.json が無い。確認の印を当てて作る（書き出し直しなし）",
+                "command": f"{kai} lock {f}"}
     if not (folder / NAMES["package"]).is_file():
         if not (folder / CHAPTER_DRAFT).is_file():
             return {"step": "chapters", "why": "本編のチャプターがまだ無い。番組の型の章の秒を字幕から入れた案を作る",
@@ -741,9 +840,11 @@ def main(argv: list[str] | None = None) -> int:
     jb.add_argument("--out", required=True, help="確認用ファイルの置き場（共有フォルダ）")
     lk = sub.add_parser("lock", help="字幕の確認の印を当てて固定（lock.json）を作る（書き出し直しをしない）")
     lk.add_argument("folder", type=Path)
-    lk.add_argument("--sidecar", type=Path, required=True, help="人に見せる前に仕上げた字幕（*.subtitles.json）")
-    lk.add_argument("--marks", type=Path, help="確認の画面の印（json の配列）。無ければ印なし")
+    lk.add_argument("--sidecar", type=Path, help="人に見せる前に仕上げた字幕（既定は 字幕/仕上げた.subtitles.json）")
+    lk.add_argument("--marks", type=Path, help="確認の画面の印（json の配列。既定は 字幕/確認の印.json・無ければ印なし）")
     lk.add_argument("--run", default="r1")
+    pr = sub.add_parser("pre", help="人に見せる前の仕上げ（job の出力を 字幕/ に写し、通し読みと決まりを当てる）")
+    pr.add_argument("folder", type=Path)
     cp = sub.add_parser("chapters", help="番組の型の章（大切にしている言葉・座右の銘・揮毫）の秒を入れたチャプター案を作る")
     cp.add_argument("folder", type=Path)
     nx = sub.add_parser("next", help="回のフォルダを見て、次に打つ1行を出す（何も動かさない）")
@@ -780,11 +881,24 @@ def main(argv: list[str] | None = None) -> int:
             print(f"次: python -m backend.edit_job check {a.folder / JOB_NAME}")
             return 0
         if a.cmd == "lock":
-            marks = json.loads(a.marks.read_text(encoding="utf-8")) if a.marks else []
+            marks = json.loads(a.marks.read_text(encoding="utf-8")) if a.marks else None
             got = lock(a.folder, a.sidecar, marks, a.run)
             print(f"直した字幕 {len(got['fixed'])} 枚・切った所 {len(got['cuts'])} か所"
                   f"（{got['seconds_before']:.0f} 秒 → {got['seconds_after']:.0f} 秒）")
             print(f"固定しました: {a.folder / NAMES['lock']}")
+            return 0
+        if a.cmd == "pre":
+            got = pre(a.folder)
+            if got["copied"]:
+                print(f"写しました（{SUB_DIR}/）: " + "・".join(got["copied"]))
+            if got["need"] == "reading":
+                print(f"次: 字幕を通しで読んで {a.folder / SUB_DIR / SUB['reading']} を書く（caption-review 手順1〜2）")
+                return 0
+            print(f"仕上げました: {a.folder / SUB_DIR / SUB['pre']}（要確認 {got['flags']} か所・カットの候補 {got['cuts']}）")
+            if got["standards_failed"]:
+                print("決まりの点検で残った: " + "・".join(got["standards_failed"]) + "（通し読みを直してもう一度）")
+                return 1
+            print("決まりの点検: 0 件")
             return 0
         if a.cmd == "chapters":
             from backend.program_package import chapters as ch

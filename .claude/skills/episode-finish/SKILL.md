@@ -22,7 +22,8 @@ python -m backend.program_package.kai next 回のフォルダ    # 迷ったら�
 python -m backend.program_package.kai init 回のフォルダ --recording <収録ID> --episode 第3回 --tag 見出し
 python -m backend.program_package.kai run 回のフォルダ --music-dir 曲の置き場
 python -m backend.program_package.kai job 回のフォルダ --out 確認用の置き場   # raw を取ってつなぐ job（raw はフォルダの動画を全部・mkv と mp4 は mp4）→ edit_job run
-python -m backend.program_package.kai lock 回のフォルダ --sidecar 仕上げた字幕.subtitles.json --marks 確認の印.json   # 確認で選んだ直し・カットを当てて固定（書き出し直しなし）
+python -m backend.program_package.kai pre 回のフォルダ    # job の出力を 字幕/ に写す → Claude が 字幕/通し読み.json を書く → もう一度 pre で仕上げ（決まりの点検 0 件まで）
+python -m backend.program_package.kai lock 回のフォルダ    # 確認の画面の印（字幕/確認の印.json）を 字幕/仕上げた.subtitles.json に当てて固定（書き出し直しなし）
 python -m backend.program_package.kai chapters 回のフォルダ   # チャプター案（大切にしている言葉・座右の銘・揮毫の秒は字幕から。話題の章を足して chapters.txt に）
 python -m backend.program_package.kai telops 回のフォルダ --take "剣閃=映画の題字に使われた\n筆文字のフォント"   # テロップを候補から決める（要らなければ --none "理由"）
 python -m backend.program_package.kai fix 回のフォルダ --at 792 --from 手帳 --to 揮毫 --by 北原 --evidence "12-17 チャット"   # 字幕の直し（次の run が焼き直す）

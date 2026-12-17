@@ -590,6 +590,47 @@ def test_kai_lock_は確認の印を当てて素材に結び付けた固定を�
     assert kai.next_step(f)["step"] == "init"  # 指定がまだ無い
 
 
+def test_kai_pre_は_job_の出力を写し_通し読みと決まりを当てて_lock_の既定の入力を作る(tmp_path):
+    """第2回は prereview に8つの引数を手で渡し、出力の置き場も手で決めた（12-08）。"""
+    from backend.program_package import kai
+    f = tmp_path / "回"
+    f.mkdir()
+    out = tmp_path / "job_out"
+    (out / "assets" / "captions").mkdir(parents=True)
+    (out / "zero").mkdir()
+    side = {"ranges": [[0.0, 30.0]], "segments": [
+        {"start": 0.0, "end": 3.0, "text": "テイク1です"},
+        {"start": 4.0, "end": 7.0, "text": "上野正美先生です"},
+        {"start": 8.0, "end": 10.0, "text": "よろしくお願いします..."}]}
+    sheet = {"run": "r", "label": "l", "video": "v.mp4", "captions": [], "flags": [
+        {"i": 2, "score": 4, "why": "x", "by": ["音声認識"], "tier": 2, "options": []}]}
+    (out / "assets" / "captions" / "zero.subtitles.json").write_text(json.dumps(side, ensure_ascii=False),
+                                                                     encoding="utf-8")
+    (out / "zero" / "review_captions.json").write_text(json.dumps(sheet, ensure_ascii=False), encoding="utf-8")
+    with pytest.raises(kai.KaiError, match="raw.mp4"):
+        kai.pre(f)
+    (f / "raw.mp4").write_bytes(b"material")
+    (f / "job.json").write_text(json.dumps({"out": str(out)}), encoding="utf-8")
+    got = kai.pre(f)
+    assert got["need"] == "reading" and got["copied"] == ["ゼロ.subtitles.json", "ゼロ_確認の控え.json"]
+    assert kai.next_step(f)["step"] == "init"  # 指定がまだ無い回でも pre だけは回る
+    reading = {"glossary": [{"term": "上野雅巳", "wrong": ["上野正美"]}], "items": [{"i": 2, "act": "ok"}],
+               "cuts": [{"from_i": 0, "to_i": 0, "rec": "cut", "why": "撮り直す前"}]}
+    (f / "字幕" / "通し読み.json").write_text(json.dumps(reading, ensure_ascii=False), encoding="utf-8")
+    got = kai.pre(f)
+    assert got["copied"] == [] and got["flags"] == 0 and got["cuts"] >= 1 and got["standards_failed"] == []
+    pre = json.loads((f / "字幕" / "仕上げた.subtitles.json").read_text(encoding="utf-8"))
+    assert [s["text"] for s in pre["segments"]][1:] == ["上野雅巳先生です", "よろしくお願いします"]
+    assert json.loads((f / "字幕" / "仕上げた_確認の控え.json").read_text(encoding="utf-8"))["overlay"] is True
+    (f / "字幕" / "確認の印.json").write_text(json.dumps([{"cap": 0, "cut": True, "cutTo": 0, "state": "fixed"}]),
+                                          encoding="utf-8")
+    log = kai.lock(f)
+    assert len(log["cuts"]) == 1
+    assert json.loads((f / "lock.json").read_text(encoding="utf-8"))["segments"][0]["text"] == "上野雅巳先生です"
+    with pytest.raises(kai.KaiError, match="kai fix"):
+        kai.pre(f)
+
+
 def test_kai_next_はフォルダの進み具合から次の1行を出す(tmp_path):
     from backend.program_package import kai
     f = tmp_path / "第3回"
@@ -606,7 +647,17 @@ def test_kai_next_はフォルダの進み具合から次の1行を出す(tmp_pa
     assert nx["step"] == "raw" and "edit_job run" in nx["command"]
     (f / "episode.json").write_text(json.dumps({"recording": "r3"}), encoding="utf-8")
     (f / "raw.mp4").write_bytes(b"x")
-    assert kai.next_step(f)["step"] == "lock"
+    assert kai.next_step(f)["step"] == "take"
+    (f / "字幕").mkdir()
+    (f / "字幕" / "ゼロ.subtitles.json").write_text("{}", encoding="utf-8")
+    assert kai.next_step(f)["step"] == "reading"
+    (f / "字幕" / "通し読み.json").write_text("{}", encoding="utf-8")
+    assert kai.next_step(f)["step"] == "pre"
+    (f / "字幕" / "仕上げた.subtitles.json").write_text("{}", encoding="utf-8")
+    assert kai.next_step(f)["step"] == "review"
+    (f / "字幕" / "確認の印.json").write_text("[]", encoding="utf-8")
+    nx = kai.next_step(f)
+    assert nx["step"] == "lock" and nx["command"].endswith("lock " + str(f))
     (f / "lock.json").write_text("{}", encoding="utf-8")
     assert kai.next_step(f)["step"] == "chapters"
     (f / "チャプター案.txt").write_text("0:00 オープニング・ゲスト紹介\n", encoding="utf-8")
