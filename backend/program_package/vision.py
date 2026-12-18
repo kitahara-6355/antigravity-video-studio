@@ -52,6 +52,8 @@ CHECK_MARGIN = 0                     # 掛かるかどうかは測った頭そ�
 NEAR_MARGIN = 12                     # 頭までこの距離より近い飾りは「近い」として知らせる
 FRONT_TRIM = 0.14                    # 横向きのとき、顔の向いている側を狭める割合
 BACK_PAD = 0.35                      # 横向きのとき、後ろ頭の側へさらに広げる割合
+PIC_LEVEL = 12        # 列・行の明るさの平均がこれ以下なら黒い縁（0〜255）
+PIC_SHARE = 0.98      # 絵のある所は、コマのこの割合で絵がある所（暗転の数コマに引きずられない）
 
 
 class VisionError(RuntimeError):
@@ -89,6 +91,48 @@ def frames(video: Path, fps: float, width: int = SCAN_WIDTH, start: float = 0.0,
                 break
             yield start + i / fps, np.frombuffer(buf, np.uint8).reshape(height, width, 3)
             i += 1
+
+
+# ---- 黒い縁 ----
+
+def picture_box(bgr: np.ndarray, level: float = PIC_LEVEL) -> list[int] | None:
+    """コマの中で絵のある所（黒い縁の内側）[左, 上, 右, 下]。座標は 1280x720。真っ黒なコマは None。
+
+    第2回は引きの画の左右と、寄りの画の上下に黒い縁があり、第1回の枠のままだと章の見出しが縁に掛かった
+    （2026-12-16 北原さん「章のタイトルも黒縁にかかっている」）。
+    """
+    g = bgr.astype(np.float32).mean(axis=2)
+    cols = np.where(g.mean(axis=0) > level)[0]
+    rows = np.where(g.mean(axis=1) > level)[0]
+    if len(cols) == 0 or len(rows) == 0:
+        return None
+    h, w = g.shape
+    return [round(cols[0] * W / w), round(rows[0] * H / h), round((cols[-1] + 1) * W / w), round((rows[-1] + 1) * H / h)]
+
+
+def frame_of(m: dict, at: float | None = None, seconds: float | None = None,
+             share: float = PIC_SHARE) -> list[int] | None:
+    """どのコマでも絵がある所（各コマの絵の所の重なり）。at・seconds を渡すとその間だけ。地図が古ければ None。
+
+    暗転や場面の切れ目の数コマに引きずられないよう、辺ごとに share の割合のコマが入る所を取る。
+    """
+    rows = m["frames"] if at is None else window(m, at, seconds or 0.0)
+    boxes = np.array([r["pic"] for r in rows if r.get("pic")], dtype=float)
+    if len(boxes) == 0:
+        return None
+    q = 100 * share
+    return [int(np.ceil(np.percentile(boxes[:, 0], q))), int(np.ceil(np.percentile(boxes[:, 1], q))),
+            int(np.floor(np.percentile(boxes[:, 2], 100 - q))), int(np.floor(np.percentile(boxes[:, 3], 100 - q)))]
+
+
+def _alpha_box(alpha: np.ndarray) -> list[int] | None:
+    ys, xs = np.nonzero(alpha)
+    return [int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1] if len(xs) else None
+
+
+def off_picture(box: list[int], pic: list[int]) -> bool:
+    """飾りの矩形 box が絵のある所 pic からはみ出す（黒い縁に掛かる）か。"""
+    return box[0] < pic[0] or box[1] < pic[1] or box[2] > pic[2] or box[3] > pic[3]
 
 
 # ---- 顔と頭 ----
@@ -253,6 +297,9 @@ def scan(video: Path, fps: float = 2.0, start: float = 0.0, seconds: float | Non
         b = board_box(bgr) if has_cv2 else None
         if b:
             row["board"] = b
+        pic = picture_box(bgr)
+        if pic:
+            row["pic"] = pic
         rows.append(row)
         prev = small
         if progress and len(rows) % 500 == 0:
@@ -379,6 +426,87 @@ def people(m: dict, at: float, seconds: float) -> dict[str, list[int]]:
     return out
 
 
+# ---- 名前のポップを出す秒 ----
+# 第1回: 美麗さんは名乗りと同時（0.4 秒）、ゲストは美麗さんの紹介が終わり、二人の画になってから（45.0 秒）。
+# 第2回 v1 はゲストを紹介の途中（16.7 秒・名前を呼ぶ前）に出し「紹介文出るの早い」（12-16 北原さん）。
+# 1 件目は番組の顔（美麗さん）、2 件目からゲストとして扱う（role で変えられる）。
+
+STOP_LEVELS = ("掛かる", "縁に掛かる", "早い", "分からない")  # 確認用にしない（「近い」は知らせるだけ）
+TWO_SHOT_HOLD = 2.0   # 二人の画がこの秒続いたら二人の画とみなす
+TWO_SHOT_WITHIN = 15.0
+
+
+def segments_of(spec: dict) -> list[dict]:
+    """指定の lock の字幕（本編の秒）。lock が無ければ空。"""
+    lock = spec.get("lock")
+    if not lock or not Path(lock).exists():
+        return []
+    return json.loads(Path(lock).read_text(encoding="utf-8")).get("segments") or []
+
+
+def role_of(spec: dict, i: int) -> str:
+    return (spec.get("name_pops") or [])[i].get("role") or ("host" if i == 0 else "guest")
+
+
+def naming_end(segments: list[dict], name: str) -> float | None:
+    """字幕でゲストの名前を呼び終える秒（名前を含む最初の字幕の終わり）。フルネームが無ければ姓＋先生・さん。"""
+    flat = [(float(g["start"]), float(g["end"]), str(g["text"]).replace("\n", "").replace("\u3000", ""))
+            for g in segments]
+    for _, end, text in flat:
+        if name in text:
+            return end
+    family = name[:2]
+    for _, end, text in flat:
+        if family + "先生" in text or family + "さん" in text:
+            return end
+    return None
+
+
+def two_shot_from(m: dict, t0: float, within: float = TWO_SHOT_WITHIN, hold: float = TWO_SHOT_HOLD) -> float | None:
+    """t0 から within 秒の中で、左右に一人ずつ顔のある画が hold 秒続き始める秒。"""
+    rows = [r for r in m["frames"] if t0 <= r["t"] <= t0 + within + hold]
+    need = max(1, round(hold * m["fps"]))
+    run = 0
+    for k, r in enumerate(rows):
+        sides = {"left" if (f["box"][0] + f["box"][2]) / 2 < W / 2 else "right"
+                 for f in r["faces"] if f["score"] >= MIN_SCORE}
+        run = run + 1 if sides == {"left", "right"} else 0
+        if run >= need:
+            t = rows[k - need + 1]["t"]
+            return t if t <= t0 + within else None
+    return None
+
+
+def guest_pop_time(segments: list[dict], m: dict | None, name: str) -> dict | None:
+    """ゲストの名前のポップを出す秒。名前を呼び終えた後、二人の画になった所（地図が無ければ、次の字幕の頭）。"""
+    end = naming_end(segments, name)
+    if end is None:
+        return None
+    if m is not None:
+        t = two_shot_from(m, end)
+        if t is not None:
+            return {"at": round(t, 1), "at_note": f"名前を呼び終えた後（{end:.1f} 秒）、二人の画になった所（自動）"}
+    nxt = [float(g["start"]) for g in segments if float(g["start"]) >= end]
+    at = nxt[0] if nxt else end
+    return {"at": round(at, 1), "at_note": f"名前を呼び終えた後（{end:.1f} 秒）の次の字幕の頭（自動・二人の画は見つからず）"}
+
+
+def pop_timing(spec: dict, segments: list[dict]) -> list[dict]:
+    """ゲストの名前のポップが、名前を呼び終える前に出ていないか。返り値は check と同じ形の一覧。"""
+    out = []
+    for i, pop in enumerate(spec.get("name_pops", [])):
+        if role_of(spec, i) != "guest":
+            continue
+        end = naming_end(segments, pop["name"])
+        if end is None:
+            out.append({"kind": "pop", "label": pop["name"], "at": pop.get("at"), "level": "分からない",
+                        "hits": [], "why": "字幕に名前が見つからない（ポップを出す秒を確かめられない）"})
+        elif pop.get("at") is not None and float(pop["at"]) < end:
+            out.append({"kind": "pop", "label": pop["name"], "at": pop["at"], "level": "早い", "hits": [],
+                        "why": f"名前を呼び終える {end:.1f} 秒より前に出る"})
+    return out
+
+
 # ---- 飾りの置き場 ----
 
 def _hit(alpha: np.ndarray, zones: list[list[int]]) -> bool:
@@ -443,6 +571,8 @@ def overlay_times(spec: dict, body: list[tuple[float, str]]) -> list[dict]:
         out.append({"kind": "telop", "label": tp["head"], "at": tp["at"], "seconds": tp.get("seconds", 5.0),
                     "card": lambda tp=tp: ep.telop_card(tp["head"], tp["body"])})
     for i, pop in enumerate(spec.get("name_pops", [])):
+        if pop.get("at") is None:
+            continue  # 出す秒がまだ決まっていない（place が決める）
         out.append({"kind": "pop", "i": i, "label": pop["name"], "at": pop["at"], "seconds": pop.get("seconds", 7.0),
                     "card": lambda pop=pop: ep.pop_card(pop)})
     return out
@@ -453,28 +583,58 @@ def _bbox(im) -> list[int] | None:
     return list(b) if b else None
 
 
-def check(spec: dict, m: dict, body: list[tuple[float, str]]) -> list[dict]:
-    """飾りが頭に掛かる所（level「掛かる」）と、掛からないが頭のすぐそばの所（「近い」）の一覧。"""
+def check(spec: dict, m: dict, body: list[tuple[float, str]], segments: list[dict] | None = None) -> list[dict]:
+    """飾りが頭に掛かる所（level「掛かる」）、掛からないが頭のすぐそばの所（「近い」）、
+    章の見出しやテロップが黒い縁に掛かる所（「縁に掛かる」・地図に絵の所があるとき）の一覧。"""
+    from backend.program_package import episode as ep
+    ep.use_frame(spec)
     out = []
     for o in overlay_times(spec, body):
         alpha = np.asarray(o["card"]())[..., 3]
+        pic = frame_of(m, o["at"], o["seconds"])
+        box = _alpha_box(alpha) if pic else None
+        if box and o["kind"] != "pop" and off_picture(box, pic):
+            out.append({"kind": o["kind"], "label": o["label"], "at": o["at"], "level": "縁に掛かる",
+                        "hits": [box], "picture": pic})
         for level, margin in (("掛かる", CHECK_MARGIN), ("近い", NEAR_MARGIN)):
             hit = covered(alpha, head_mask(m, o["at"], o["seconds"], margin))
             if hit:
                 out.append({"kind": o["kind"], "label": o["label"], "at": o["at"], "level": level, "hits": [hit]})
                 break
+    segs = segments_of(spec) if segments is None else segments
+    if segs:
+        out += pop_timing(spec, segs)
     return out
 
 
-def place(spec: dict, m: dict, body: list[tuple[float, str]]) -> dict:
+def place(spec: dict, m: dict, body: list[tuple[float, str]], segments: list[dict] | None = None) -> dict:
     """指定ファイルの飾りを、地図に合わせて置き直した案を返す。
 
     - 名前のポップ: avoid を測った値に入れ替え、掛かるなら置き直す
     - 章の見出し: 左上で頭に掛かるなら右上へ（chapters_right）
     変えた所は changes に残す。置けなかったものは unplaced に残す（人が見て決める）。
     """
+    from backend.program_package import episode as ep
     new = json.loads(json.dumps(spec))
     changes, unplaced = [], []
+    # 絵のある所: 指定が無ければ映像から測る（第1回は手で測った値・第2回は測らずに第1回の値のままだった）
+    if not new.get("frame"):
+        f = frame_of(m)
+        if f and list(f) != list(ep.DEFAULT_FRAME):
+            new["frame"] = f
+            new["frame_note"] = f"黒い縁の内側。映像から自動で測った（vision・{m['video']}）"
+            changes.append(f"絵のある所（黒い縁の内側）を測った値に: {f}")
+    ep.use_frame(new)
+    # ゲストの名前のポップを出す秒: 指定が無い（at が空）か at_auto なら、字幕と地図から決める
+    segs = segments_of(new) if segments is None else segments
+    for i, pop in enumerate(new.get("name_pops", [])):
+        if role_of(new, i) == "guest" and (pop.get("at") is None or pop.get("at_auto")):
+            t = guest_pop_time(segs, m, pop["name"]) if segs else None
+            if t:
+                pop.update(t)
+                changes.append(f"{pop['name']}: 名前のポップを {t['at']} 秒に（{t['at_note']}）")
+            else:
+                unplaced.append(f"{pop['name']}: 字幕に名前が見つからず、出す秒を決められない")
     overlays = overlay_times(new, body)
     # 章の見出し
     right = set(new.get("chapters_right", []))
@@ -492,6 +652,8 @@ def place(spec: dict, m: dict, body: list[tuple[float, str]]) -> dict:
     # 名前のポップ
     overlays = overlay_times(new, body)
     for i, pop in enumerate(new.get("name_pops", [])):
+        if pop.get("at") is None:
+            continue
         at, sec = pop["at"], pop.get("seconds", 7.0)
         zones = head_zones(m, at, sec)
         if not zones:
@@ -670,6 +832,157 @@ def board_candidates(m: dict, n: int = 6) -> list[dict]:
     return sorted(out, key=lambda c: -c["seconds"])[:n]
 
 
+SHIKISHI_INSET = 0.04  # 色紙の切り出しは紙の内側へこの割合だけ詰める（金縁や背景を入れない）
+
+
+def shikishi_pick(m: dict, reveal_at: float | None, source_size: tuple[int, int],
+                  inset: float = SHIKISHI_INSET) -> dict | None:
+    """書いた色紙を見せた後の、一番止まって大きく映るコマと、その紙の切り出し（source の画素）。
+
+    第2回 v1 は色紙の場所を絵を見ずに決め（12-17 の下書き）、サムネと ED の色紙がずれた（12-16 北原さん
+    「字の額縁ズレて変じゃない？」）。地図の色紙の検出（board）から決める。reveal_at（揮毫の門の「書きました」の秒）
+    があれば、その後の区間を選ぶ。返り値は {at, crop, note}。見つからなければ None（人が決める）。
+    """
+    cands = board_candidates(m, n=50)
+    if reveal_at is not None:
+        after = [c for c in cands if c["t"] >= reveal_at - 1.0]
+        cands = sorted(after, key=lambda c: c["t"]) or cands
+    if not cands:
+        return None
+    c = cands[0]
+    x0, y0, x1, y1 = c["box"]
+    dx, dy = (x1 - x0) * inset, (y1 - y0) * inset
+    k = source_size[0] / W
+    crop = [round((x0 + dx) * k), round((y0 + dy) * k), round((x1 - dx) * k), round((y1 - dy) * k)]
+    return {"at": c["t"], "crop": crop,
+            "note": f"地図の色紙の検出から自動（{c['t']:.1f} 秒・映る区間 {c['seconds']} 秒）"}
+
+
+# 色紙の端の門: 切り出しの端に紙の外（背景・金縁・紙の縁の線）や指が入っていないか。
+# 第2回 v1 は切り出しが紙からずれ、OP の最後と ED の色紙の端に背景が帯で残った（12-16 北原さん「額縁ズレ」）。
+EDGE_BAND = 0.08    # 端から見る幅（紙の短い辺に対する割合）
+EDGE_OFF = 40       # 紙の色からこれだけ離れた画素を「紙でない」とする（0〜255）
+EDGE_LINE = 0.7     # 1 本の行（列）のうちこの割合が紙でなければ、まっすぐな線（紙の外か縁）
+FINGER_SHARE = 0.03  # 端の帯のうち肌の色がこの割合を超えたら指が入っている
+TRIM_MAX = 0.12     # 線を避けて内へ詰めるのは辺の長さのこの割合まで
+SIDE_NAMES = {"top": "上", "bottom": "下", "left": "左", "right": "右"}
+
+
+def _paper(a: np.ndarray) -> np.ndarray:
+    """紙の色: 内側（端の帯を除く）の画素の中央値。墨は少ないので紙の色になる。"""
+    h, w = a.shape[:2]
+    d = max(2, round(min(h, w) * EDGE_BAND))
+    inner = a[d:h - d, d:w - d].reshape(-1, 3)
+    return np.median(inner if len(inner) else a.reshape(-1, 3), axis=0)
+
+
+def _side_lines(off: np.ndarray, side: str, d: int) -> list[int]:
+    """端の帯の中で、紙でない画素が EDGE_LINE 以上並ぶ行（列）の、端からの距離。"""
+    if side == "top":
+        share = off[:d].mean(axis=1)
+    elif side == "bottom":
+        share = off[::-1][:d].mean(axis=1)
+    elif side == "left":
+        share = off[:, :d].mean(axis=0)
+    else:
+        share = off[:, ::-1][:, :d].mean(axis=0)
+    return [i for i, v in enumerate(share) if v >= EDGE_LINE]
+
+
+def _skin(a: np.ndarray) -> np.ndarray:
+    r, g, b = (a[..., i].astype(float) for i in range(3))
+    y = 0.299 * r + 0.587 * g + 0.114 * b
+    cr = 0.5 * r - 0.4187 * g - 0.0813 * b + 128
+    cb = -0.1687 * r - 0.3313 * g + 0.5 * b + 128
+    return (y > 60) & (cr > 138) & (cr < 175) & (cb > 85) & (cb < 128) & (r > g) & (g > b)
+
+
+def shikishi_edges(img) -> dict:
+    """切り出した色紙の絵（PIL か RGB の配列）の四つの端を見る。
+
+    返り値: {"problems": [文], "lines": {辺: 端から線までの画素}, "fingers": [辺]}。problems が空なら合格。
+    線は行（列）の大半が紙の色でないまっすぐな並び（背景の帯・金縁・紙の縁）。墨の線は一部だけなので数えない。
+    """
+    a = np.asarray(img.convert("RGB") if hasattr(img, "convert") else img)[..., :3]
+    h, w = a.shape[:2]
+    d = max(2, round(min(h, w) * EDGE_BAND))
+    paper = _paper(a)
+    off = np.abs(a.astype(float) - paper).max(axis=2) > EDGE_OFF
+    skin = _skin(a) & off
+    lines, fingers, problems = {}, [], []
+    for side in ("top", "bottom", "left", "right"):
+        got = _side_lines(off, side, d)
+        if got:
+            lines[side] = max(got) + 1
+            problems.append(f"{SIDE_NAMES[side]}の端に紙の外か縁の線（端から {lines[side]} 画素）")
+        band = {"top": skin[:d], "bottom": skin[h - d:], "left": skin[:, :d], "right": skin[:, w - d:]}[side]
+        if band.mean() > FINGER_SHARE:
+            fingers.append(side)
+            problems.append(f"{SIDE_NAMES[side]}の端に指（肌の色）が入っている")
+    return {"problems": problems, "lines": lines, "fingers": fingers}
+
+
+def shikishi_trim(img, crop: list[int]) -> list[int] | None:
+    """端の線を避けて切り出しを内へ詰めた crop（元の画素）。詰めても直らない・詰めすぎになるなら None。
+
+    img は crop で切り出した絵。指は詰めても消えるとは限らないので、ここでは直さない（人が別のコマを選ぶ）。
+    """
+    e = shikishi_edges(img)
+    if e["fingers"]:
+        return None
+    if not e["lines"]:
+        return list(crop)
+    x0, y0, x1, y1 = crop
+    w, h = img.size if hasattr(img, "size") else (img.shape[1], img.shape[0])
+    sx, sy = (x1 - x0) / w, (y1 - y0) / h
+    cut = {k: v + 2 for k, v in e["lines"].items()}
+    if any(cut.get(k, 0) > TRIM_MAX * (w if k in ("left", "right") else h) for k in cut):
+        return None
+    out = [round(x0 + cut.get("left", 0) * sx), round(y0 + cut.get("top", 0) * sy),
+           round(x1 - cut.get("right", 0) * sx), round(y1 - cut.get("bottom", 0) * sy)]
+    sub = (img if hasattr(img, "crop") else None)
+    if sub is not None:
+        lx, ty = cut.get("left", 0), cut.get("top", 0)
+        again = shikishi_edges(sub.crop((lx, ty, w - cut.get("right", 0), h - cut.get("bottom", 0))))
+        if again["problems"]:
+            return None
+    return out
+
+
+SIDE_WIDE = 0.9   # 切り抜き枠を、頭の幅のこの倍だけ左右に広げる（肩とメガネのつるまで）
+SIDE_UP = 0.5     # 頭の高さのこの倍だけ上に広げる
+SIDE_DOWN = 2.2   # 頭の下から、頭の高さのこの倍まで（胸まで）
+
+
+def thumb_sides(left: list[dict], right: list[dict], source_size: tuple[int, int],
+                pic: list[int] | None = None) -> dict:
+    """サムネの左右の人の切り抜き枠（source の画素・[左, 上, 右, 下]）を、候補のコマの頭の位置から決める。
+
+    第2回は第1回の枠（SIDES）のままで美麗さん側が背景だけになり、作り直した枠でも上野先生のメガネが端で切れた
+    （12-17 北原さん「右顔、特にメガネが切れている」）。候補ぜんぶの頭が入る四角に、頭の幅の SIDE_WIDE 倍を
+    左右に足す。相手の側には入らない（二人の頭の間の真ん中まで）。pic（frame_of の絵のある所）があれば、
+    黒い縁には入れない（縁が頭の上に入ると「上で切れ」に見える）。"""
+    heads = {k: [head_box(c["box"]) for c in cands] for k, cands in (("left", left), ("right", right))}
+    if not heads["left"] or not heads["right"]:
+        raise VisionError("サムネの候補が片側にありません（地図に二人の顔が無い）")
+    mid = (max(h[2] for h in heads["left"]) + min(h[0] for h in heads["right"])) / 2
+    k = source_size[0] / W
+    px0, py0, px1, py1 = pic or (0, 0, W, H)
+    out = {}
+    for side, hs in heads.items():
+        hw = float(np.median([h[2] - h[0] for h in hs]))
+        hh = float(np.median([h[3] - h[1] for h in hs]))
+        a, b = min(h[0] for h in hs) - SIDE_WIDE * hw, max(h[2] for h in hs) + SIDE_WIDE * hw
+        if side == "left":
+            a, b = max(float(px0), a), min(b, mid)
+        else:
+            a, b = max(a, mid), min(float(px1), b)
+        top = max(float(py0), min(h[1] for h in hs) - SIDE_UP * hh)
+        bottom = min(float(py1), max(h[3] for h in hs) + SIDE_DOWN * hh)
+        out[side] = [round(a * k), round(top * k), round(b * k), round(bottom * k)]
+    return out
+
+
 def thumb_spec(left: list[dict], right: list[dict]) -> dict:
     """thumbnail.py の --options が読める形（記号 → 時刻）。"""
     return {"left": {f"L{i + 1}": c["t"] for i, c in enumerate(left)},
@@ -775,9 +1088,9 @@ def main(argv: list[str] | None = None) -> int:
         if a.cmd == "check":
             found = check(spec, m, _body(spec))
             for b in found:
-                print(f"{b['level']}: {b['label']}（{b['at']:.1f} 秒）{b['hits']}")
-            bad = [b for b in found if b["level"] == "掛かる"]
-            print("頭に掛かる飾りはありません" if not bad else f"掛かる {len(bad)} 件")
+                print(f"{b['level']}: {b['label']}（{b['at']} 秒）{b.get('why') or b['hits']}")
+            bad = [b for b in found if b["level"] in STOP_LEVELS]
+            print("頭にも黒い縁にも掛かる飾りはありません" if not bad else f"掛かる {len(bad)} 件")
             return 1 if bad else 0
         r = place(spec, m, _body(spec))
         for c in r["changes"]:

@@ -13,7 +13,8 @@
    "artist": "Maniira",
    "source": "OpenTracks（旧 DOVA-SYNDROME）",
    "file": "white_cocktail.mp3",
-   "provisional": false
+   "provisional": false,
+   "credit": "White cocktail / マニーラ（OpenTracks https://opentracks.com）"
   },
   "new_departure": {
    "title": "New Departure",
@@ -213,20 +214,45 @@
    "prompt": "歌なしのインストゥルメンタル。アコースティックギターとピアノ、手拍子と軽いドラム。100BPM前後。最初から明るく厚く鳴らし、途中で音を薄くしない。何度か、短くためてから一気に盛り上がるところを入れる。親しみやすく笑顔になる対談番組のテーマ曲。",
    "account": "個人（Google AI Pro）",
    "original": "20_素材/共通/Vids曲/曲_OP_10.mp4"
+  },
+  "colorful_na_seikatsu": {
+   "title": "カラフルな生活",
+   "artist": "BGMer",
+   "source": "BGMer（https://bgmer.net/terms/ 商用・収益化OK・クレジット任意・Content ID登録禁止）。曲のページ https://bgmer.net/music/271/（LONG 10:16）",
+   "file": "bgmer_271_colorful_na_seikatsu_long.mp3",
+   "provisional": false,
+   "added": {
+    "by": "美麗さん（北原さん経由）",
+    "on": "2026-11-26"
+   },
+   "original": "30_AVS_作業/番組資産/曲/bgmer_271_colorful_na_seikatsu_long.mp3"
+  },
+  "saikai_no_chikai": {
+   "title": "再会の誓い",
+   "artist": "BGMer",
+   "source": "BGMer（https://bgmer.net/terms/ 商用・収益化OK・クレジット任意・Content ID登録禁止）。Drive の曲の説明に同じ控え",
+   "file": "bgmer_128_saikai_no_chikai.mp3",
+   "provisional": false,
+   "added": {
+    "by": "美麗さん（北原さん経由）",
+    "on": "2026-11-23"
+   },
+   "original": "30_AVS_作業/番組資産/曲/bgmer_128_saikai_no_chikai.mp3"
   }
  },
  "file_note": "file は曲のファイル名（例 \"white_cocktail.mp3\"）。2026-11-12 の仕上げ（v67）で使った実物は PC の作業場にある。名前を確かめて入れるまで plan は「ファイルが決まっていない」で止まる",
  "programs": {
   "美麗の書道対談": {
-   "decided": "2026-11-12 北原さん（21時の打ち合わせ）",
+   "decided": "2026-11-26 美麗さん選曲・北原さん了承（第1回 v69〜公開の v72。BGM は 2026-11-12 のまま）",
    "op": {
-    "track": "sakura",
+    "track": "colorful_na_seikatsu",
     "volume": 0.9,
     "fade_out": 1.5,
-    "start": null,
-    "start_note": "null なら曲の山の入りを番組名の出だしに合わせて決める（music fit）",
+    "start": 8.5,
+    "start_note": "美麗さんの指定「8.5秒から」（2026-11-26）。null なら曲の山の入りを番組名の出だしに合わせて決める（music fit）",
     "match_voice_db": -2.5,
-    "match_note": "2026-11-15 北原さん: OP の曲が対談の声より大きい → 本編の声（頭の10分）より 2.5dB 小さくそろえる。volume より優先"
+    "match_note": "2026-11-15 北原さん: OP の曲が対談の声より大きい → 本編の声（頭の10分）より 2.5dB 小さくそろえる。volume より優先",
+    "s31_exception": "2026-11-26 北原さん「この回は例外としてOK」。カラフルな生活は S31（番組名の前でためて開く）を満たさないが、美麗さんの選曲を優先した"
    },
    "bgm": {
     "track": "white_cocktail",
@@ -237,11 +263,26 @@
     "loop_crossfade": 4.0
    },
    "ed": {
-    "track": "new_departure",
+    "track": "saikai_no_chikai",
     "volume": 0.72,
     "fade_in": 1.0,
-    "fade_out": 5.5
-   }
+    "fade_out": 5.5,
+    "start": 25.0,
+    "start_note": "美麗さんの指定「25秒から」（2026-11-26）。ED の画面（お知らせ画面があればその頭）が曲の 25 秒目に来る",
+    "lead": 18.0,
+    "lead_db": -14.0,
+    "rise": 2.0,
+    "lead_note": "v69（2026-11-26）: 美麗さん「EDは私の言葉の途中から入れたら良いと思った」→ ED の画面の 18 秒前（締めの言葉の途中）から -14dB で入れ、画面の 2 秒前から上げて、画面の頭で元の大きさ",
+    "volume_note": "0.72 は前の ED 曲（New Departure）の値。v72 と照らす門（compare）で ED の大きさを測ってそろえる"
+   },
+   "history": [
+    {
+     "decided": "2026-11-12 北原さん（21時の打ち合わせ）",
+     "op": "sakura",
+     "ed": "new_departure",
+     "note": "第1回の v67 まで。11-26 に美麗さんの選曲で OP・ED を替えた（v69 から公開の v72 まで）"
+    }
+   ]
   }
  },
  "mainline": {

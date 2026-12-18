@@ -88,6 +88,18 @@ def test_a_broken_job_file_is_refused_before_anything_runs(tmp_path, change, why
     assert why in str(exc.value)
 
 
+def test_all_parts_picks_the_folder_videos_in_name_order_and_prefers_mp4(tmp_path):
+    # 第1回の raw のフォルダ（mp4 4本）と第2回（録画の mkv と mp4 が並ぶ 12 本）。人が job に書いた並びと同じになる
+    first = ["2025-09-22_17-24-02.mp4", "2025-09-22_16-34-33.mp4", "2025-09-22_17-12-47.mp4", "2025-09-22_17-09-02.mp4"]
+    assert edit_job.pick_parts(first) == sorted(first)
+    second = [f"2025-10-20_{t}.{x}" for t in ("18-36-43", "18-30-32", "18-00-45", "18-25-54", "18-02-15")
+              for x in ("mkv", "mp4")] + ["2025-10-20_17-20-08.mkv", "メモ.txt"]
+    assert edit_job.pick_parts(second) == [
+        "2025-10-20_17-20-08.mkv", "2025-10-20_18-00-45.mp4", "2025-10-20_18-02-15.mp4",
+        "2025-10-20_18-25-54.mp4", "2025-10-20_18-30-32.mp4", "2025-10-20_18-36-43.mp4"]
+    assert edit_job.load_job(_write_job(tmp_path, _job(tmp_path, raw={"parts": "all"})))["raw"]["parts"] == "all"
+
+
 def test_the_steps_follow_the_versions_in_order(tmp_path):
     job = _job(tmp_path, approved=str(tmp_path / "approved.subtitles.json"))
 

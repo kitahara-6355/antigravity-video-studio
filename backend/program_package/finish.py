@@ -67,13 +67,20 @@ def finish(spec: dict, out: Path, version: str, *, music_dir: str | None = None,
     items = ins.ready(ins.load_plan(plan_path), spec) if spec.get("inserts") is not False and plan_path.exists() else []
     note["inserts"] = [{k: it[k] for k in ("id", "at", "seconds", "mode", "keyword")} |
                        {"approved_by": it["decision"]["by"], "evidence": it["decision"]["evidence"]} for it in items]
+    heads_label = "飾りと差し込みが頭・黒い縁に掛からず、ゲストの名前は呼んだ後に出る"
     if m:
-        bad = [f"{b.get('label')} {b.get('at')}" for b in vision.check(spec, m, vision._body(spec)) if b["level"] == "掛かる"]
+        bad = [f"{b['level']}: {b.get('label')} {b.get('at')}" for b in vision.check(spec, m, vision._body(spec))
+               if b["level"] in vision.STOP_LEVELS]
         bad += [f"差し込み {i}" for i in ins.head_hits(items, m)]
-        note["checks"].append({"id": "heads", "label": "飾りと差し込みが頭に掛かっていない", "ok": not bad, "detail": bad})
+        note["checks"].append({"id": "heads", "label": heads_label, "ok": not bad, "detail": bad})
     else:
-        note["checks"].append({"id": "heads", "label": "飾りと差し込みが頭に掛かっていない", "ok": False,
+        note["checks"].append({"id": "heads", "label": heads_label, "ok": False,
                                "detail": "地図（--map）が無いので確かめていない"})
+    note["checks"].append(kigou_check(spec))
+    note["checks"].append(sync_check(spec))
+    note["checks"].append(shikishi_check(spec))
+    from backend.program_package import telops
+    note["checks"].append(telops.decided(spec))
     audio = None
     if music:
         body_seconds = rx.duration(spec["source"])
@@ -91,8 +98,11 @@ def finish(spec: dict, out: Path, version: str, *, music_dir: str | None = None,
         bad = [w for k, w in (("head", "頭が薄い"), ("no_dip", f"{sh['dip_at']:.0f}秒目でやせる"),
                               ("rise", "番組名で上がらない"),
                               ("tame", "番組名の前にためが無い")) if not sh["ok"][k]]
+        detail = "、".join(bad) or f"上がり {sh['rise_db']} dB"
+        if not sh["pass"] and op.get("s31_exception"):  # 人が例外と決めた曲（台帳に決めた人と日付がある）
+            detail += f"（例外: {op['s31_exception']}）"
         note["checks"].append({"id": "op_shape", "label": "OP の曲の形（頭から厚い・やせない・ためて番組名で開く）",
-                               "ok": sh["pass"], "detail": "、".join(bad) or f"上がり {sh['rise_db']} dB"})
+                               "ok": sh["pass"] or bool(op.get("s31_exception")), "detail": detail})
     base = ep.build(spec, out / "_飾りまで")
     note["steps"].append({"step": "飾り", "file": base.name, "inserts": len(items)})
     final = base
@@ -107,12 +117,22 @@ def finish(spec: dict, out: Path, version: str, *, music_dir: str | None = None,
     else:
         final = out / base.name
         base.replace(final)
+    if spec.get("patches"):
+        final = patches_of(spec, final, out, note)
     from backend.revenue import program_quality as pq
     q = pq.measure("episode", final)
     note["checks"].append({"id": "quality", "label": "品質ゲート（実測）", "ok": bool(q["passed"]),
                            "detail": pq.format_report(q)})
+    if audio:
+        note["checks"].append(like_first(spec, final, audio))
     if review:
-        note["review"] = rx.review_copy(final).name
+        # 門を一つでも通らない版は、確認用（人が見る版）にしない（2026-12-17 北原さん
+        # 「品質が低い動画をプレビューに出さないでください」）
+        held = [c["label"] for c in note["checks"] if not c["ok"]]
+        if held:
+            note["review_withheld"] = held
+        else:
+            note["review"] = rx.review_copy(final).name
     note["file"] = final.name
     note["music"] = bool(audio)
     ai = [f"{role}: {t.get('title')}（{t.get('made_with')}）" for role, t in ((audio or {}).get("tracks") or {}).items()
@@ -123,6 +143,101 @@ def finish(spec: dict, out: Path, version: str, *, music_dir: str | None = None,
     (out / f"{spec['recording']}_{version}_仕上げの控え.json").write_text(
         json.dumps(note, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     return note
+
+
+def patches_of(spec: dict, final: Path, out: Path, note: dict) -> Path:
+    """人が直した部分（美麗さんの顔の補正など）を、投稿用の版の同じ所に重ねる（D07）。"""
+    from backend.program_package import patch
+    label = "人が直した部分が、音で測った同じ所に入り、外は元のまま"
+    made = out / f"{final.stem}_差し込み{final.suffix}"
+    try:
+        r = patch.run(final, spec["patches"], made)
+    except patch.PatchError as e:
+        note["checks"].append({"id": "patches", "label": label, "ok": False, "detail": str(e)})
+        return final
+    note["patches"] = r["patches"]
+    note["checks"].append({"id": "patches", "label": label, "ok": not r["problems"],
+                           "detail": r["problems"] or [p["note"] if p.get("measured") else f"{p['at']} 秒（指定どおり）"
+                                                       for p in r["patches"]]})
+    made.replace(final)  # 名前は元の版のまま（控え・確認用が同じ名前を指す）
+    note["steps"].append({"step": "直した部分", "file": final.name, "patches": len(r["patches"])})
+    return final
+
+
+def kigou_check(spec: dict) -> dict:
+    """揮毫の門（S20）: 揮毫の途中のカットと短い声の字幕。指定の lock の字幕で見る。"""
+    from backend.program_package import kigou
+    label = "揮毫の途中を切らず、短い声を字幕にしていない（S20）"
+    lock = Path(spec["lock"]) if spec.get("lock") else None
+    if not lock or not lock.is_file():
+        return {"id": "kigou", "label": label, "ok": False, "detail": "固定（lock）が無いので確かめていない"}
+    r = kigou.check(json.loads(lock.read_text(encoding="utf-8")), spec.get("kigou_spans"))
+    detail = [n["why"] for n in r["ng"]] + [f"分からない: {u.get('why', u)}" for u in r["unsure"]]
+    return {"id": "kigou", "label": label, "ok": not detail, "detail": detail or f"揮毫 {len(r['spans'])} か所"}
+
+
+def sync_check(spec: dict) -> dict:
+    """字幕のずれの門: 焼いた字幕（固定の時刻）が本編の声と、頭・真ん中・終わりで合っているか。"""
+    import subprocess
+
+    from backend.program_package import sync
+    label = "字幕が声と合っている（頭・真ん中・終わり）"
+    lock = Path(spec["lock"]) if spec.get("lock") else None
+    if not lock or not lock.is_file():
+        return {"id": "sync", "label": label, "ok": False, "detail": "固定（lock）が無いので確かめていない"}
+    try:
+        r = sync.check(spec["source"], json.loads(lock.read_text(encoding="utf-8")))
+    except (subprocess.CalledProcessError, FileNotFoundError) as e:
+        return {"id": "sync", "label": label, "ok": False, "detail": f"本編の音を読めない（{e}）"}
+    measured = [x for x in r["rows"] if x["measured"]]
+    return {"id": "sync", "label": label, "ok": r["ok"],
+            "detail": r["detail"] or (f"{len(measured)} か所で 0.4 秒以内" if measured else "測れる所が無かった（静か・字幕が少ない）")}
+
+
+def shikishi_place(spec: dict) -> tuple[dict, dict] | None:
+    """色紙のコマと切り出しの指定と、そのコマを取る指定（lock）。kai の回は自分の shikishi、手の指定はサムネの指定。"""
+    if spec.get("shikishi"):
+        return spec["shikishi"], {"lock": spec["lock"]}
+    if spec.get("thumbnail") and Path(spec["thumbnail"]).is_file():
+        t = json.loads(Path(spec["thumbnail"]).read_text(encoding="utf-8"))
+        if t.get("shikishi"):
+            return t["shikishi"], {"lock": spec.get("lock", t.get("lock"))}
+    return None
+
+
+def shikishi_check(spec: dict, grab=None) -> dict:
+    """色紙の端の門: OP の最後と ED に使う色紙の切り出しの端に、背景・金縁・紙の縁の線や指が入っていないか。"""
+    import subprocess
+
+    from backend.program_package import thumbnail as th
+    label = "色紙の切り出しの端に背景・縁の線・指が入っていない"
+    where = shikishi_place(spec)
+    if where is None:
+        return {"id": "shikishi", "label": label, "ok": False, "detail": "色紙が決まっていない"}
+    s, fspec = where
+    try:
+        board = (grab or th.frame)(fspec, Path(spec["raw"]), s["at"]).crop(tuple(s["crop"]))
+    except (subprocess.CalledProcessError, OSError, KeyError, ValueError) as e:
+        return {"id": "shikishi", "label": label, "ok": False, "detail": f"色紙のコマを取れない（{e}）"}
+    e = vision.shikishi_edges(board)
+    return {"id": "shikishi", "label": label, "ok": not e["problems"],
+            "detail": e["problems"] or f"{s['at']} 秒のコマ・四つの端とも紙"}
+
+
+def like_first(spec: dict, final: Path, audio: dict) -> dict:
+    """第1回と照らす門: OP・ED の曲と入りの秒、声との差を、番組の見本（第1回の公開版を測った数）と照らす。"""
+    from backend.program_package import compare
+    label = "第1回の公開版と同じ曲・入り・音の釣り合い"
+    prog = ep.program_of(spec) or {}
+    ref = compare.reference_of(prog.get("name"))
+    if ref is None:
+        return {"id": "like_first", "label": label, "ok": False,
+                "detail": f"番組の見本がまだ無い（{compare.REFERENCE_DIR}/{prog.get('name')}.json を第1回の公開版から測って置く）"}
+    tl = rx.timeline(spec)
+    m = compare.measure(final, {"program": tl["program"], "ed": tl["ed"]}, audio)
+    bad = compare.failed(compare.check(m, ref))
+    return {"id": "like_first", "label": label, "ok": not bad,
+            "detail": [f"{r['label']}: {r['value']}（見本 {r['ref']}）" for r in bad] or "見本の中"}
 
 
 def main(argv: list[str] | None = None) -> int:

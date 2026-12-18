@@ -274,6 +274,15 @@ def check_terms_unbroken(side: dict, terms: list[str] | None = None) -> list[str
     return out
 
 
+def check_kigou_kept(side: dict) -> list[str]:
+    """S20: 揮毫の途中を切らない・短い声を字幕にしない（言葉から揮毫の区間を探す。2026-12-16 第2回）。"""
+    from backend.program_package import kigou
+    if not side.get("ranges") or not side.get("segments"):
+        return []
+    r = kigou.check(side)
+    return [x["why"] for x in r["ng"]] + [f"要確認: {x['why']}" for x in r["unsure"]]
+
+
 CHECKS = {
     "no_punctuation": check_no_punctuation,
     "line_limits": check_line_limits,
@@ -282,6 +291,7 @@ CHECKS = {
     "no_cross_cut": check_no_cross_cut,
     "no_lost_words": check_no_lost_words,
     "terms_unbroken": check_terms_unbroken,
+    "kigou_kept": check_kigou_kept,
 }
 # 守れないことがある決まり（分けると不自然になる所は分けない）。数は出すが不合格にはしない
 ADVISORY = {"long_captions"}

@@ -12,6 +12,41 @@ description: 目視OKの対談の完成版に、番組の飾り（番組 OP・�
 - 本編の絵と字幕は1コマも変えない（完成版の上に重ねるだけ）
 - テロップの文言だけは AI が字幕を読んで書く。**本編で言っていることだけ**を書く
 
+## 既定の使い方（2026-12-18〜・1人でカンタン自動編集）
+
+第3回からは、回のフォルダ1つと2つのコマンドで通す（`backend/program_package/kai.py`）。下の「入力」「手順」は、
+道具の中でしていることの記録（第1回の手作業）として残す。手で指定を書くのは、道具が止めたときだけ。
+
+```
+python -m backend.program_package.kai next 回のフォルダ    # 迷ったらこれ: どこまで済んだかを見て、次に打つ1行を出す（何も動かさない）
+python -m backend.program_package.kai init 回のフォルダ --recording <収録ID> --episode 第3回 --tag 見出し
+python -m backend.program_package.kai run 回のフォルダ --music-dir 曲の置き場
+# ↑ ED の終了画面も作る: プレゼントが無い回は「今回の言葉」（episode.json の post.word・word_kind、ending.word_how）、ある回は ending.gift_title・gift_lines・publish_date。out/ED_置き方の見本.png で YouTube の要素を置く
+python -m backend.program_package.kai job 回のフォルダ --out 確認用の置き場   # raw を取ってつなぐ job（raw はフォルダの動画を全部・mkv と mp4 は mp4）→ edit_job run
+python -m backend.program_package.kai pre 回のフォルダ    # job の出力を 字幕/ に写す → Claude が 字幕/通し読み.json を書く → もう一度 pre で仕上げ（決まりの点検 0 件まで）
+python -m backend.program_package.kai pack 回のフォルダ --parent <40_完成/回 の id>   # 字幕を焼かない 360p の小分けと控えを作って Drive に（確認の画面は ?pack=<出たフォルダの id>）
+python -m backend.program_package.kai lock 回のフォルダ    # 確認の画面の印（字幕/確認の印.json）を 字幕/仕上げた.subtitles.json に当てて固定（書き出し直しなし）
+python -m backend.program_package.kai chapters 回のフォルダ   # チャプター案（大切にしている言葉・座右の銘・揮毫の秒は字幕から。話題の章を足して chapters.txt に）
+python -m backend.program_package.kai telops 回のフォルダ --take "剣閃=映画の題字に使われた\n筆文字のフォント"   # テロップを候補から決める（要らなければ --none "理由"）
+python -m backend.program_package.kai fix 回のフォルダ --at 792 --from 手帳 --to 揮毫 --by 北原 --evidence "12-17 チャット"   # 字幕の直し（次の run が焼き直す）
+python -m backend.program_package.kai thumbs 回のフォルダ    # サムネの候補（枠とコマは地図から。選んだ1枚を サムネ.png に）
+python -m backend.program_package.kai shorts 回のフォルダ   # ショートの控え solo_episode.json（額縁・3本に1本縦・2日おき）→ 場面の候補を書いて solo_finish plan。作らない回は --none "理由"
+python -m backend.program_package.kai package 回のフォルダ --main-at 2027-02-20T20:00   # 門を通った版から 公開用/ と投稿の表（上げない）
+```
+
+| 人が置く物 | 道具が決める物 |
+|---|---|
+| `raw.mp4`（edit_job の join が同じ中身の素材を音で除いてつなぐ）・`lock.json`・`chapters.txt` | 名前のポップの秒（名前を呼び終えた後の二人の画）・置き場（頭を避ける）・黒い縁と章の見出しの左右・色紙の切り出し |
+| `台本.txt`（あれば。ゲストの名前・肩書き・揮毫の言葉を写す。字幕に無い台本の言葉を知らせる） | OP の名場面3つ（つかみ→書いている所→見せる所） |
+| `直した/`（美麗さんが直した部分。あれば） | テロップの候補（人が `telops` に移すか、`telops_none` に理由を書くまで確認用を作らない） |
+| `episode.json` の `thumb_text`（サムネの字 tag・line1・line2） | サムネの左右のコマと切り抜き枠（頭が全部入り、相手の側と黒い縁に入らない）・候補の一覧と組んだ3枚（`サムネ候補/`） |
+| `サムネ.png`（決めたサムネ）・`solo/render/投稿用/`（ショートの一式。あれば） | 公開用/ の一式（`<収録ID>_<版>_投稿用.mp4`・貼り付け用・ショート・サムネ）と `投稿の表.md`（ショートは公開の 14 日後までに出し切る並び） |
+| `episode.json` の `post`（題・要約・紹介。概要欄の回の所） | 概要欄の貼り付け用 `out/本編_貼り付け用.txt`（番組の型・チャプター・曲のクレジット・プレゼント） |
+
+書き出す前に止める物: 声の大きさが品質の表の線（program_quality.json の loudness_lufs）の外、色紙の切り出しの端に背景・縁の線・指（線は内へ詰めて直す。直らなければ人に返す）、置き場や秒を決められない飾り。
+門（頭・黒い縁・名前の秒・揮毫・字幕のずれ・色紙の端・第1回と照らす・テロップ・直した部分・品質）を全部通ったときだけ、確認用を作る。
+終了コード 0 = 確認用あり、2 = 門で止めた（❌ の所を直してもう一度 run）、1 = 作れなかった。
+
 ## 入力
 
 | もの | 場所 |
@@ -160,6 +195,11 @@ python -m backend.program_package.vision thumbs --map map.json --spec opts.json 
 | `examples/本編の部品.jpg` | v66 の第1章（右上）と美麗さんのポップ・本編の途中・ED（締切が未定の版） |
 
 ## 本人が直した部分を差し込む（2026-11-28 v72）
+
+**道具（2026-12-18〜）**: 直した部分を回のフォルダの `直した/` に置けば、`kai run`（仕上げ）が音で場所を測り、
+コマに合わせて重ね、確かめまでする（`backend/program_package/patch.py`）。確かめを通らなければ確認用を作らない。
+手で回すときは `python -m backend.program_package.patch apply 投稿用.mp4 直した部分.mp4 --out 新しい版.mp4`。
+下は道具の中でしていること（第1回 v72 の記録）。
 
 美麗さんが PowerDirector などで一部（例: 冒頭の顔の補正）を直したときは、**全編を美麗さんの書き出しに置き換えない**
 （第1回は 720p になった）。直した部分だけをもらい、投稿用の版の映像の同じ所に重ねる。音は投稿用の版のまま。

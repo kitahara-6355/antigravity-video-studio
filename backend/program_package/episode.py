@@ -6,7 +6,10 @@
 - 名前のポップ: あいさつと紹介の所に、肩書きと名前（頭の来る所 avoid には掛けない）
 - 章の見出し: 投稿パッケージのチャプターの時刻に、左上（第1章は右上）の壁の所へ8秒出す
 - 補足のテロップ: 知らないと分かりにくい言葉に、上の真ん中へ短い説明を出す
-- ED: プレゼントの告知（締切は公開日から自動で出す）とチャンネル登録の呼びかけ。右側は YouTube の終了画面を置く余白
+- お知らせ画面（``notice``・あれば）: 本編の後・ED の前に、番組の背景で数行（第1回 v70）
+- ED: プレゼントの告知（締切は公開日から自動で出す）とチャンネル登録の呼びかけ。右側は YouTube の終了画面を置く余白。
+  ``ending.image`` に endscreen の下絵を渡せばそれを使う（2026-11-28 から）
+- 書き出しは 1920x1080（2026-11-28「1080p だけ」）。絵は 1280x720 で組み、最後に上げる
 - OP の分だけ本編が後ろにずれるので、チャプターもずらして書き出す（YouTube の決まりも確かめる）
 
 使い方（リポジトリ直下で）::
@@ -36,6 +39,7 @@ INK = (40, 16, 36)
 GOLD_LINE = (214, 164, 70)
 PANEL = (40, 14, 36, 170)
 CHAPTER_Y = 42  # 章の見出しの上端（絵の上端 37 のすぐ下）
+DEFAULT_FRAME = th.FRAME  # 第1回の絵のある所
 
 
 def stamp(t: float) -> str:
@@ -45,6 +49,14 @@ def stamp(t: float) -> str:
 
 
 def board_of(spec: dict) -> tuple[Image.Image, dict]:
+    """色紙の絵と背景の色。kai の回の指定は自分の shikishi（地図から決めた）と theme（番組の型）を持つ。
+    手で書いた指定（第1回）はサムネの指定の shikishi と theme を使う。"""
+    if spec.get("shikishi") and spec.get("theme"):
+        s = spec["shikishi"]
+        board = th.frame({"lock": spec["lock"]}, Path(spec["raw"]), s["at"]).crop(tuple(s["crop"]))
+        return th.shikishi(board, 340), {k: v for k, v in spec["theme"].items() if k != "note"}
+    if not spec.get("thumbnail"):
+        raise ValueError("色紙が決まっていません（shikishi の at と crop、またはサムネの指定 thumbnail）")
     tspec = json.loads(Path(spec["thumbnail"]).read_text(encoding="utf-8"))
     tspec["lock"] = spec.get("lock", tspec["lock"])
     s = tspec["shikishi"]
@@ -101,6 +113,19 @@ def pop_hits(pop: dict) -> list[list[int]]:
     return [z for z in pop.get("avoid", []) if a[z[1]:z[3], z[0]:z[2]].any()]
 
 
+def use_frame(spec: dict) -> None:
+    """回ごとに絵のある所（黒い縁の内側）が違う。指定の frame [左, 上, 右, 下] があれば、それに合わせる。
+
+    第2回は引きの画の左右と、寄りの画の上下に黒い縁があり、第1回の枠のままだと章の見出しが縁に掛かった
+    （2026-12-17 北原さん）。見出しの上端は絵の上端の 5px 下（第1回の 37→42 と同じ）。
+    """
+    global CHAPTER_Y
+    f = spec.get("frame")
+    if f:
+        th.FRAME = tuple(int(v) for v in f)
+        CHAPTER_Y = th.FRAME[1] + 5
+
+
 def chapter_card(n: int, text: str, right: bool = False) -> Image.Image:
     """章の見出し（C2: 帯なし・金の章番号と白い縁取りの明朝）。透明の1枚で、左上の壁の所に出す。
 
@@ -111,7 +136,7 @@ def chapter_card(n: int, text: str, right: bool = False) -> Image.Image:
     d = ImageDraw.Draw(im)
     f = th.font("mincho", 38)
     w = d.textlength(text, font=f)
-    x, y = (th.FRAME[2] - 40 - w if right else 48), CHAPTER_Y
+    x, y = (th.FRAME[2] - 40 - w if right else th.FRAME[0] + 24), CHAPTER_Y
     d.text((x, y), f"第{n}章", font=th.font("mincho", 24), fill=(255, 226, 140), stroke_width=4, stroke_fill=INK)
     d.line([(x, y + 32), (x + w, y + 32)], fill=GOLD_LINE + (255,), width=2)
     d.text((x, y + 38), text, font=f, fill="white", stroke_width=5, stroke_fill=INK)
@@ -163,6 +188,40 @@ def end_card(spec: dict, board: Image.Image, theme: dict) -> Image.Image:
     return im
 
 
+def notice_card(spec: dict, theme: dict) -> Image.Image:
+    """ED の前のお知らせ画面（第1回 v70・2026-11-26 久木田先生の依頼）。番組の背景に、見出しと数行を真ん中に。
+
+    spec の ``notice``::
+
+        {"seconds": 7, "head": "お知らせ", "lines": ["…", "…", "…"]}
+
+    スマホで読めるよう本文は 40px（1080p で 60px）。1 行が画面の 8 割を超えたら止める（人が改行を決める）。
+    """
+    n = spec["notice"]
+    im = th.background(theme)
+    d = ImageDraw.Draw(im)
+    if n.get("head"):
+        th.gradient_text(im, (W // 2, 200), n["head"], th.font("mincho", 54), th.GOLD, anchor="ms", stroke=7)
+    lines = n["lines"]
+    f = th.font("mincho", 40)
+    too_long = [s for s in lines if d.textlength(s, font=f) > W * 0.8]
+    if too_long:
+        raise SystemExit("お知らせ画面の行が長すぎます（改行を決めてください）: " + " / ".join(too_long))
+    top = 330 - 34 * (len(lines) - 3)
+    for i, s in enumerate(lines):
+        outlined(d, (W // 2, top + 68 * i), s, 40, anchor="ms")
+    return im
+
+
+def ending_image(spec: dict, board: Image.Image, theme: dict) -> Image.Image:
+    """ED の絵。spec の ending.image（endscreen で作った 1920x1080 の下絵・2026-11-28 から）があればそれを、
+    無ければ end_card（第1回の 10 月のひな形）。"""
+    path = (spec.get("ending") or {}).get("image")
+    if path:
+        return Image.open(path).convert("RGB").resize((W, H), Image.LANCZOS)
+    return end_card(spec, board, theme)
+
+
 def shifted_chapters(spec: dict, op_len: float) -> list[tuple[int, str]]:
     body = ch.parse(Path(spec["package"]).read_text(encoding="utf-8"))
     out = [(0, spec["op_chapter"])]
@@ -195,10 +254,13 @@ def op_length(spec: dict) -> float:
 
 
 def build(spec: dict, out: Path, cards_only: bool = False) -> Path:
+    use_frame(spec)
     out.mkdir(parents=True, exist_ok=True)
     board, theme = board_of(spec)
     body = ch.parse(Path(spec["package"]).read_text(encoding="utf-8"))
-    cards = {"title": title_card(spec, board, theme), "ending": end_card(spec, board, theme)}
+    cards = {"title": title_card(spec, board, theme), "ending": ending_image(spec, board, theme)}
+    if spec.get("notice"):
+        cards["notice"] = notice_card(spec, theme)
     for n, (t, title) in enumerate(body, start=1):
         if title not in spec.get("chapters_skip", []):
             cards[f"ch{n:02d}"] = chapter_card(n, title, n in spec.get("chapters_right", []))
@@ -229,13 +291,25 @@ def build(spec: dict, out: Path, cards_only: bool = False) -> Path:
                         "-pix_fmt", "yuv420p", "-r", "30", "-c:a", "aac", "-b:a", "160k", "-ar", "48000",
                         "-movflags", "+faststart", str(dst)], check=True)
     chapters = shifted_chapters(spec, op)
-    total = op + dur + spec["ending"]["seconds"]
+    total = op + dur + notice_seconds(spec) + spec["ending"]["seconds"]
     bad = ch.problems(chapters, total)
     (out / f"{spec['recording']}_{spec['version']}_チャプター.txt").write_text(
         "\n".join(f"{stamp(t)} {s}" for t, s in chapters) + "\n", encoding="utf-8")
     if bad:
         raise SystemExit("チャプターが YouTube の決まりに合わない: " + " / ".join(bad))
     return dst
+
+
+def notice_seconds(spec: dict) -> float:
+    n = spec.get("notice")
+    return float(n.get("seconds", 7.0)) if n else 0.0
+
+
+def out_size(spec: dict) -> tuple[int, int]:
+    """書き出しの大きさ。既定は 1920x1080（2026-11-28 北原さん「1080p だけ」）。絵は 1280x720 で組んで最後に上げる。
+    確かめのためだけに 720 を選べる（spec の height）。"""
+    h = int(spec.get("height", 1080))
+    return {1080: (1920, 1080), 720: (W, H)}[h]
 
 
 def _inserts(spec: dict, src: Path, tmp: Path) -> list[tuple[Path, float, float]]:
@@ -333,7 +407,25 @@ def _graph(spec: dict, body, dur: float, tmp: Path) -> tuple[str, list[str]]:
         n_in += 1
     g.append(f"[2:v]format=yuv420p,fps=30,fade=in:st=0:d={FADE}[ev];"
              f"anullsrc=r=48000:cl=stereo,atrim=0:{e['seconds']}[ea]")
-    g.append(f"[{op_v}][{op_a}][{m}][0:a][ev][ea]concat=n=3:v=1:a=1[v][a]")
+    segs = f"[{op_v}][{op_a}][{m}][0:a]"
+    if spec.get("notice"):  # 本編の後、ED の前（v70）。曲は remix が ED の曲として敷く
+        nv, na, _ = still(tmp / "notice.png", notice_seconds(spec), "n")
+        g.append(f"[{nv}]fade=in:st=0:d={FADE}[nvf]")
+        segs += f"[nvf][{na}]"
+    segs += "[ev][ea]"
+    w, h = out_size(spec)
+    tail = f",scale={w}:{h}:flags=lanczos,setsar=1" if (w, h) != (W, H) else ""
+    img = e.get("image")
+    if tail and img:
+        # ED の下絵（endscreen・1920x1080）は、上げた後に元の大きさのまま重ね直す。縮めて上げると字が甘くなる
+        # （第1回 v67〜v72 と同じ。2026-12-11 #124 の upscale をここへ入れた）
+        st = op_l + dur + notice_seconds(spec)
+        inputs += ["-loop", "1", "-framerate", "30", "-t", f"{e['seconds']}", "-i", str(img)]
+        g.append(f"{segs}concat=n={4 if spec.get("notice") else 3}:v=1:a=1[vc][a];[vc]null{tail}[vu];"
+                 f"[{n_in}:v]scale={w}:{h},format=rgba,fade=in:st=0:d={FADE}:alpha=1,setpts=PTS+{st:.3f}/TB[ed];"
+                 f"[vu][ed]overlay=0:0:eof_action=pass,format=yuv420p[v]")
+        return ";".join(g), inputs
+    g.append(f"{segs}concat=n={4 if spec.get("notice") else 3}:v=1:a=1[vc][a];[vc]null{tail}[v]")
     return ";".join(g), inputs
 
 

@@ -191,3 +191,72 @@ def test_a_mkv_and_a_mp4_of_the_same_shape_join_to_the_sum_of_their_lengths(tmp_
 
     assert manifest["mode"] == "transcode"
     assert abs(manifest["duration"] - 4.0) < 0.5
+
+
+# --- 5. 同じ中身の本を除く（2026-12-18: 第2回は11本中5本が同じ中身） -------------------------
+
+
+def _talk(path, seconds, seed, size="320x240"):
+    """話し声の代わりに、seed ごとに違う雑音を入れた試しの動画。"""
+    subprocess.run(
+        ["ffmpeg", "-hide_banner", "-v", "error", "-y",
+         "-f", "lavfi", "-i", f"testsrc=size={size}:rate=25:duration={seconds}",
+         "-f", "lavfi", "-i", f"anoisesrc=color=pink:seed={seed}:sample_rate=48000:duration={seconds}",
+         "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+         "-c:a", "aac", "-shortest", str(path)],
+        check=True)
+    return path
+
+
+def test_a_mkv_and_its_mp4_copy_are_one_recording_and_the_mp4_is_kept(tmp_path):
+    a = _talk(tmp_path / "a.mp4", 30, seed=1)
+    b = _talk(tmp_path / "b.mp4", 25, seed=2)
+    mkv = tmp_path / "b.mkv"
+    subprocess.run(["ffmpeg", "-hide_banner", "-v", "error", "-y", "-i", str(b), "-c", "copy", str(mkv)],
+                   check=True)
+
+    keep, dropped = media_concat.unique([mkv, a, b])
+
+    assert keep == [a, b]
+    assert [d["name"] for d in dropped] == ["b.mkv"]
+    assert dropped[0]["same_as"] == "b.mp4"
+    assert "同じ中身" in dropped[0]["reason"]
+
+
+def test_a_clip_cut_out_of_a_longer_recording_is_dropped(tmp_path):
+    whole = _talk(tmp_path / "whole.mp4", 40, seed=3)
+    piece = tmp_path / "piece.mp4"
+    subprocess.run(["ffmpeg", "-hide_banner", "-v", "error", "-y", "-ss", "10", "-t", "20", "-i", str(whole),
+                    "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", str(piece)], check=True)
+    other = _talk(tmp_path / "other.mp4", 30, seed=4)
+
+    keep, dropped = media_concat.unique([piece, whole, other])
+
+    assert keep == [whole, other]
+    assert dropped[0]["name"] == "piece.mp4"
+    assert abs(dropped[0]["at"] - 10) < 0.5
+    assert "丸ごと入っている" in dropped[0]["reason"]
+
+
+def test_different_recordings_are_all_kept(tmp_path):
+    clips = [_talk(tmp_path / f"{n}.mp4", 20, seed=n) for n in range(5, 8)]
+
+    keep, dropped = media_concat.unique(clips)
+
+    assert keep == clips
+    assert dropped == []
+
+
+def test_the_join_records_the_dropped_clips(tmp_path):
+    a = _talk(tmp_path / "a.mp4", 20, seed=8)
+    copy = tmp_path / "a copy.mp4"
+    shutil.copy(a, copy)
+    b = _talk(tmp_path / "b.mp4", 20, seed=9)
+
+    keep, dropped = media_concat.unique([a, copy, b])
+    manifest = media_concat.join(keep, tmp_path / "out.mp4", dropped=dropped)
+
+    assert [p["name"] for p in manifest["parts"]] == ["a.mp4", "b.mp4"]
+    assert abs(manifest["duration"] - 40) < 1
+    saved = json.loads(media_concat.manifest_path(tmp_path / "out.mp4").read_text(encoding="utf-8"))
+    assert saved["dropped"][0]["name"] == "a copy.mp4"

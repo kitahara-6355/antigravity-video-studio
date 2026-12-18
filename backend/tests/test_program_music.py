@@ -241,6 +241,41 @@ def test_本物の台帳には本線の番組が書いてある():
     assert led["programs"][name]["bgm"]["track"] in led["tracks"]
 
 
+
+def test_本物の台帳の番組の曲は第1回の公開版_v72_と同じ():
+    """2026-11-26 美麗さんの選曲（OP カラフルな生活の 8.5 秒から・ED 再会の誓いの 25 秒から・ED は締めの言葉から）。
+    11-12 の曲（桜色に染めて・New Departure）は history に残す。曲の正はこの台帳ひとつ（2026-12-18）。"""
+    led = mu.load_ledger()
+    use = led["programs"]["美麗の書道対談"]
+    tr = led["tracks"]
+    assert tr[use["op"]["track"]]["title"] == "カラフルな生活" and use["op"]["start"] == 8.5
+    assert tr[use["ed"]["track"]]["title"] == "再会の誓い" and use["ed"]["start"] == 25.0
+    assert use["ed"]["lead"] == 18.0 and use["ed"]["lead_db"] == -14.0
+    assert tr[use["bgm"]["track"]]["title"] == "White cocktail" and use["bgm"]["volume_db"] == -22
+    assert {h["op"] for h in use["history"]} == {"sakura"}
+    for role in ("op", "bgm", "ed"):
+        assert "BGMer" in tr[use[role]["track"]]["source"] or role == "bgm"
+
+
+def test_台帳のメモは指定に運ばず_先入れは運ぶ(tmp_path):
+    for n in ("op.mp3", "bed.m4a", "ed.mp3"):
+        (tmp_path / n).write_bytes(b"x")
+    led = {**LEDGER, "tracks": {**LEDGER["tracks"], "ed": {"title": "ED", "source": "テスト", "file": "ed.mp3"}},
+           "programs": {"番組": {"op": {"track": "op", "start": 8.5, "start_note": "メモ", "s31_exception": "例外"},
+                                 "ed": {"track": "ed", "start": 25.0, "lead": 18.0, "lead_db": -14.0, "rise": 2.0,
+                                        "lead_note": "メモ"},
+                                 "history": [{"op": "old"}]}}}
+    out = mu.plan({"name": "番組"}, led, tmp_path)
+    assert out["op_music"]["start"] == 8.5 and "start_note" not in out["op_music"]
+    assert out["op_music"]["s31_exception"] == "例外"   # 仕上げの控えで OP の形の不合格を例外と書くため
+    assert out["ed_music"]["lead"] == 18.0 and out["ed_music"]["rise"] == 2.0 and "lead_note" not in out["ed_music"]
+
+
+def test_番組の指定の曲は台帳を指す():
+    """番組の指定（program/美麗の書道対談.json）に古い曲（Milky Way）が残っていた。曲は台帳だけで決める。"""
+    p = json.loads(Path("backend/config/program/美麗の書道対談.json").read_text(encoding="utf-8"))
+    assert p["music"].get("ledger") == "backend/config/music.json"
+
 # ── 本線の書き出し ───────────────────────────────────────────
 
 def test_本線は台帳の曲を混ぜ_話し声の下で曲を下げ_失敗の記録を出さない(worker, video, music_dir, monkeypatch):

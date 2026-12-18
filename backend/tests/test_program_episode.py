@@ -3,6 +3,7 @@ import json
 from itertools import pairwise
 from pathlib import Path
 
+import numpy as np
 import pytest
 from PIL import ImageFont
 
@@ -116,3 +117,145 @@ def test_gift_deadline_is_two_weeks_after_publishing():
     assert any("{deadline}" in s for s in e["gift_lines"])
     assert "【未定】" in " ".join(ep.gift_lines({**e, "publish_date": None}))
     assert "締切 11月14日（土）まで" in ep.gift_lines({**e, "publish_date": "2026-10-31"})
+
+
+def test_the_picture_frame_can_differ_per_episode(monkeypatch, fonts):
+    """第2回は絵の外の黒い縁が第1回と違い、章の見出しが黒い縁に掛かった（2026-12-17 北原さん）。
+    指定の frame（絵のある所）があれば、見出しはその中に収める。"""
+    monkeypatch.setattr(ep.th, "FRAME", ep.th.FRAME)
+    monkeypatch.setattr(ep, "CHAPTER_Y", ep.CHAPTER_Y)
+    frame = [100, 74, 1165, 645]
+    ep.use_frame({"frame": frame})
+    for right in (False, True):
+        a = np.asarray(ep.chapter_card(10, "揮毫「一生懸命」", right))[..., 3]
+        ys, xs = np.where(a)
+        assert xs.min() >= frame[0] and xs.max() < frame[2] and ys.min() >= frame[1] and ys.max() < frame[3]
+    ep.use_frame({})  # 指定が無ければ変えない
+    assert list(ep.th.FRAME) == frame
+
+
+def _ff(*args):
+    import subprocess
+    subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", *args], check=True, timeout=180)
+
+
+def _probe(path):
+    import subprocess
+    r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                        "stream=width,height:format=duration", "-of", "json", str(path)],
+                       capture_output=True, text=True, check=True)
+    j = json.loads(r.stdout)
+    return j["streams"][0]["width"], j["streams"][0]["height"], float(j["format"]["duration"])
+
+
+@pytest.mark.parametrize("notice", [None, {"seconds": 1.5, "lines": ["一行目", "二行目", "三行目"]}])
+def test_notice_sits_between_the_body_and_the_ending_and_the_file_is_1080p(tmp_path, fonts, notice):
+    """第1回 v70: 本編の後・ED の前に 7 秒のお知らせ画面。v69 から 1080p（2026-11-28「1080p だけ」）。
+    手で足していた 2 つを、指定（notice・height）だけで同じに作れることを確かめる。"""
+    src = tmp_path / "body.mp4"
+    _ff("-f", "lavfi", "-i", "testsrc=size=1280x720:rate=30", "-f", "lavfi", "-i", "sine=f=440:sample_rate=48000",
+        "-t", "4", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-ac", "2", str(src))
+    theme = {"light": [214, 178, 196], "deep": [92, 52, 78]}
+    s = {"source": str(src), "opening": {"cuts": [[0.0, 1.0]], "title_seconds": 1.0}, "ending": {"seconds": 1.0}}
+    if notice:
+        s["notice"] = notice
+        ep.notice_card(s, theme).save(tmp_path / "notice.png")
+    for name in ("title", "ending"):
+        ep.th.background(theme).save(tmp_path / f"{name}.png")
+    graph, inputs = ep._graph({**s, "_theme": theme}, [], 4.0, tmp_path)
+    out = tmp_path / "out.mp4"
+    _ff(*inputs, "-filter_complex", graph, "-map", "[v]", "-map", "[a]", "-c:v", "libx264", "-preset", "ultrafast",
+        "-pix_fmt", "yuv420p", "-c:a", "aac", str(out))
+    w, h, d = _probe(out)
+    assert (w, h) == (1920, 1080)
+    want = ep.op_length(s) + 4.0 + ep.notice_seconds(s) + 1.0
+    assert abs(d - want) < 0.2
+
+
+def test_a_notice_line_too_long_for_a_phone_is_refused(fonts):
+    with pytest.raises(SystemExit, match="長すぎ"):
+        ep.notice_card({"notice": {"lines": ["あ" * 60]}}, {"light": [214, 178, 196], "deep": [92, 52, 78]})
+
+
+def test_the_ending_uses_the_endscreen_picture_when_given(tmp_path):
+    from PIL import Image
+    p = tmp_path / "ED.png"
+    Image.new("RGB", (1920, 1080), (10, 200, 30)).save(p)
+    im = ep.ending_image({"ending": {"image": str(p)}}, None, None)
+    assert im.size == (ep.W, ep.H) and im.getpixel((5, 5)) == (10, 200, 30)
+
+
+def test_the_endscreen_picture_is_laid_at_full_size_after_going_up_to_1080p(tmp_path, fonts):
+    """ED の下絵（1920x1080）は縮めて上げると字が甘くなる。上げた後に元の大きさで重ね直す（第1回 v67〜v72 と同じ）。"""
+    import numpy as np
+    from PIL import Image, ImageDraw
+    src = tmp_path / "body.mp4"
+    _ff("-f", "lavfi", "-i", "color=c=gray:size=1280x720:rate=30", "-f", "lavfi", "-i", "sine=f=440:sample_rate=48000",
+        "-t", "2", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-ac", "2", str(src))
+    ed = Image.new("RGB", (1920, 1080), (250, 250, 250))
+    d = ImageDraw.Draw(ed)
+    for x in range(100, 1800, 4):  # 2px の細い縞。縮めて上げるとつぶれる
+        d.line([(x, 300), (x, 700)], fill=(0, 0, 0), width=2)
+    edp = tmp_path / "ED.png"
+    ed.save(edp)
+    theme = {"light": [214, 178, 196], "deep": [92, 52, 78]}
+    s = {"source": str(src), "opening": {"cuts": [[0.0, 0.5]], "title_seconds": 0.5},
+         "ending": {"seconds": 1.5, "image": str(edp)}}
+    ep.th.background(theme).save(tmp_path / "title.png")
+    ep.ending_image(s, None, None).save(tmp_path / "ending.png")
+    graph, inputs = ep._graph({**s, "_theme": theme}, [], 2.0, tmp_path)
+    out = tmp_path / "out.mp4"
+    _ff(*inputs, "-filter_complex", graph, "-map", "[v]", "-map", "[a]", "-c:v", "libx264", "-preset", "ultrafast",
+        "-crf", "10", "-pix_fmt", "yuv420p", "-c:a", "aac", str(out))
+    frame = tmp_path / "last.png"
+    _ff("-sseof", "-0.3", "-i", str(out), "-frames:v", "1", str(frame))
+    got = np.asarray(Image.open(frame).convert("L"), dtype=float)[300:700, 100:1800]
+    want = np.asarray(ed.convert("L"), dtype=float)[300:700, 100:1800]
+    assert np.abs(got - want).mean() < 25  # 縮めて上げた絵だと縞が灰色につぶれて 100 を超える
+
+
+# ---- 揮毫の門（backend/program_package/kigou.py・2026-12-18） ----------------------------------
+# 字幕は作り物。回の中身（本物の字幕）はリポジトリに入れない。
+
+def _kigou_lock(ranges, texts):
+    return {"ranges": ranges, "segments": [{"start": a, "end": b, "text": t} for a, b, t in texts]}
+
+
+_TALK = [(0.0, 5.0, "今日は書いていただく日です"), (60.0, 64.0, "ではこの字を書いていただきたいと思います"),
+         (64.1, 66.0, "よろしくお願いします")]
+
+
+def test_kigou_stops_a_cut_in_the_middle_of_the_writing_and_a_short_voice():
+    """第2回 v1（2026-12-16 北原さん）: 書きながら話したので無言の場面と分からず、途中を切り「あっ」も字幕にした。"""
+    from backend.program_package import kigou
+    lock = _kigou_lock([[0, 90], [95, 200]],  # 素材 90〜95 秒を切った → 本編 90 秒
+                       [*_TALK, (85.0, 86.0, "あっ"), (120.0, 122.0, "書きました"), (123.0, 124.0, "じゃーん")])
+    r = kigou.check(lock)
+    assert [sp["body"] for sp in r["spans"]] == [[74.0, 120.0]]  # 頼みの 10 秒後から、見せる言葉まで
+    assert sorted(x["kind"] for x in r["ng"]) == ["cut", "voice"]
+    assert any(x["kind"] == "cut" and x["at"] == 90.0 for x in r["ng"])
+
+
+def test_kigou_lets_the_preparation_be_trimmed_and_the_talk_after_the_reveal_be_cut():
+    """北原さんが通した v2: 頼みの直後（筆を取る所）と、見せた後は切ってよい。前振りの「書いていただく」は始まりにしない。"""
+    from backend.program_package import kigou
+    lock = _kigou_lock([[0, 68], [75, 125], [130, 200]],
+                       [*_TALK, (115.0, 117.0, "今書いていただいたんですけど"), (118.0, 120.0, "書きました")])
+    r = kigou.check(lock)
+    assert r["ng"] == [] and r["unsure"] == []
+    assert r["spans"][0]["from"].startswith("ではこの字を")
+
+
+def test_kigou_does_not_pass_silently_when_the_reveal_is_not_found():
+    from backend.program_package import kigou
+    r = kigou.check(_kigou_lock([[0, 100], [101, 3000]], [*_TALK, (2000.0, 2001.0, "ありがとうございました")]))
+    assert r["ng"] == [] and len(r["unsure"]) == 1
+
+
+def test_kigou_command_exit_codes(tmp_path):
+    from backend.program_package import kigou
+    p = tmp_path / "x.lock.json"
+    p.write_text(json.dumps(_kigou_lock([[0, 90], [95, 200]], [*_TALK, (120.0, 122.0, "書きました")]),
+                            ensure_ascii=False), encoding="utf-8")
+    assert kigou.main(["check", str(p)]) == 1
+    assert kigou.main(["check", str(p), "--span", "0", "10"]) == 0

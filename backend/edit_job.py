@@ -14,7 +14,8 @@
     name       作業の名前（作業場と置き場のフォルダ名になる）
     label      人が読む名前
     raw        {"folder": raw のフォルダ（10_raw）の中の収録ID のフォルダ名（null なら raw のフォルダそのもの）,
-                "parts": [つなぐ順のファイル名]}
+                "parts": [つなぐ順のファイル名]。"all" ならフォルダの動画を名前順に全部（同じ名前の mkv と mp4 は mp4）,
+                "keep_all": true にすると、同じ中身の本も除かずにつなぐ（既定は除く・media_concat.unique）}
     material   つないだ素材のファイル名
     versions   [{"key", "label", "review": 校正台帳（無ければ台帳なし）}]。この順に書き出す
     approved   物差しにする書き出しの字幕（`*.subtitles.json`）。あれば各版と比べる
@@ -97,6 +98,26 @@ def job_path(name_or_path: str) -> Path:
     return JOBS_DIR / f"{name_or_path}.json"
 
 
+ALL_PARTS = "all"
+_CLIP_PREFER = (".mp4", ".mov", ".m4v", ".mkv")
+
+
+def pick_parts(names: list[str]) -> list[str]:
+    """raw のフォルダの動画から、つなぐ物を名前順（録画の時刻の名前）に選ぶ。
+
+    同じ名前で拡張子だけ違う本（録画の mkv と、それを mp4 にした物）は mp4 を取る。第1回（mp4 4本）と
+    第2回（12 本 → 17-20-08.mkv と mp4 5本）は、人が job に書いた並びと同じになる。中身の重なりは join が音で除く。"""
+    best: dict[str, str] = {}
+    for n in names:
+        stem, ext = Path(n).stem, Path(n).suffix.lower()
+        if ext not in _CLIP_PREFER:
+            continue
+        old = best.get(stem)
+        if old is None or _CLIP_PREFER.index(ext) < _CLIP_PREFER.index(Path(old).suffix.lower()):
+            best[stem] = n
+    return [best[k] for k in sorted(best)]
+
+
 def load_job(path: str | Path) -> dict:
     """job ファイルを読んで確かめる。壊れていれば何も始めずに JobError。"""
     path = Path(path)
@@ -110,8 +131,8 @@ def load_job(path: str | Path) -> dict:
     if not re.fullmatch(r"[\w.-]+", job["name"]) or job["name"] in (".", ".."):
         raise JobError(f"name は英数字と _ - . だけにします（フォルダ名になる）: {job['name']!r}")
     parts = (job.get("raw") or {}).get("parts") or []
-    if not parts or len(set(parts)) != len(parts):
-        raise JobError("raw.parts に、つなぐ順のファイル名を重ならずに並べます")
+    if parts != ALL_PARTS and (not parts or len(set(parts)) != len(parts)):
+        raise JobError(f'raw.parts に、つなぐ順のファイル名を重ならずに並べます（フォルダの動画を全部なら "{ALL_PARTS}"）')
     keys = [v.get("key") for v in job.get("versions") or []]
     if not keys or not all(keys) or len(set(keys)) != len(keys):
         raise JobError("versions に、重ならない key を持つ版を1つ以上並べます")
@@ -464,7 +485,8 @@ def _summary(key: str, result: dict) -> str:
     if kind == "fetch":
         return f"{len(result.get('parts') or [])} 本（{result.get('mb')} MB）・md5 一致"
     if kind == "join":
-        return f"{result.get('mode')}・{result.get('clock')}・素材の鍵 {result.get('key')}"
+        gone = f"・同じ中身で除いた {len(result['dropped'])} 本" if result.get("dropped") else ""
+        return f"{result.get('mode')}・{result.get('clock')}・素材の鍵 {result.get('key')}{gone}"
     if kind == "edit":
         minutes = round((result.get("duration_sec") or 0) / 60)
         return (f"{result.get('status')}・品質 {result.get('quality')}・AI {result.get('calls')} 回・"
@@ -768,6 +790,10 @@ class Runner:
         source = raw_source.find_folder(service, folder_id, folder) if folder else folder_id
         listed = {f.get("name"): f for f in raw_source.list_videos(service, source)}
         parts = self.job["raw"]["parts"]
+        if parts == ALL_PARTS:
+            parts = pick_parts(list(listed))
+            if not parts:
+                raise JobError("raw のフォルダに動画がありません")
         missing = [p for p in parts if p not in listed]
         if missing:
             raise JobError("Drive の raw のフォルダに見つかりません: " + "、".join(missing))
@@ -783,18 +809,27 @@ class Runner:
         from backend import media_concat
         from subtitle_engine.video_hash import content_digest
 
-        names = list(self.job["raw"]["parts"])
+        listed = list(self.job["raw"]["parts"])
+        if self.job["raw"]["parts"] == ALL_PARTS:  # fetch が選んだ並び
+            listed = [p["name"] for p in self.result_of("fetch")["parts"]]
         manifest_file = media_concat.manifest_path(self.material)
         manifest = None
         if self.material.is_file() and manifest_file.is_file():
             saved = json.loads(manifest_file.read_text(encoding="utf-8"))
-            if ([p["name"] for p in saved.get("parts") or []] == names
+            used = [p["name"] for p in saved.get("parts") or []]
+            gone = [d["name"] for d in saved.get("dropped") or []]
+            if (sorted(used + gone) == sorted(listed) and [n for n in listed if n in used] == used
                     and saved.get("size") == self.material.stat().st_size):
                 manifest = saved  # 前の通しでつないだ物（同じ並び・同じ大きさ）
         if manifest is None:
-            manifest = media_concat.join([self.work / "raw" / n for n in names], self.material)
+            # 同じ中身の本（録画の mkv と、それを mp4 にした物など）を除いてからつなぐ（2026-12-18〜）
+            keep, dropped = (([self.work / "raw" / n for n in listed], [])
+                             if self.job["raw"].get("keep_all")
+                             else media_concat.unique([self.work / "raw" / n for n in listed]))
+            manifest = media_concat.join(keep, self.material, dropped=dropped)
         seconds = float(manifest["duration"])
         return {"mode": manifest["mode"], "duration": seconds,
+                "dropped": [f"{d['name']}（{d['reason']}）" for d in manifest.get("dropped") or []],
                 "clock": f"{int(seconds) // 60}:{int(seconds) % 60:02d}",
                 "size": manifest["size"], "key": content_digest(self.material)[:8],
                 "parts": [{"name": p["name"], "start": p["start"]} for p in manifest["parts"]]}

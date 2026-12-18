@@ -392,3 +392,111 @@ def test_scan_writes_one_row_per_sample_with_cuts(tmp_path):
     assert len(m["frames"]) == 8 and m["size"] == [1280, 720] and m["source_size"] == [320, 180]
     assert all(r["faces"] == [] for r in m["frames"])
     assert v.cuts(m) == [2.0]  # 壁の色 → 白 の切れ目
+
+
+# ---- 黒い縁（2026-12-18）----
+# 第2回は引きの画の左右と寄りの画の上下に黒い縁があり、章の見出しが縁に掛かった（12-16 北原さん）。
+# 絵のある所を映像から測り、指定（frame）に入れ、見出しやテロップが縁に掛かれば check が止める。
+
+def _bordered(left=0, top=0, right=0, bottom=0, w=960, h=540):
+    bgr = np.full((h, w, 3), 120, np.uint8)
+    bgr[:top] = 4
+    bgr[h - bottom:] = 4
+    bgr[:, :left] = 4
+    bgr[:, w - right:] = 4
+    return bgr
+
+
+def test_picture_box_finds_the_black_border_and_gives_1280x720():
+    assert v.picture_box(_bordered()) == [0, 0, 1280, 720]
+    assert v.picture_box(_bordered(left=60, right=60)) == [80, 0, 1200, 720]  # 引きの画: 左右の縁
+    assert v.picture_box(_bordered(top=45, bottom=45)) == [0, 60, 1280, 660]  # 寄りの画: 上下の縁
+    assert v.picture_box(np.zeros((540, 960, 3), np.uint8)) is None  # 暗転
+
+
+def _pic_map(boxes, fps=2.0):
+    m = make_map([[] for _ in boxes], fps)
+    for r, b in zip(m["frames"], boxes, strict=True):
+        if b:
+            r["pic"] = b
+    return m
+
+
+def test_frame_of_is_where_every_shot_has_picture_and_ignores_a_few_odd_frames():
+    wide, close = [80, 0, 1200, 720], [0, 60, 1280, 660]
+    m = _pic_map([wide] * 60 + [close] * 60 + [[600, 300, 700, 400]])  # 最後の 1 コマは暗転の途中
+    assert v.frame_of(m) == [80, 60, 1200, 660]
+    assert v.frame_of(m, 0, 10) == wide  # その間だけなら引きの画だけ
+    assert v.frame_of(make_map([[]])) is None  # 縁を測っていない古い地図
+
+
+def test_check_stops_a_chapter_heading_on_the_black_border_and_place_measures_the_frame(fonts, monkeypatch):
+    monkeypatch.setattr(v, "head_mask", lambda *a, **k: np.zeros((v.H, v.W), bool))  # 顔の無い場面（縁だけを見る）
+    monkeypatch.setattr(ep.th, "FRAME", ep.th.FRAME)  # 測った枠を次のテストへ持ち越さない
+    monkeypatch.setattr(ep, "CHAPTER_Y", ep.CHAPTER_Y)
+    body = [(0.0, "オープニング"), (20.0, "二人の話")]
+    wide, close = [80, 0, 1200, 720], [0, 60, 1280, 660]
+    m = _pic_map([close] * 80)  # 寄りの画。上に 60px の黒い縁
+    found = v.check({"chapter_seconds": 4.0}, m, body)
+    assert {b["level"] for b in found} == {"縁に掛かる"} and {b["kind"] for b in found} == {"chapter"}
+    r = v.place({"chapter_seconds": 4.0}, _pic_map([wide] * 40 + [close] * 40), body)
+    assert r["spec"]["frame"] == [80, 60, 1200, 660] and any("黒い縁" in c for c in r["changes"])
+    assert not v.check(r["spec"], m, body)  # 測った枠で作れば見出しは縁の内側
+
+
+# ---- 名前のポップを出す秒（2026-12-18）----
+# 第1回のゲストは紹介が終わって二人の画になってから出た。第2回 v1 は名前を呼ぶ前に出て「早い」と言われた。
+# 字幕は作った文（実際の回の字幕は置かない）。
+
+INTRO = [{"start": 0.4, "end": 3.0, "text": "こんにちは　司会の山田花子です"},
+         {"start": 8.0, "end": 12.0, "text": "本日のゲストは\n市立病院の院長で"},
+         {"start": 12.1, "end": 15.0, "text": "鈴木一郎先生です"},
+         {"start": 15.2, "end": 17.0, "text": "どうぞよろしくお願いします"},
+         {"start": 17.2, "end": 19.0, "text": "よろしくお願いします"}]
+GUEST = {"name_pops": [{"name": "山田花子", "at": 0.4, "y": 190, "lines": ["司会"]},
+                       {"name": "鈴木一郎", "at": None, "y": 42, "lines": ["市立病院 院長"]}]}
+
+
+def test_the_guest_pop_waits_for_the_name_and_the_two_shot():
+    assert v.naming_end(INTRO, "鈴木一郎") == 15.0
+    assert v.naming_end([{"start": 1, "end": 2, "text": "鈴木先生です"}], "鈴木一郎") == 2
+    solo = [[face(560, 150, 700, 330)]] * 34       # 17 秒まで司会の一人の画
+    two = [[face(280, 200, 350, 300), face(930, 170, 1030, 310)]] * 20
+    t = v.guest_pop_time(INTRO, make_map(solo + two), "鈴木一郎")
+    assert t["at"] == 17.0 and "二人の画" in t["at_note"]
+    t = v.guest_pop_time(INTRO, None, "鈴木一郎")   # 地図が無ければ名前の後の次の字幕
+    assert t["at"] == 15.2
+    assert v.guest_pop_time(INTRO, None, "佐藤") is None
+
+
+def test_check_stops_a_guest_pop_before_the_name_is_called(fonts, monkeypatch):
+    monkeypatch.setattr(v, "head_mask", lambda *a, **k: np.zeros((v.H, v.W), bool))
+    early = json.loads(json.dumps(GUEST))
+    early["name_pops"][1]["at"] = 11.0                 # 第2回 v1 と同じく、紹介の途中
+    found = v.check(early, make_map([[]] * 60), [], segments=INTRO)
+    assert [(b["label"], b["level"]) for b in found] == [("鈴木一郎", "早い")]
+    early["name_pops"][1]["at"] = 17.0
+    assert v.check(early, make_map([[]] * 60), [], segments=INTRO) == []
+    unknown = v.check(early, make_map([[]] * 60), [], segments=INTRO[:1])
+    assert [b["level"] for b in unknown] == ["分からない"]
+
+
+def test_place_fills_the_guest_pop_time_when_it_is_left_empty(fonts, monkeypatch):
+    monkeypatch.setattr(v, "head_zones", lambda *a, **k: [])
+    r = v.place(json.loads(json.dumps(GUEST)), make_map([[]] * 60), [], segments=INTRO)
+    assert r["spec"]["name_pops"][1]["at"] == 15.2 and r["spec"]["name_pops"][0]["at"] == 0.4
+    assert any("鈴木一郎: 名前のポップを 15.2 秒に" in c for c in r["changes"])
+
+
+def test_shikishi_is_cut_from_the_board_shown_after_the_reveal():
+    m = make_map([[] for _ in range(80)])
+    for r in m["frames"]:
+        if 5 <= r["t"] < 10:      # 揮毫の前に映った見本の作品
+            r["board"] = [100, 100, 400, 500]
+        if 30 <= r["t"] < 36:     # 書き終えて見せた色紙
+            r["board"] = [640, 160, 960, 520]
+    p = v.shikishi_pick(m, 29.0, (1920, 1080))
+    assert 30 <= p["at"] < 36 and "自動" in p["note"]
+    x0, y0, x1, y1 = p["crop"]   # 1280 の地図から 1920 の素材へ。紙の内側へ 4% 詰める
+    assert (x0, y0, x1, y1) == (979, 262, 1421, 758)
+    assert v.shikishi_pick(make_map([[]] * 10), None, (1920, 1080)) is None

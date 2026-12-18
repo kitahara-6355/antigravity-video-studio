@@ -15,7 +15,15 @@
 各素材がつないだ1本の何秒から始まるかを、隣の `<名前>.parts.json` に残す（時間の対応づけと出どころ）。
 書き出しは `<名前>.part.<拡張子>` に書いてから名前を付けるので、途中で止まっても完成品に見えない。
 
-    python -m backend.media_concat 出力.mp4 素材1.mp4 素材2.mp4 ...
+## 同じ中身の素材を除く（2026-12-18〜）
+
+第2回の raw は11本あり、5本は別の本と同じ中身だった（録画の mkv と、それを mp4 にした物など）。
+全部つなぐと同じ話が2回入る。`unique` は音で中身を比べ、ほかの本と同じ中身の本、ほかの本の中に
+丸ごと入っている本を除く。残すのは、入れ物がほかの素材と同じ方（mp4 の中の mkv は直しが要る）、
+次に長い方・大きい方。除いた本と理由は控え（`dropped`）に残す。音がほとんど無い本は比べない。
+
+    python -m backend.media_concat 出力.mp4 素材1.mp4 素材2.mp4 ...   # 同じ中身は除いてつなぐ
+    python -m backend.media_concat 出力.mp4 素材... --keep-all        # 除かずに全部つなぐ
 """
 from __future__ import annotations
 
@@ -29,6 +37,10 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from fractions import Fraction
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    import numpy as np
 
 MAX_HEIGHT = 1080
 FIT = (1920, 1080)
@@ -82,6 +94,86 @@ def probe(path: str | Path) -> dict:
         "container": str((data.get("format") or {}).get("format_name", "")),
         "time_base": str(video.get("time_base", "")),
     }
+
+
+# 同じ中身の比べ方: 短い方の 1/4 と 3/4 の所の音（各 LISTEN 秒）を、長い方の音の中で探す
+LISTEN = 8.0
+LISTEN_RATE = 4000
+SAME_SOUND = 0.9       # 音の一致度（0〜1）
+SAME_PLACE = 0.5       # 2か所の見つかった場所のずれ（秒）
+QUIET_DB = -50.0       # これより静かな本は音で比べない
+
+
+def _container_kind(info: dict) -> str:
+    name = info.get("container", "")
+    return "mkv" if "matroska" in name or "webm" in name else ("mp4" if "mp4" in name or "mov" in name else name)
+
+
+def _found(short: Path, short_len: float, whole: np.ndarray, long_len: float) -> tuple[bool, float, float]:
+    """短い方の中身が長い方（音 `whole`）のどこにあるか。返り値は (丸ごと入っているか, 一致度, 長い方の何秒から)。"""
+    from backend.program_package import compare
+
+    if short_len < LISTEN * 2 or long_len + 1.0 < short_len:
+        return False, 0.0, 0.0
+    hits = []
+    for frac in (0.25, 0.75):
+        at = short_len * frac - LISTEN / 2
+        clip = compare.pcm(short, at, LISTEN, rate=LISTEN_RATE)
+        if len(clip) < LISTEN * LISTEN_RATE * 0.9 or compare.level_db(clip) < QUIET_DB:
+            return False, 0.0, 0.0
+        corr, where = compare.match(clip, whole, rate=LISTEN_RATE)
+        hits.append((corr, where - at))
+    (c1, s1), (c2, s2) = hits
+    start = (s1 + s2) / 2
+    inside = (min(c1, c2) >= SAME_SOUND and abs(s1 - s2) <= SAME_PLACE
+              and start >= -1.0 and start + short_len <= long_len + 1.0)
+    return inside, min(c1, c2), start
+
+
+def unique(paths: Sequence[str | Path], infos: Sequence[dict] | None = None) -> tuple[list[Path], list[dict]]:
+    """ほかの本と同じ中身の本・ほかの本の中に丸ごと入っている本を除く。返り値は (残す本, 除いた本と理由)。
+
+    並びは渡した順のまま。同じ長さの組は、入れ物がほかと同じ方 → 大きい方 → 先に渡した方を残す。
+    長さが違えば、長い方に丸ごと入っている短い方を除く。
+    """
+    from backend.program_package import compare
+
+    paths = [Path(p) for p in paths]
+    infos = list(infos) if infos is not None else [probe(p) for p in paths]
+    kinds = [_container_kind(i) for i in infos]
+    usual = max(set(kinds), key=kinds.count) if kinds else ""
+    sound: dict[int, np.ndarray] = {}
+
+    def heard(i: int) -> np.ndarray:
+        if i not in sound:
+            sound[i] = compare.pcm(paths[i], rate=LISTEN_RATE)
+        return sound[i]
+
+    def priority(i: int) -> tuple:
+        return (kinds[i] == usual, infos[i]["height"], -i)
+
+    dropped: dict[int, dict] = {}
+    for i in range(len(paths)):
+        for j in range(i + 1, len(paths)):
+            if i in dropped or j in dropped:
+                continue
+            di, dj = infos[i]["duration"], infos[j]["duration"]
+            long, short = (i, j) if di >= dj else (j, i)
+            inside, corr, start = _found(paths[short], infos[short]["duration"], heard(long),
+                                         infos[long]["duration"])
+            if not inside:
+                continue
+            same = abs(di - dj) <= max(1.0, max(di, dj) * 0.002)
+            if same:
+                keep, drop = (i, j) if priority(i) >= priority(j) else (j, i)
+                reason = f"{paths[keep].name} と同じ中身"
+            else:
+                keep, drop = long, short
+                reason = f"{paths[keep].name} の {start:.0f} 秒からに丸ごと入っている"
+            dropped[drop] = {"name": paths[drop].name, "same_as": paths[keep].name,
+                             "corr": round(corr, 3), "at": round(start, 2), "reason": reason}
+    keep_paths = [p for k, p in enumerate(paths) if k not in dropped]
+    return keep_paths, [dropped[k] for k in sorted(dropped)]
 
 
 def _rate(value: str) -> Fraction | None:
@@ -199,8 +291,12 @@ def _run(cmd: list[str], total: float, on_progress: Callable[[float, float], Non
 
 def join(paths: Sequence[str | Path], out: str | Path, *,
          free_bytes: Callable[[Path], int] | None = None,
-         on_progress: Callable[[float, float], None] | None = None) -> dict:
-    """素材を渡した順につないで `out` に書き、控え（`manifest_path(out)`）を返す・書く。"""
+         on_progress: Callable[[float, float], None] | None = None,
+         dropped: Sequence[dict] = ()) -> dict:
+    """素材を渡した順につないで `out` に書き、控え（`manifest_path(out)`）を返す・書く。
+
+    `dropped` は `unique` が除いた本（控えに残すだけ。つなぐのは `paths` の本）。
+    """
     paths = [Path(p) for p in paths]
     if not paths:
         raise JoinError("つなぐ素材がありません")
@@ -241,6 +337,8 @@ def join(paths: Sequence[str | Path], out: str | Path, *,
     manifest = {"out": out.name, "mode": how.mode, "reason": how.reason,
                 "width": result["width"], "height": result["height"], "fps": result["fps"],
                 "duration": result["duration"], "size": out.stat().st_size, "parts": parts}
+    if dropped:
+        manifest["dropped"] = list(dropped)
     manifest_path(out).write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
                                   encoding="utf-8")
     return manifest
@@ -250,13 +348,17 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="取り込んだ素材を順につないで1本にする（ローカル・無料）")
     parser.add_argument("out")
     parser.add_argument("clips", nargs="+")
+    parser.add_argument("--keep-all", action="store_true", help="同じ中身の本も除かずにつなぐ")
     args = parser.parse_args(argv)
 
     def show(done: float, total: float) -> None:
         print(f"\r  {done / 60:5.1f} / {total / 60:.1f} 分", end="", flush=True)
 
     try:
-        manifest = join(args.clips, args.out, on_progress=show)
+        clips, dropped = (list(args.clips), []) if args.keep_all else unique(args.clips)
+        for d in dropped:
+            print(f"  除く: {d['name']}（{d['reason']}・一致度 {d['corr']}）")
+        manifest = join(clips, args.out, on_progress=show, dropped=dropped)
     except JoinError as e:
         print(f"\n🚫 {e}", file=sys.stderr)
         return 1

@@ -665,6 +665,26 @@
       "tools": [
         "process_video"
       ]
+    },
+    {
+      "id": "backend/program_package/kai.py::package",
+      "file": "backend/program_package/kai.py",
+      "symbol": "package",
+      "status": "intermediate",
+      "reason": "門（仕上げの控えの review）を通った版だけを 公開用/ に写す（リンクか写し。中身は1バイトも変えない）。門を通っていない版は KaiError で断る。アップロードの口は無い（投稿の表まで。予約は人）",
+      "tools": [
+        "copy2"
+      ]
+    },
+    {
+      "id": "backend/program_package/kai.py::thumbs",
+      "file": "backend/program_package/kai.py",
+      "symbol": "thumbs",
+      "status": "intermediate",
+      "reason": "サムネイルの候補の**画像**（png）と一覧を サムネ候補/ に作る。動画を1バイトも書かない（走査は thumbnail.compose の呼び出しに掛かった）。選んだ1枚を置くのは人",
+      "tools": [
+        "compose"
+      ]
     }
   ]
 }
