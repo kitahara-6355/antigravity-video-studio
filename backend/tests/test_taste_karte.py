@@ -303,3 +303,44 @@ def test_text_options_match_by_id_and_slider_answers_are_not_counted_as_picks():
     assert k["picks"]["title"]["evidence"][0]["id"] == "美麗-t1"
     assert "格言" in json.dumps(k["picks"]["title"], ensure_ascii=False)
     assert "cut_level" not in k["picks"]
+
+
+def _shelf():
+    songs = [{"id": "piano", "roles": ["op"], "tags": ["ピアノ", "静か"],
+              "features": {"bpm": 80, "brightness": 0.4, "density": 0.3, "steadiness": 0.8, "dynamics_db": 3}},
+             {"id": "taiko", "roles": ["op"], "tags": ["和楽器", "壮大"],
+              "features": {"bpm": 130, "brightness": 0.7, "density": 0.8, "steadiness": 0.6, "dynamics_db": 9}},
+             {"id": "pop", "roles": ["op"], "tags": ["ギター", "華やか"],
+              "features": {"bpm": 120, "brightness": 0.8, "density": 0.6, "steadiness": 0.7, "dynamics_db": 6}}]
+    return {"songs": songs}
+
+
+def test_music_likes_from_the_pair_answers_reorder_the_music_question(tmp_path):
+    """#119 の作り直し（2026-12-19）: 二択で学んだ曲の好みを、選ぶ画面の問い music の並びに足す。"""
+    from program_package import taste_model as tm
+    answers = [{"topic": "op", "a": "piano", "b": "taiko", "pick": "a", "at": "2026-12-01"}] * 4
+    sc = tm.scorer(_shelf(), answers, "op")
+    assert sc({"song": "piano"}) > sc({"song": "taiko"})
+    assert sc({"label": "名前だけ"}) == 0.0
+    # 棚に無い曲も、特徴と印から見込む（ピアノ・静かな曲が上）
+    new_piano = {"key": "n1", "tags": ["ピアノ"], "features": {"bpm": 78}}
+    new_taiko = {"key": "n2", "tags": ["和楽器"], "features": {"bpm": 135}}
+    assert sc(new_piano) > sc(new_taiko)
+    # 答えが無ければ全部 0 で、元の並びのまま
+    assert tm.scorer(_shelf(), [], "op")({"song": "piano"}) == 0.0
+
+    spec = {"questions": [{"id": "thumb", "options": [{"key": "a"}, {"key": "b"}]},
+                          {"id": "music", "options": [{"key": "1", "song": "taiko"}, {"key": "2", "song": "pop"},
+                                                      {"key": "3", "song": "piano"}]}]}
+    for name, obj in (("karte.json", {}), ("spec.json", spec), ("shelf.json", _shelf()), ("ans.json", answers)):
+        (tmp_path / name).write_text(json.dumps(obj, ensure_ascii=False), encoding="utf-8")
+    out = tmp_path / "out.json"
+    assert tk.main(["apply", str(tmp_path / "karte.json"), str(tmp_path / "spec.json"), "--out", str(out),
+                    "--music-shelf", str(tmp_path / "shelf.json"), "--music-answers", str(tmp_path / "ans.json")]) == 0
+    got = json.loads(out.read_text(encoding="utf-8"))["questions"]
+    assert [o["key"] for o in got[0]["options"]] == ["a", "b"]          # 曲以外の問いは変えない
+    keys = [o["key"] for o in got[1]["options"]]
+    assert keys[0] == "3" and keys.index("3") < keys.index("1")         # ピアノが和楽器より上
+    # 片方だけ渡したら止める
+    assert tk.main(["apply", str(tmp_path / "karte.json"), str(tmp_path / "spec.json"), "--out", str(out),
+                    "--music-shelf", str(tmp_path / "shelf.json")]) == 1

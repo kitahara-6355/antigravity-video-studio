@@ -26,6 +26,12 @@ description: チャンネル主（美麗さん）の好みを、スマホの二�
 | 好みカルテ | `backend/config/taste/<人>.json`。行は 未確認 → そう／違う（本人が押す。AI は そう にしない） |
 | Drive の置き場 | `30_AVS_作業/好みカルテ/<名前>/候補曲`（曲と sources.json）・`/見本`（taste_pack.json と mp4・シート「好みの答え」） |
 
+## 選ぶ画面と好みカルテにつなぐ（2026-12-19）
+
+答えから学んだ曲の好みは、選ぶ画面（choice_pack）の問い `music` の並びにも効かせられる。
+使い方は taste-karte スキルの「曲の好み」（`taste_karte apply --music-shelf --music-answers`）。
+本編の OP・ED は第1回と同じ2曲に決まっているので（2026-12-18）、主な使い道は週ショートの曲（`--music-topic short`）。
+
 ## 手順
 
 ### 1. 候補曲を集める（PC）

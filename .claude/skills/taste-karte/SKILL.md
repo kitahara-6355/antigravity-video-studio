@@ -43,8 +43,17 @@ python -m backend.soul.taste_karte apply 美麗.json spec.json --out spec.json
 - 信頼度は「まだ言い切れない」「傾向」「はっきり」。並び順は答えが2回以上、既定の答えは信頼度 0.5 以上で直しの 7 割以上（カットは 75% 以上）のときだけ
 - 画面（caption_review.html）はまだ `default` を表示しない。並べ替えた候補の順は、そのまま画面に出る
 
-## 曲の好み（#119 とつなぐ口）
+## 曲の好み（#119 とつないだ・2026-12-19）
 
-曲は二択の答えから学ぶ推定（`backend/program_package/taste_model.py`・#119）が別にある。#119 がマージされたら、
-その推定の強さを返す関数を `rank_candidates(karte, 候補, "music", scorer=関数)` か
-`apply_to_choices(karte, spec, scorers={"music": 関数})` に渡してつなぐ。カルテの点に足すだけで、どちらかが無くても動く。
+曲は二択の答えから学ぶ推定（`backend/program_package/taste_model.py`・taste-picker）が別にある。
+選ぶ画面の問い `music` に当てるときは、棚と答えも渡す。カルテの点に推定の点が足される（どちらかが無くても動く）。
+
+```
+python -m backend.soul.taste_karte apply 美麗.json spec.json --out spec.json \
+    --music-shelf <見本の控え taste_pack.json> --music-answers <二択の答え.json> [--music-topic op|ed|short]
+```
+
+- 聞いた曲は答えからの強さ、まだ聞いていない曲・棚に無い曲は特徴（速さ・明るさ・音の密度・拍の安定・盛り上がり・楽器の印）の好みから見込む
+- 答えが無い・特徴の無い候補は 0 点で、元の並びのまま
+- 週ショートの曲は、棚の曲の roles に `short` を付けて `--music-topic short` で並べる
+- 本編の OP・ED は第1回と同じ2曲に決まっている（2026-12-18 北原さん）。聞き比べは、選び直すと決めたときだけ

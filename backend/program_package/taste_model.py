@@ -379,6 +379,40 @@ def state(shelf: dict, answers: list[dict], topic: str, karte: dict | None = Non
             "weights": {k: [round(float(post.w[j]), 3), round(float(post.w_sd[j]), 3)] for j, k in enumerate(keys())}}
 
 
+def scorer(shelf: dict, answers: list[dict], topic: str, karte: dict | None = None,
+           today: date | None = None):
+    """好みカルテ（backend/soul/taste_karte）の並びに足す、曲の候補の点を返す関数を作る（2026-12-19 #119 の作り直し）。
+
+    候補の ``song`` か ``id`` が棚の曲なら、その曲の強さの推定（聞いた曲は答えから、まだ聞いていない曲は
+    特徴の好みからの見込み）。棚に無い曲でも ``features`` に測る5つか ``tags`` に印があれば、特徴の好みから見込む。
+    どちらも無い候補は 0（並びを変えない）。答えが1件も無ければ全部 0 になり、元の並びのまま。"""
+    today = today or _today()
+    items = [it for it in shelf["songs"] if topic in (it.get("roles") or [topic])]
+    if not items:
+        raise ModelError(f"お題 {topic} の曲が棚にありません")
+    ids = [it["id"] for it in items]
+    idx = {k: i for i, k in enumerate(ids)}
+    base = shelf.get("baseline") or baseline(items)
+    z = matrix(items, base)
+    obs = [o for a in answers if a.get("topic", topic) == topic for o in to_obs(a, idx, today)]
+    if not obs:
+        return lambda c: 0.0
+    post = fit(z, obs, confirmed_prior(karte), ids)
+    heard = {x for (a, b, _w) in obs for x in (a, b) if x >= 0}
+    pm, _ps = post.prospect(z)
+
+    def score(c: dict) -> float:
+        k = c.get("song") or c.get("id")
+        if k in idx:
+            i = idx[k]
+            return float(post.mu[i] if i in heard else pm[i])
+        f = c.get("features") or {}
+        if any(f.get(m) is not None for m in MEASURED) or set(c.get("tags") or []) & set(TAGS):
+            return float((matrix([c], base) @ post.w)[0])
+        return 0.0
+    return score
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description="好みカルテの推定と、Vids の指示文")
     sub = p.add_subparsers(dest="cmd", required=True)
