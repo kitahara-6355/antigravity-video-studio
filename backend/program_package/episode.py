@@ -84,15 +84,16 @@ def title_card(spec: dict, board: Image.Image, theme: dict) -> Image.Image:
 
 
 def name_card(lines: list[str], name: str, y: int, right: int | None = None,
-              pitch: int = 30, size: int = 56) -> Image.Image:
+              pitch: int = 30, size: int = 56, sub: int = 24) -> Image.Image:
     """名前のポップ（肩書きと名前）。右寄せで、その人の近くの壁の所に出す（right は右端の x）。
 
-    pitch は肩書きの行の間隔、size は名前の大きさ。頭の上の壁が狭い場面では詰める。
+    pitch は肩書きの行の間隔、size は名前の大きさ、sub は肩書きの字の大きさ。頭の上の壁が狭い場面では詰める。
+    映っている人の大きさに合わせて大きさを決めるのは vision.pop_style（2026-12-19）。
     """
     im = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     d = ImageDraw.Draw(im)
     right = right or th.FRAME[2] - 40
-    sf, nf = th.font("gothic", 24), th.font("mincho", size)
+    sf, nf = th.font("gothic", sub), th.font("mincho", size)
     for i, line in enumerate(lines):
         d.text((right, y + pitch * i), line, font=sf, fill="white", anchor="ra", stroke_width=4, stroke_fill=INK)
     ly = y + pitch * len(lines) + 8
@@ -104,7 +105,8 @@ def name_card(lines: list[str], name: str, y: int, right: int | None = None,
 
 def pop_card(pop: dict) -> Image.Image:
     """指定ファイルの name_pops の1件から名前のポップを作る。"""
-    return name_card(pop["lines"], pop["name"], pop["y"], pop.get("right"), pop.get("pitch", 30), pop.get("size", 56))
+    return name_card(pop["lines"], pop["name"], pop["y"], pop.get("right"), pop.get("pitch", 30), pop.get("size", 56),
+                     pop.get("sub", 24))
 
 
 def pop_hits(pop: dict) -> list[list[int]]:

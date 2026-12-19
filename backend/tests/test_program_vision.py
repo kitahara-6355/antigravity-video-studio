@@ -526,3 +526,65 @@ def test_thumb_pick_learns_what_she_picks_and_stays_near_prior_with_few_answers(
     many = [{"a": a, "b": b, "pick": "a"} for a in ("i0", "i1") for b in ("i2", "i3")] * 6
     got = tp.learn_weights(items, many)["weights"]
     assert got["eyes"] > v.SMILE_WEIGHTS["eyes"] + 0.1 and got["mouth"] < 0
+
+
+# ---- 名前のポップの大きさを人に合わせる（2026-12-19）----
+# 第2回は第1回と同じ字の大きさのまま出し、引きの画で「登場人物と文字の対比が小さすぎる」（12-19 北原さん）。
+
+def _guest_pop(ratio=0.5):
+    return {"at": 0.0, "seconds": 4.0, "y": 42, "right": 840, "pitch": 26, "size": 50, "sub": 24,
+            "lines": ["肩書き"], "name": "上野雅巳", "size_by_face": {"name_per_face": ratio}}
+
+
+def test_pop_style_follows_the_face_height_with_the_ratio():
+    near = make_map([[face(300, 250, 380, 330), face(900, 200, 1020, 360)] for _ in range(10)])   # ゲストの顔 160
+    far = make_map([[face(300, 250, 350, 300), face(950, 250, 1030, 350)] for _ in range(10)])    # ゲストの顔 100
+    s_near, note = v.pop_style(_guest_pop(), near, "right")
+    s_far, _ = v.pop_style(_guest_pop(), far, "right")
+    assert s_near["size"] == 80 and s_far["size"] == 50 and "顔の高さ 160" in note
+    assert s_near["sub"] > s_far["sub"] and s_near["pitch"] > s_far["pitch"]   # 肩書きと行の間隔も名前に比例
+    # 比が書いていない・顔が無いときは変えない
+    assert v.pop_style({**_guest_pop(), "size_by_face": {}}, near, "right") is None
+    assert v.pop_style(_guest_pop(), make_map([[] for _ in range(10)]), "right") is None
+    # 極端な値は上下で止める
+    assert v.pop_style(_guest_pop(5.0), near, "right")[0]["size"] == v.POP_SIZE_MAX
+
+
+def test_place_scales_the_pop_to_the_person_and_keeps_it_off_the_heads(fonts):
+    rows = [[face(300, 260, 390, 380), face(930, 240, 1040, 380)] for _ in range(12)]   # 顔の高さ 120・140
+    s = {"name_pops": [_guest_pop(0.6)]}
+    r = v.place(s, make_map(rows), [])
+    new = r["spec"]["name_pops"][0]
+    assert new["size"] == 84 and new["sub"] == 40 and "人に合わせた" in " ".join(r["changes"])
+    assert not ep.pop_hits(new) and not r["unplaced"]
+    # 置いた後の点検では「大きさ」の知らせは出ない。元の大きさのままなら出る
+    assert not v.pop_scale_check(r["spec"], make_map(rows))
+    old = v.pop_scale_check(s, make_map(rows))
+    assert old and "84" in old[0]["why"] and "大きさ" not in v.STOP_LEVELS
+
+
+def test_bigger_shoulder_lines_draw_bigger(fonts):
+    small = ep.name_card(["和歌山県立医科大学"], "上野雅巳", 100, 1000, 26, 50, 24).getbbox()
+    big = ep.name_card(["和歌山県立医科大学"], "上野雅巳", 100, 1000, 40, 77, 37).getbbox()
+    assert (big[2] - big[0]) > (small[2] - small[0]) * 1.3
+
+
+def test_measure_pop_still_reads_the_name_size_and_face_from_a_phone_screenshot(fonts, monkeypatch):
+    from PIL import Image
+
+    from backend.program_package import face_runtime as fr
+    pic = Image.new("RGB", (v.W, v.H), (200, 160, 180))
+    card = ep.name_card(["肩書き"], "上野雅巳", 60, 900, 36, 70, 34)
+    pic.paste(card, (0, 0), card)
+    shot = Image.new("RGB", (1080, 2400), (0, 0, 0))   # スマホの縦のスクショ（上下は黒）
+    shot.paste(pic.resize((1080, 608)), (0, 900))
+
+    class Eye:
+        def faces(self, bgr):
+            return [{"box": [900, 250, 1000, 390], "score": 0.9}, {"box": [300, 300, 380, 400], "score": 0.9}]
+    monkeypatch.setattr(fr, "tools", lambda expr=True: (Eye(), None, "test"))
+    r = v.measure_pop_still(shot, "上野雅巳", ["肩書き"])
+    assert abs(r["name_size"] - 70) <= 3 and r["face_height"] == 140
+    assert abs(r["name_per_face"] - 0.5) < 0.03
+    with pytest.raises(v.VisionError):
+        v.measure_pop_still(Image.new("RGB", (1280, 720), (200, 160, 180)), "上野雅巳")
