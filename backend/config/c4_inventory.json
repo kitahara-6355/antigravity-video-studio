@@ -5664,6 +5664,60 @@
    "status": "honest",
    "reason": "公開の動画1本の videos.list からチャンネル ID を読むだけ。見つからなければ止まり、作り値の ID を返さない。投稿もしない（読むだけ）。",
    "fingerprint": []
+  },
+  {
+   "id": "backend/program_package/taste.py::read_answers",
+   "file": "backend/program_package/taste.py",
+   "symbol": "read_answers",
+   "category": "チャンネル統計",
+   "status": "out_of_scope",
+   "reason": "美麗さんの二択の答え（シートの CSV か JSON）を読むだけ。チャンネルの数字（視聴・登録者・CTR）は作らない。答えが 1 件も無ければ TasteError で止まり、空の結果を返さない。json の列が無いシートも止める。",
+   "fingerprint": []
+  },
+  {
+   "id": "backend/program_package/thumb_pick.py::main",
+   "file": "backend/program_package/thumb_pick.py",
+   "symbol": "main",
+   "category": "品質スコア",
+   "status": "out_of_scope",
+   "reason": "CLI 専用（本番の API・ルーターから到達しない）。サムネの顔えらびの見本を作る・美麗さんの二択の答えから重みを学ぶだけで、点は候補の並び順にしか使わない。止まるとき（ThumbPickError など）は return 1 で、空の結果を合格として返さない（2026-11-21）",
+   "fingerprint": [
+    "const_return",
+    "const_return",
+    "const_return",
+    "except_returns"
+   ]
+  },
+  {
+   "id": "backend/program_package/thumb_pick.py::make_pack",
+   "file": "backend/program_package/thumb_pick.py",
+   "symbol": "make_pack",
+   "category": "品質スコア",
+   "status": "out_of_scope",
+   "reason": "比べる顔の写真と控えを作るだけ。score は vision.smile_candidates の値をそのまま控えに写す（人が選ぶ前の並び順）。合否は出さず、顔が 2 つ未満なら ThumbPickError で止まる（2026-11-21）",
+   "fingerprint": []
+  },
+  {
+   "id": "backend/program_package/taste_model.py::scorer",
+   "file": "backend/program_package/taste_model.py",
+   "symbol": "scorer",
+   "category": "品質スコア",
+   "status": "out_of_scope",
+   "reason": "曲の候補を選ぶ画面で並べる点（二択で学んだ好みの推定）。動画の品質スコアではなく、選ぶのは人。答えが1件も無いときの 0 点は「並びを変えない」という意味で、点の作り値ではない（元の並びのまま人が選ぶ）。お題の曲が棚に無ければ ModelError で止まる（2026-12-19）",
+   "fingerprint": [
+    "const_return"
+   ]
+  },
+  {
+   "id": "backend/program_package/taste_model.py::scorer.<locals>.score",
+   "file": "backend/program_package/taste_model.py",
+   "symbol": "scorer.<locals>.score",
+   "category": "品質スコア",
+   "status": "out_of_scope",
+   "reason": "曲の候補を選ぶ画面で並べる点（二択で学んだ好みの推定）。動画の品質スコアではなく、選ぶのは人。特徴も棚の曲でもない候補の 0 点は「並びを変えない」という意味。点は選ぶ画面の候補の並び順にしか使わず、合否は出さない。お題の曲が棚に無ければ ModelError で止まる（2026-12-19）",
+   "fingerprint": [
+    "const_return"
+   ]
   }
  ]
 }

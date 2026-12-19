@@ -500,3 +500,29 @@ def test_shikishi_is_cut_from_the_board_shown_after_the_reveal():
     x0, y0, x1, y1 = p["crop"]   # 1280 の地図から 1920 の素材へ。紙の内側へ 4% 詰める
     assert (x0, y0, x1, y1) == (979, 262, 1421, 758)
     assert v.shikishi_pick(make_map([[]] * 10), None, (1920, 1080)) is None
+
+
+def test_trim_keeps_only_the_body():
+    from backend.program_package import vision as v
+    m = {"fps": 2.0, "frames": [{"t": x / 2, "faces": [], "motion": 0.0} for x in range(20)]}
+    got = v.trim(m, 2.0, 8.0)
+    assert got["frames"][0]["t"] == 2.0 and got["frames"][-1]["t"] == 7.5
+    assert len(m["frames"]) == 20 and v.trim(m)["frames"] == m["frames"]
+
+
+def test_thumb_pick_crop_stays_inside_and_is_portrait():
+    from backend.program_package import thumb_pick as tp
+    x, y, w, h = tp.crop_box([20, 10, 120, 130])
+    assert x >= 0 and y >= 0 and x + w <= 1280 and y + h <= 720 and abs(w / h - 0.8) < 0.01
+
+
+def test_thumb_pick_learns_what_she_picks_and_stays_near_prior_with_few_answers():
+    from backend.program_package import thumb_pick as tp
+    from backend.program_package import vision as v
+    items = [{"id": f"i{k}", "features": {"smile": 0.9, "sharp": 0.9, "eyes": e, "mouth": mo, "both": 1.0}}
+             for k, (e, mo) in enumerate([(0.9, 0.1), (0.9, 0.2), (0.3, 0.9), (0.4, 0.8)])]
+    few = tp.learn_weights(items, [{"a": "i0", "b": "i2", "pick": "a"}])
+    assert abs(few["weights"]["smile"] - v.SMILE_WEIGHTS["smile"]) < 0.05
+    many = [{"a": a, "b": b, "pick": "a"} for a in ("i0", "i1") for b in ("i2", "i3")] * 6
+    got = tp.learn_weights(items, many)["weights"]
+    assert got["eyes"] > v.SMILE_WEIGHTS["eyes"] + 0.1 and got["mouth"] < 0

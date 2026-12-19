@@ -14,7 +14,7 @@
 
 ``backend/config/taste/<人>.json``（本人が「そう」と押した言葉の好み）とは別物。こちらは画面での操作から
 数えた傾向で、言葉にして決まりにするのは人。曲の好みの推定（#119 の ``taste_model``）がマージされたら、
-``rank_candidates(..., scorer=...)`` にその推定を渡してつなぐ。
+``rank_candidates(..., scorer=...)`` にその推定を渡してつなぐ（``apply --music-shelf --music-answers``・2026-12-19）。
 
 使い方（リポジトリ直下で。台帳とカルテはリポジトリの外に置く）::
 
@@ -565,6 +565,20 @@ def _read_events(src: str, customer: str | None, person: str | None) -> list:
     return vl.read_all(p, customer, person)
 
 
+def _music_scorer(shelf_path: str, answers_path: str, topic: str) -> Callable[[dict], float]:
+    """#119 の曲の好みの推定（taste_model）から、問い music の候補に足す点を作る。棚にお題の曲が無ければ止める。"""
+    try:
+        from program_package import taste_model as tm
+    except ImportError:  # pragma: no cover
+        from backend.program_package import taste_model as tm
+    shelf = json.loads(Path(shelf_path).read_text(encoding="utf-8"))
+    answers = json.loads(Path(answers_path).read_text(encoding="utf-8"))
+    try:
+        return tm.scorer(shelf, answers, topic)
+    except tm.ModelError as e:
+        raise ValueError(str(e)) from e
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m backend.soul.taste_karte", description=__doc__.splitlines()[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -583,6 +597,11 @@ def main(argv: list[str] | None = None) -> int:
     a.add_argument("karte")
     a.add_argument("target")
     a.add_argument("--out", required=True)
+    a.add_argument("--music-shelf", help="曲の棚（taste_pack の控え）。--music-answers と一緒に渡すと、問い music の候補に"
+                   "二択で学んだ曲の好み（taste_model）の点を足す")
+    a.add_argument("--music-answers", help="曲の二択の答え（JSON の列）")
+    a.add_argument("--music-topic", default="op", help="曲のお題（op・ed・short など。棚の roles）")
+    a.add_argument("--music-question", default="music", help="点を足す問いの id（既定 music）")
     args = ap.parse_args(argv)
     try:
         if args.cmd == "show":
@@ -593,7 +612,13 @@ def main(argv: list[str] | None = None) -> int:
         if args.cmd == "apply":
             karte = json.loads(Path(args.karte).read_text(encoding="utf-8"))
             target = json.loads(Path(args.target).read_text(encoding="utf-8"))
-            out = apply_to_choices(karte, target) if "questions" in target else apply_to_sheet(karte, target)
+            scorers = None
+            if bool(args.music_shelf) != bool(args.music_answers):
+                raise ValueError("--music-shelf と --music-answers は2つそろえて渡してください")
+            if args.music_shelf:
+                scorers = {args.music_question: _music_scorer(args.music_shelf, args.music_answers, args.music_topic)}
+            out = (apply_to_choices(karte, target, scorers=scorers) if "questions" in target
+                   else apply_to_sheet(karte, target))
             Path(args.out).write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
             print(f"カルテを当てました → {args.out}")
             return 0
