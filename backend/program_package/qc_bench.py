@@ -287,6 +287,37 @@ def _drop_level(db: float):
     return change
 
 
+def _hum(x: np.ndarray, rng: random.Random) -> np.ndarray:
+    """電源の音（50Hz か 60Hz と、その倍）を小さく（およそ -46dB）混ぜる。"""
+    f, t = rng.choice([50, 60]), np.arange(len(x)) / RATE
+    return (x + 0.005 * np.sin(2 * np.pi * 2 * f * t) + 0.0025 * np.sin(2 * np.pi * f * t)).astype(x.dtype)
+
+
+def _click(m: Material, rng: random.Random) -> Material:
+    """継ぎ目で波が飛ぶ（つなぎのぼかし忘れ）。"""
+    x, k = m.audio.copy(), int(rng.choice(m.lock["cut_points"]) * RATE)
+    x[k:k + 40] += np.linspace(0.15, 0, 40, dtype=x.dtype)
+    return replace(m, audio=x)
+
+
+def _dead_air(m: Material, rng: random.Random) -> Material:
+    """字幕の間に、部屋の音だけの3秒を足す（素材の間を切り忘れた形。字幕・継ぎ目の時刻も後ろへずらす）。"""
+    i = _pick(m, rng)
+    at = (m.segments[i]["end"] + m.segments[i + 1]["start"]) / 2
+    k, room = int(at * RATE), m.audio[: 20 * RATE]
+    level = np.percentile(np.abs(room), 20)
+    calm = np.random.default_rng(i).normal(0, max(level, 1e-4), 3 * RATE).astype(m.audio.dtype)
+
+    def later(t: float) -> float:
+        return round(t + 3.0, 3) if t > at else t
+    lock = copy.deepcopy(m.lock)
+    for rows in (lock["segments"], lock.get("estimated") or [], lock.get("gone") or []):
+        for s in rows:
+            s.update(start=later(s["start"]), end=later(s["end"]))
+    lock["cut_points"] = [later(c) for c in lock["cut_points"]]
+    return replace(m, lock=lock, audio=np.concatenate([m.audio[:k], calm, m.audio[k:]]))
+
+
 def _loud_clip(x: np.ndarray, rng: random.Random) -> np.ndarray:
     peak = np.percentile(np.abs(x), 99.9)
     return np.clip(x * (4 / peak), -1, 1) * np.abs(x).max()
@@ -405,6 +436,9 @@ DEFECTS = [
     Defect("mute_4", "音が4秒消える", _sound(_mute(4.0)), "audio"),
     Defect("half_quiet", "途中から音が小さい（-10dB）", _sound(_drop_level(-10)), "audio"),
     Defect("distorted", "音が割れる", _sound(_loud_clip), "audio"),
+    Defect("hum", "電源の音が混ざる", _sound(_hum), "audio"),
+    Defect("click", "継ぎ目でプツッと鳴る", _click, "audio"),
+    Defect("dead_air", "誰も話さない3秒が残る", _dead_air, "audio"),
     Defect("quiet", "全体の音が小さい", _film(audio="volume=-16dB"), "clip"),
     Defect("black_1", "1秒黒くなる", _film("drawbox=c=black:t=fill:enable='between(t,20,21)'"), "clip"),
     Defect("black_4", "4秒黒くなる", _film("drawbox=c=black:t=fill:enable='between(t,20,24)'"), "clip"),

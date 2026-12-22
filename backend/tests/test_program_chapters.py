@@ -42,6 +42,7 @@ def episode(seconds=600.0):
         text = LINES[len(segments) % len(LINES)]
         segments.append({"start": round(t, 3), "end": round(t + 2.6, 3), "text": text})
         t += 2.6 + rng.uniform(0.2, 0.8)
+    seconds = segments[-1]["end"] + 1.0
     x = rng.normal(0, 0.003, int(seconds * qc_rules.RATE))
     for s in segments:
         a, b = int(s["start"] * qc_rules.RATE), int(s["end"] * qc_rules.RATE)
@@ -68,7 +69,7 @@ def test_a_normal_episode_gets_no_warning(normal):
 FOUND_BY_RULES = ["filler", "connective", "stage_voice", "mojibake", "tag_left", "half_kana", "bad_break", "same_twice",
                   "mixed_spelling", "blank", "too_fast", "too_long", "overlap", "swapped", "shift_early", "shift_late",
                   "late_half", "lost_one", "lost_run", "stub", "repeat", "cut_word", "mute_1", "mute_4", "half_quiet",
-                  "distorted", "overlay_same_time", "overlay_after_end", "date_none", "post_blank", "post_typo"]
+                  "distorted", "hum", "click", "dead_air", "overlay_same_time", "overlay_after_end", "date_none", "post_blank", "post_typo"]
 
 
 @pytest.mark.parametrize("defect", FOUND_BY_RULES)

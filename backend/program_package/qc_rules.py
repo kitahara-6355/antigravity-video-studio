@@ -322,6 +322,57 @@ def sound(m: Material) -> list[str]:
     return out
 
 
+HUM_NOTES = (50, 60, 100, 120, 150, 180, 200, 240)   # 電源の音（Hz）とその倍
+HUM_ABOVE = 9.0       # 周りの高さよりこれだけ大きければ「ブーン」（dB。第1回は最大 2.2）
+CLICK_NEAR = 0.02     # 継ぎ目からこの秒の内の「プツッ」を見る
+CLICK_ABOVE = 6.0     # 周りの波の荒さの何倍か（第1回は字幕の間で最大 3.2・継ぎ目で最大 2.0）
+LONG_SILENCE = 2.0    # 揮毫のほかで、声の無い間がこの秒を超えたら確かめる（第1回は最大 1.3 秒）
+
+
+def hum(m: Material) -> list[str]:
+    """静かな1秒ずつ（下から1割）を重ねて、電源の音だけが突き出ていないかを見る。"""
+    if m.audio is None or len(m.audio) < 20 * RATE:
+        return []
+    rows = m.audio[: len(m.audio) // RATE * RATE].reshape(-1, RATE).astype(np.float64)
+    level = np.sqrt((rows ** 2).mean(axis=1))
+    calm = rows[level <= np.percentile(level, 10)]
+    wave = np.median(np.abs(np.fft.rfft(calm * np.hanning(RATE), axis=1)), axis=0) + 1e-12
+    out = []
+    for f in HUM_NOTES:
+        near = np.median(np.r_[wave[f - 12:f - 3], wave[f + 4:f + 13]])
+        above = 20 * np.log10(wave[f - 1:f + 2].max() / near)
+        if above > HUM_ABOVE:
+            out.append(f"電源の「ブーン」という音が入っている（{f} Hz・周りより {above:.0f} dB 大きい）")
+    return out
+
+
+def clicks(m: Material) -> list[str]:
+    """継ぎ目の「プツッ」。波の荒さが、継ぎ目でだけ跳ね上がる。"""
+    if m.audio is None:
+        return []
+    out, near, wide = [], int(CLICK_NEAR * RATE), int(0.1 * RATE)
+    for c in m.lock.get("cut_points") or []:
+        k = int(c * RATE)
+        if k < wide or k + wide > len(m.audio):
+            continue
+        rough = np.abs(np.diff(m.audio[k - wide:k + wide].astype(np.float64), 2))
+        usual = np.percentile(np.r_[rough[: wide - 2 * near], rough[wide + 2 * near:]], 99) + 1e-6
+        if rough[wide - near:wide + near].max() > CLICK_ABOVE * usual:
+            out.append(f"{_at(c)} 継ぎ目で「プツッ」と鳴る")
+    return out
+
+
+def long_silence(m: Material) -> list[str]:
+    from backend.program_package import kigou
+    if m.audio is None:
+        return []
+    e = _db(m.audio)
+    writing = [s["body"] for s in kigou.find_spans(m.segments, grace=0)[0]]
+    edges = np.flatnonzero(np.diff(np.r_[0, (e < np.median(e) - 15).astype(int), 0]))
+    return [f"{_at(a * STEP)} 誰も話さない間が {(b - a) * STEP:.1f} 秒ある" for a, b in zip(edges[::2], edges[1::2], strict=True)
+            if (b - a) * STEP > LONG_SILENCE and not any(x < b * STEP and a * STEP < y for x, y in writing)]
+
+
 def voiced_moments(m: Material) -> list[float]:
     """声が続いている所の真ん中（秒）。試験台が、声の途中で切る失敗を作るのに使う。"""
     e = _db(m.audio)
@@ -387,9 +438,11 @@ CHECKS: dict[str, Callable[[Material], list[str]]] = {
     "字幕の字": text_marks, "同じ字幕": same_twice, "書き方の混ざり": mixed_spelling, "名前の誤字": wrong_names,
     "字幕の時刻": caption_times, "声とのずれ": caption_sync, "字幕の抜け": lost_captions,
     "字幕の無い声": speech_without_caption, "残した区間": cut_list, "声の途中のカット": cut_in_voice,
-    "音": sound, "映像": picture, "飾りの時刻": overlays, "決め忘れ": left_blank,
+    "音": sound, "電源の音": hum, "継ぎ目の音": clicks, "長い間": long_silence,
+    "映像": picture, "飾りの時刻": overlays, "決め忘れ": left_blank,
 }
-NEEDS = {"声とのずれ": "audio", "字幕の無い声": "audio", "声の途中のカット": "audio", "音": "audio", "映像": "clip",
+NEEDS = {"声とのずれ": "audio", "字幕の無い声": "audio", "声の途中のカット": "audio", "音": "audio", "電源の音": "audio", "継ぎ目の音": "audio",
+         "長い間": "audio", "映像": "clip",
          "名前の誤字": "spec", "飾りの時刻": "spec", "決め忘れ": "spec"}
 
 
