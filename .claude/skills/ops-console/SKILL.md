@@ -9,6 +9,9 @@ description: 対談の回ごとの運用（字幕の確認・選ぶ画面・仕�
 （仕上げの確認・投稿の表の OK・月1の報告）と、「次に誰が何をするか」を GWS で回すための画面と手順。
 人向けの手順書の元は `docs/ops/運用の手順.md`（GWS の 法人資産/60_業務改善・参考資料/Claude資料 に写す。写すのは北原さんか、Drive に書いてよい道具）。
 
+**2026-12-23 に「今日やること」の画面へ作り直した**（北原さん「著名事例を参考に抜本的に使いやすく」）。開くと、自分の番のことが1つだけ大きく出て、
+「済んだ・あしたにする・ひとこと送る」を押せる（取り消せる）。下の4つの切り替えは 今日・投稿・対談・道具。
+
 - 費用は0円。AI も課金のある API も呼ばない（Apps Script・Drive・シートは Business Standard の定額内）
 - 画面で押すのは**記録だけ**。投稿・予約は `python -m backend.youtube_publish run ... --yes` で、北原さんの OK の後に Claude がする
 - 字幕の画面と選ぶ画面は今までどおり caption-review のウェブアプリ。運用の画面はそこへのリンクを出すだけ
@@ -20,8 +23,25 @@ description: 対談の回ごとの運用（字幕の確認・選ぶ画面・仕�
 | 回の状態 | `backend/ops_state.py` | 回のフォルダの物から工程ごとの済み・まだを決め、`ops_state.json` を書く。締切と手で付けた済みは消さない |
 | 投稿の表 | 同じ（`publish-plan`） | `youtube_publish` の下書きを `publish_plan.json` にする（上げない） |
 | 設定 | `backend/config/ops_console.json` | 案件台帳のシートの列の名前（仮）・ファイル名・スクリプトのプロパティの一覧 |
-| 画面 | `webapp/`（このフォルダ） | `Code.js`・`Index.html`（一覧）・`Publish.html`（投稿の表）・`Monthly.html`（月1の報告） |
+| 画面 | `webapp/`（このフォルダ） | `Code.js`・`Index.html`（今日・投稿・対談・道具）・`Publish.html`（投稿の確認）・`Monthly.html`（月のふりかえり）・`Style.html`（共通の見た目） |
+| 手元の下見 | `preview/fake_gas.js` | シートと Drive を偽物にして `Code.js` をそのまま動かす。試験と、送る前にスマホ幅で触るときに使う |
 | 送り込み | `python -m backend.gas_deploy create|push|deploy ops-console` | 台帳 `backend/config/gas_projects.json` |
+
+## 今日の画面が読む先（2026-12-23）
+
+このリポジトリは公開なので、シートの id は書かない。Drive の `運用の画面_設定.json` に置き、画面は名前で探して読む（変えたら10分で効く）。
+
+| 名前 | 中身 |
+|---|---|
+| `casesSheet` | 美麗さんの案件のシート。タブ「案件」を読む。`美麗さんのやること`・`北原さんのやること` の列がそのまま画面の文になる。「なし」か空なら出さない |
+| `snsSheet` | SNS 運用のシート（投稿予定・実績・顧客・チャンネル） |
+| `officeSheet`・`officeUrl` | 事務の受付のシートと画面。待っている数だけ出す。画面の鍵はシート「画面の鍵」から開くたびに読み、写さない |
+| `links` | 道具の一覧（`group`・`title`・`note`・`url`・人を限るときだけ `who`） |
+
+- 押した答えは、案件のシートのタブ「画面からの返事」に足すだけ。元の行は変えない。**Claude は案件の行を直す前にこのタブを読む**
+- `済んだ`・`あとで` は、やることの文か期限を直すと外れて、もう一度画面に出る（文のしるしで見分ける）
+- やることの文は、相手がする動作で短く書く（例「抽選で選んだ人の名前を、美麗さんに聞く」）。途中の記録は `次の一手` に書く
+- 見た目の決まりは `Style.html` の頭。本文16px・補助14px（日付や数の札は13px）以上、押す所は高さ44px以上（主なボタンは58px）、濃い桃色の大きなボタンは1つのまとまりに1つ、色だけで伝えない
 
 ## 工程と、済み・まだの決め方
 
@@ -84,7 +104,8 @@ python -m backend.gas_deploy deploy ops-console                                #
 ## 確かめ
 
 ```
-python /home/user/scratch/stubs/run_tests.py -q -p no:warnings backend/tests/test_ops_console.py
+python -m pytest -q backend/tests/test_ops_console.py
+node .claude/skills/ops-console/preview/fake_gas.js serve <見本の world.json>   # http://localhost:8123 をスマホ幅で触る
 ```
 
 判定・人が決めたことの引き継ぎ・投稿の表の id・案件台帳の列・`Code.js` と backend の名前の一致・`node --check`・

@@ -1,0 +1,49 @@
+<meta name="format-detection" content="telephone=no">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@500;700;900&display=swap">
+<style>
+  /* 美麗書院の画面に共通の見た目（2026-12-23）。決まり: 文字は本文16px・補助14px以上、押す所は高さ48px以上、
+     1画面に濃い桃色の大きなボタンは1つ、色だけで伝えない（言葉も添える） */
+  :root {
+    color-scheme: light;
+    --pink: #e8007e; --deep: #c4006a; --press: #a10057; --ink: #33202b; --sub: #6b5562; --line: #f1dbe6;
+    --rose: #ffe6f1; --card: #fff; --gold: #f2c94c; --gold-bg: #fff6da; --gold-ink: #7a5600;
+    --leaf: #1c7a53; --leaf-bg: #e3f5ec; --red: #b3261e; --red-bg: #ffe9e6;
+    --round: "Zen Maru Gothic", "Hiragino Maru Gothic ProN", "Hiragino Sans", sans-serif;
+  }
+  * { box-sizing: border-box; min-width: 0; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; min-height: 100vh; color: var(--ink); overflow-wrap: anywhere;
+    background: linear-gradient(170deg, #ffe9f3 0, #fff5f9 320px, #fffdf6 100%) no-repeat #fffdf6;
+    font: 16px/1.65 "Hiragino Sans", "Noto Sans JP", "BIZ UDPGothic", sans-serif; }
+  main { max-width: 600px; margin: 0 auto; padding: calc(14px + env(safe-area-inset-top)) 16px 120px; }
+  h1, h2, h3, .round { font-family: var(--round); font-weight: 700; line-height: 1.35; margin: 0; }
+  h1 { font-size: 26px; font-weight: 900; }
+  h2 { font-size: 18px; margin: 30px 0 10px; }
+  p { margin: 0; }
+  a { color: var(--deep); }
+  .sub { color: var(--sub); font-size: 14px; }
+  .card { background: var(--card); border-radius: 22px; padding: 18px; box-shadow: 0 1px 2px rgba(120, 20, 70, .06), 0 8px 24px rgba(200, 0, 110, .07); }
+  .btn { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; min-height: 52px; padding: 8px 18px; border-radius: 26px;
+    border: 1.5px solid #e9b5cf; background: #fff; color: var(--deep); font: 700 16px/1.3 var(--round); text-decoration: none; text-align: center;
+    cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+  .btn.main { background: var(--deep); border-color: var(--deep); color: #fff; font-size: 18px; min-height: 58px; border-radius: 29px; }
+  .btn.main:active { background: var(--press); } .btn:active { background: var(--rose); }
+  .btn:disabled { opacity: .5; }
+  .row { display: flex; gap: 10px; } .row > * { flex: 1; } .row .btn { padding: 8px; }
+  .tag { display: inline-flex; align-items: center; min-height: 28px; padding: 2px 12px; border-radius: 14px; background: var(--rose); color: var(--deep);
+    font-size: 14px; font-weight: 700; white-space: nowrap; }
+  .tag.late { background: var(--red-bg); color: var(--red); } .tag.soon { background: var(--gold-bg); color: var(--gold-ink); }
+  .tag.ok { background: var(--leaf-bg); color: var(--leaf); } .tag.calm { background: #f4eef1; color: var(--sub); }
+  .note { background: var(--gold-bg); color: #5c4200; border-radius: 16px; padding: 12px 14px; font-size: 15px; }
+  .err { background: var(--red-bg); color: #8c1d16; border-radius: 16px; padding: 12px 14px; font-size: 15px; }
+  .good { background: var(--leaf-bg); color: #12573a; border-radius: 16px; padding: 12px 14px; font-size: 15px; }
+  textarea, select { width: 100%; font: inherit; font-size: 16px; color: var(--ink); background: #fff; border: 1.5px solid #e9b5cf; border-radius: 16px; padding: 12px 14px; min-height: 48px; }
+  :focus-visible { outline: 3px solid #7a3fd0; outline-offset: 2px; }
+  svg.ic { width: 24px; height: 24px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .back { display: inline-flex; align-items: center; min-height: 48px; margin: -6px 0 2px; font-weight: 700; text-decoration: none; }
+  .skel { border-radius: 22px; background: linear-gradient(90deg, #fff 20%, #ffeaf4 50%, #fff 80%) 0 0 / 300% 100%; animation: sk 1.4s linear infinite; }
+  @keyframes sk { from { background-position: 100% 0; } to { background-position: -50% 0; } }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
