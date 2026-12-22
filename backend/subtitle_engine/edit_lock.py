@@ -18,7 +18,8 @@ AI は呼ばない（課金なし）。素材が違えば（中身の鍵が違�
     python -m backend.subtitle_engine.edit_lock amend LOCK.json --fixes FIXES.json --by 北原 \\
         --evidence "<日時と言葉>" --out LOCK2.json
 
-- ``retake``: 声と照合し直した字幕（文字と時刻）一式への置き換えと、場面ごとの絵の枠の直し。区間は変えない
+- ``retake``: 声と照合し直した字幕（文字と時刻）一式への置き換えと、場面ごとの絵の枠の直し。
+  区間は、一瞬だけ残った映像を消すときだけ変えられる
 - ``amend``: 承認した後の字幕の直し（人の指示）を固定に足す。直しは完成版の時刻と「違う字だけ」。
   区間（カット）は変えない。直しの記録（誰が・いつ・何を）と、直す前の固定の鍵が残る
 """
@@ -179,15 +180,38 @@ def amend(lock: dict, fixes: list[dict], *, by: str, evidence: str) -> dict:
     return out
 
 
-def retake(lock: dict, segments: list[dict], *, by: str, evidence: str, picture: list[dict] | None = None) -> dict:
-    """固定の字幕を、声と照合し直した一式（文字と時刻）に置き換えた新しい固定を返す。区間は変えない。
+RANGE_MIN = 1.0      # これより短い区間は、一瞬だけ画が切り替わって見える
+RANGE_SLACK = 0.6    # 端を動かしてよい秒数
+
+
+def _check_ranges(old: list, new: list) -> None:
+    """``new`` が ``old`` から短すぎる区間を消し、端を少し動かしただけの物か。違えば ``LockError``。"""
+    keep = [r for r in old if float(r[1]) - float(r[0]) >= RANGE_MIN]
+    if len(new) != len(keep) or any(abs(float(a) - float(c)) > RANGE_SLACK or abs(float(b) - float(d)) > RANGE_SLACK
+                                    for (a, b), (c, d) in zip(new, keep)):
+        raise LockError("区間を変えられるのは、一瞬だけの映像を消すときだけです（端は 0.6 秒まで）")
+    if any(float(n[0]) < float(p[1]) for p, n in zip(new, new[1:])):
+        raise LockError("区間が重なっています")
+
+
+def retake(lock: dict, segments: list[dict], *, by: str, evidence: str, picture: list[dict] | None = None,
+           ranges: list[list[float]] | None = None) -> dict:
+    """固定の字幕を、声と照合し直した一式（文字と時刻）に置き換えた新しい固定を返す。
+
+    区間は、一瞬だけ残った映像（``RANGE_MIN`` 秒未満）を消すときだけ ``ranges`` で渡して変えられる。
+    ほかの区間の端は ``RANGE_SLACK`` 秒までしか動かせない（内容のカットは make からやり直す）。
 
     ``amend`` は文字の置き換えだけなので、時刻のずれ・言い落とし・重なりの直しはこちらで行う。
     誰が・何を根拠に・どの固定から変えたかと、変わった枚数を残す。``picture`` は絵の枠の直し（``picture_filter``）。
     """
     if not by or not evidence:
         raise LockError("直しには、指示した人（--by）と証拠（--evidence）が要ります")
+    old_ranges = lock["ranges"]
     segs = [{"start": float(s["start"]), "end": float(s["end"]), "text": str(s["text"]).strip()} for s in segments]
+    if ranges:
+        _check_ranges(lock["ranges"], ranges)
+        lock = {**lock, "ranges": [[float(a), float(b)] for a, b in ranges]}
+        lock.pop("cut_points", None)  # 前の区間の時刻なので残さない
     length = sum(float(b) - float(a) for a, b in lock["ranges"])
     last = 0.0
     for s in segs:
@@ -204,6 +228,7 @@ def retake(lock: dict, segments: list[dict], *, by: str, evidence: str, picture:
     out["amendments"] = [*lock.get("amendments", []),
                          {"by": by, "evidence": evidence, "based_on": lock["approved"]["sha256"], "retake": True,
                           "before": len(lock["segments"]), "after": len(segs),
+                          **({"ranges_before": old_ranges} if ranges else {}),
                           "changed": sum((round(s["start"], 2), s["text"]) not in old for s in segs)}]
     return out
 
@@ -231,6 +256,7 @@ def main(argv: list[str] | None = None) -> int:
     rt.add_argument("lock")
     rt.add_argument("--segments", required=True, help='[{"start": 秒, "end": 秒, "text": "字幕"}, ...]')
     rt.add_argument("--picture", help='絵の枠の直し [{"from": 秒, "to": 秒, "crop": [左,上,右,下], "place": [左,上,右,下]}]')
+    rt.add_argument("--ranges", help="一瞬だけの映像を消した区間の一覧 [[始め, 終わり], ...]")
     rt.add_argument("--by", required=True)
     rt.add_argument("--evidence", required=True)
     rt.add_argument("--out", required=True)
@@ -239,7 +265,8 @@ def main(argv: list[str] | None = None) -> int:
         if args.cmd == "retake":
             lock = retake(json.loads(Path(args.lock).read_text(encoding="utf-8")),
                           json.loads(Path(args.segments).read_text(encoding="utf-8")), by=args.by, evidence=args.evidence,
-                          picture=json.loads(Path(args.picture).read_text(encoding="utf-8")) if args.picture else None)
+                          picture=json.loads(Path(args.picture).read_text(encoding="utf-8")) if args.picture else None,
+                          ranges=json.loads(Path(args.ranges).read_text(encoding="utf-8")) if args.ranges else None)
             Path(args.out).write_text(json.dumps(lock, ensure_ascii=False, indent=1), encoding="utf-8")
             a = lock["amendments"][-1]
             print(f"置き換えました: 字幕 {a['before']} → {a['after']} 枚（変わった {a['changed']} 枚）→ {args.out}")

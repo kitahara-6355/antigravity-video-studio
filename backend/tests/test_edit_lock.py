@@ -154,3 +154,14 @@ def test_two_line_captions_get_room_between_the_lines(monkeypatch):
     assert subtitle_font.spaced_lines("あ\nい") == 'あ\n<font size="4">\u00a0</font>\nい'
     monkeypatch.setenv("AVS_SUBTITLE_FONT", "Yu Gothic UI")
     assert subtitle_font.spaced_lines("あ\nい") == "あ\nい"
+
+
+def test_retake_drops_only_the_flashes_from_the_cut():
+    lock = _lock_without_material()
+    lock["ranges"] = [[0.5, 2.5], [3.0, 3.3], [3.5, 5.5]]
+    new = [{"start": 0.4, "end": 1.6, "text": "こんにちは"}]
+    out = edit_lock.retake(lock, new, by="Claude", evidence="一瞬の映像", ranges=[[0.5, 2.8], [3.5, 5.5]])
+    assert out["ranges"] == [[0.5, 2.8], [3.5, 5.5]] and out["amendments"][-1]["ranges_before"] == lock["ranges"]
+    for bad in ([[0.5, 2.5]], [[0.5, 1.5], [3.5, 5.5]], [[0.5, 3.1], [3.0, 5.5]]):
+        with pytest.raises(edit_lock.LockError, match="区間"):
+            edit_lock.retake(lock, new, by="Claude", evidence="x", ranges=bad)
