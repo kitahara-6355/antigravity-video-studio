@@ -20,12 +20,14 @@ AI は呼ばない（課金なし）。素材が違えば（中身の鍵が違�
 
 - ``amend``: 承認した後の字幕の直し（人の指示）を固定に足す。直しは完成版の時刻と「違う字だけ」。
   区間（カット）は変えない。直しの記録（誰が・いつ・何を）と、直す前の固定の鍵が残る
+- ``rebind``: ファイルの鍵だけの前の固定に、映像と音の中身の鍵を足す（つなぎ直した素材でも作り直せる）
 """
 from __future__ import annotations
 
 import argparse
 import hashlib
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -40,6 +42,26 @@ def _sidecar_sha(sidecar: dict) -> str:
     return hashlib.sha256(json.dumps(sidecar, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
 
 
+def stream_key(material: str | Path) -> str:
+    """映像と音の中身（パケットと時刻）の鍵。読めなければ空。
+
+    ファイルの鍵は、入れ物を書いた ffmpeg の版でも変わる。同じ raw を 6.1.1 と 7.1.1 でつなぐと、映像と音は
+    1つも違わないのに鍵が違い、承認した編集を「素材が違います」で作り直せなかった（2026-12-23 第1回の再現）。
+    """
+    r = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-i", str(material), "-map", "0:v:0", "-map", "0:a:0?",
+                        "-c", "copy", "-f", "framehash", "-hash", "sha256", "-"], capture_output=True, text=True)
+    rows = [x for x in r.stdout.splitlines() if x and not x.startswith("#")]
+    if r.returncode or not rows:
+        return ""
+    return hashlib.sha256("\n".join(rows).encode("utf-8")).hexdigest()
+
+
+def rebind(lock: dict, material: str | Path) -> dict:
+    """前の形の固定（ファイルの鍵だけ）に、中身の鍵を足す。固定を作ったのと同じ素材でしかできない。"""
+    check(lock, material)
+    return {**lock, "material": {**lock["material"], "streams": stream_key(material)}}
+
+
 def make(sidecar: dict, material: str | Path, *, run: str, label: str) -> dict:
     """承認した書き出しの字幕 ``sidecar`` を、素材 ``material`` に結び付けた固定にする。"""
     from subtitle_engine.video_hash import content_digest
@@ -48,7 +70,8 @@ def make(sidecar: dict, material: str | Path, *, run: str, label: str) -> dict:
     segments = sidecar.get("segments") or []
     if not ranges or not segments:
         raise LockError("残す区間か字幕が無い書き出しは固定できません")
-    return {"version": VERSION, "material": {"name": Path(material).name, "key": content_digest(Path(material))},
+    return {"version": VERSION, "material": {"name": Path(material).name, "key": content_digest(Path(material)),
+                                             "streams": stream_key(material)},
             "approved": {"run": run, "label": label, "sha256": _sidecar_sha(sidecar)},
             "ranges": ranges, "segments": segments,
             **{k: sidecar[k] for k in ("cut_points", "estimated", "gone") if k in sidecar}}
@@ -68,7 +91,8 @@ def check(lock: dict, material: str | Path) -> None:
     if _sidecar_sha(sidecar_of(lock)) != (lock.get("approved") or {}).get("sha256"):
         raise LockError("固定の字幕が、承認したときと変わっています")
     key = content_digest(Path(material))
-    if key != (lock.get("material") or {}).get("key"):
+    held = lock.get("material") or {}
+    if key != held.get("key") and not (held.get("streams") and stream_key(material) == held["streams"]):
         raise LockError(f"素材が違います（固定は {lock['material'].get('name')}・鍵 {lock['material'].get('key', '')[:8]}、"
                         f"渡された素材の鍵 {key[:8]}）")
 
@@ -160,6 +184,10 @@ def main(argv: list[str] | None = None) -> int:
     am.add_argument("--by", required=True)
     am.add_argument("--evidence", required=True)
     am.add_argument("--out", required=True)
+    rb = sub.add_parser("rebind", help="前の形の固定に、入れ物に左右されない素材の鍵を足す")
+    rb.add_argument("lock")
+    rb.add_argument("--material", required=True)
+    rb.add_argument("--out", required=True)
     args = parser.parse_args(argv)
     try:
         if args.cmd == "amend":
@@ -169,6 +197,11 @@ def main(argv: list[str] | None = None) -> int:
             for f in lock["amendments"][-1]["fixes"]:
                 print(f"{f['at']:8.1f}s  {f['before']!r} → {f['after']!r}")
             print(f"直しました: {len(lock['amendments'][-1]['fixes'])} 件 → {args.out}")
+            return 0
+        if args.cmd == "rebind":
+            lock = rebind(json.loads(Path(args.lock).read_text(encoding="utf-8")), args.material)
+            Path(args.out).write_text(json.dumps(lock, ensure_ascii=False, indent=1), encoding="utf-8")
+            print(f"素材の鍵を足しました → {args.out}")
             return 0
         if args.cmd == "make":
             lock = make(json.loads(Path(args.sidecar).read_text(encoding="utf-8")), args.material,

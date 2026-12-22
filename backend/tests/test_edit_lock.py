@@ -37,7 +37,9 @@ def test_a_rebuild_from_the_lock_has_the_approved_captions_and_cut(tmp_path, mat
 def test_another_material_is_refused(tmp_path, material):
     lock = edit_lock.make(APPROVED, material, run="r61", label="61回目")
     other = tmp_path / "other.mp4"
-    other.write_bytes(material.read_bytes()[:-100] + b"\x00" * 100)
+    raw = material.read_bytes()
+    mid = len(raw) // 2  # 映像の中身を壊す（末尾の目次だけの違いは、同じ素材として通す）
+    other.write_bytes(raw[:mid] + b"\x00" * 100 + raw[mid + 100:])
     with pytest.raises(edit_lock.LockError, match="素材が違います"):
         edit_lock.render(lock, other, tmp_path / "x.mp4")
 
@@ -90,3 +92,21 @@ def test_an_amended_lock_renders_the_fixed_caption(tmp_path, material):
     new = edit_lock.amend(lock, [{"at": 2.5, "from": "よろしく", "to": "どうぞよろしく"}], by="北原", evidence="x")
     side = edit_lock.render(new, material, tmp_path / "fixed.mp4")
     assert json.loads(side.read_text(encoding="utf-8"))["segments"][1]["text"] == "どうぞよろしくお願いします"
+
+
+def test_the_same_streams_in_another_container_are_the_same_material(tmp_path, material):
+    """入れ物だけ違う（つなぎ直した）素材は通し、中身が違う素材は断る。前の形の固定には鍵を足せる。"""
+    lock = edit_lock.make(APPROVED, material, run="r61", label="61回目")
+    again, other = tmp_path / "again.mp4", tmp_path / "other.mp4"
+    subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", str(material), "-c", "copy",
+                    "-metadata", "title=x", str(again)], check=True, timeout=60)
+    subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", str(material), "-c", "copy", "-t", "5",
+                    str(other)], check=True, timeout=60)
+    assert again.read_bytes() != material.read_bytes()
+    edit_lock.check(lock, again)
+    with pytest.raises(edit_lock.LockError, match="素材が違います"):
+        edit_lock.check(lock, other)
+    old = {**lock, "material": {k: v for k, v in lock["material"].items() if k != "streams"}}
+    with pytest.raises(edit_lock.LockError, match="素材が違います"):
+        edit_lock.rebind(old, again)
+    edit_lock.check(edit_lock.rebind(old, material), again)
