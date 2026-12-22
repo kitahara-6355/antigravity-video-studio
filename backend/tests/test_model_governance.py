@@ -533,3 +533,32 @@ async def test_governed_async_models_proxy_empty_fallback_sequence():
 
 
 
+
+
+@pytest.mark.asyncio
+async def test_callも課金の絞り口を通る(monkeypatch):
+    """生のクライアントを使う `call()` が、予算の確認も台帳も通っていなかった（D-49）。"""
+    import sys
+    # 同じファイルが2つの名前で読まれるので、エンジンが実際に使っている方を差し替える
+    mg = sys.modules[ModelGovernanceEngine.__module__]
+
+    engine = ModelGovernanceEngine()
+    engine._task_mapping = {"test_task": "model-a"}
+    engine._deprecation_map, engine._fallback_chain = {}, {}
+    client, 順 = MagicMock(), []
+    client.aio.models.generate_content = AsyncMock(
+        side_effect=lambda **k: 順.append("呼ぶ") or MagicMock(text="ok"))
+    monkeypatch.setattr(mg, "guard_before", lambda m, c="": 順.append(("前", m, c)) or "印")
+    monkeypatch.setattr(mg, "guard_after", lambda g, m, r, c="": 順.append(("後", g, m, c)))
+    with patch("gemini_client_factory._get_raw_client", return_value=client):
+        assert await engine.call(task="test_task", prompt="hi", caller="品質") == "ok"
+        assert 順 == [("前", "model-a", "品質"), "呼ぶ", ("後", "印", "model-a", "品質")]
+
+        def 止める(m, c=""):
+            raise mg_guard.CostLimitExceeded("上限")
+        import cost_guard as mg_guard
+        monkeypatch.setattr(mg, "guard_before", 止める)
+        順.clear()
+        with pytest.raises(mg_guard.CostLimitExceeded):
+            await engine.call(task="test_task", prompt="hi")
+        assert 順 == [], "予算が無いのに呼んでいます"

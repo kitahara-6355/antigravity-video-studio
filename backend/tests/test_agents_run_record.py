@@ -799,3 +799,30 @@ def test_採用したAIの出力の件数が記録に残りゼロならスタブ
     assert st["youtube_opt"]["ai_accepted"] == 0 and st["youtube_opt"]["model_reason"] == "stub"
     assert st["proofread"]["ai_accepted"] == 3
     assert st["transcribe"]["ai_accepted"] is None
+
+
+# --- 工程の外で止まった実走（D-36） ----------------------------------------------
+
+
+def test_空き容量不足で止まった理由が記録に残る(tmp_path):
+    """`stages: []`・`failed_stages: []` で閉じ、`--resume` が「失敗なし」と言っていた。"""
+    from backend.revenue.run_record import _format_resume
+
+    c = _coordinator(tmp_path)
+    c._check_disk_space = lambda ctx: 0.5
+    assert _run(c, tmp_path)["status"] == "error"
+
+    rec = _run_json(tmp_path)
+    assert rec["health"]["failed_stages"] == ["disk_check"], rec["health"]
+    assert rec["health"]["all_features_active"] is False
+    text, code = _format_resume(tmp_path / "runs", rec["run_id"])
+    assert code == 1 and "空き容量不足" in text, text
+
+
+def test_落ちた工程の無い失敗を問題なしと言わない(tmp_path):
+    from backend.revenue.run_record import RunRecorder, _format_resume
+
+    for status in ("failed", "running"):
+        r = RunRecorder(runs_dir=tmp_path / "runs", ledger_path=tmp_path / "l.jsonl")
+        r.finish(status)
+        assert _format_resume(tmp_path / "runs", r.run_id)[1] == 1, status

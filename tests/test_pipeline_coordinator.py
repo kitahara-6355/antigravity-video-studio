@@ -713,7 +713,14 @@ async def test_optimize_quality_evaluator_optimizer_success():
     
     with patch.dict("sys.modules", {"harness.evaluator_optimizer": MagicMock(evaluator_optimizer=mock_eo)}):
         await coordinator._optimize_quality(ctx, harness, None)
-        mock_eo.run.assert_called_once_with(ctx, max_iterations=3)
+        # 渡した工程（フックと記録を通す）と、本線で使ってよい直しの絞り込みは毎回渡す（D-40）
+        mock_eo.run.assert_awaited_once()
+        assert mock_eo.run.await_args.args == (ctx,)
+        渡した = mock_eo.run.await_args.kwargs
+        assert 渡した["max_iterations"] == 3
+        assert 渡した["allowed_actions"] == {"re_proofread"}
+        assert callable(渡した["run_stage"])
+        assert 渡した["initial_quality"] is quality_result.data
         mock_sm.record_tool_call.assert_called_once()
 
 @pytest.mark.asyncio
@@ -1129,13 +1136,20 @@ async def test_optimize_quality_evaluator_optimizer_still_failed():
     ctx.stage_results.append(quality_result)
     quality_worker.verify = MagicMock(return_value=False)
     
-    mock_opt_result = MagicMock(success=False, final_score=85)
+    mock_opt_result = MagicMock(success=False, initial_score=80, final_score=85, iterations=3, improvements_applied=["[iter1] 字幕"])
     mock_eo = AsyncMock()
     mock_eo.run.return_value = mock_opt_result
     
     with patch.dict("sys.modules", {"harness.evaluator_optimizer": MagicMock(evaluator_optimizer=mock_eo)}):
         await coordinator._optimize_quality(ctx, None, None)
-        mock_eo.run.assert_called_once_with(ctx, max_iterations=3)
+        # 渡した工程（フックと記録を通す）と、本線で使ってよい直しの絞り込みは毎回渡す（D-40）
+        mock_eo.run.assert_awaited_once()
+        assert mock_eo.run.await_args.args == (ctx,)
+        渡した = mock_eo.run.await_args.kwargs
+        assert 渡した["max_iterations"] == 3
+        assert 渡した["allowed_actions"] == {"re_proofread"}
+        assert callable(渡した["run_stage"])
+        assert 渡した["initial_quality"] is quality_result.data
 
 @pytest.mark.asyncio
 async def test_optimize_quality_fallback_loop_still_failed():
