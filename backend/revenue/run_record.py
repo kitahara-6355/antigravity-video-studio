@@ -530,6 +530,12 @@ def _format_resume(runs_dir: Path, run_id: str) -> tuple[str, int]:
             f"    python -m backend.revenue.approval_gate --approve {run_id} --synthetic yes|no",
             f"    python -m backend.revenue.approval_gate --export {run_id}",
         ]), 1)
+    if stage is None and run.get("status") not in ("completed", "degraded"):
+        # **落ちた・途中で死んだ記録を「問題なし」にしない**（D-36）
+        warnings = (run.get("health") or {}).get("warnings") or []
+        return ("\n".join([
+            f"🚫 {run_id} は status={run.get('status')} ですが、落ちた工程が記録にありません",
+            *[f"  警告: {w}" for w in warnings], "", *_再実行の案内(run)]), 1)
     if stage is None:
         return f"✅ {run_id} に失敗した工程はありません（status={run.get('status')}）", 0
     done = [s["name"] for s in run["stages"] if s.get("status") == "success"]

@@ -1435,8 +1435,9 @@
    "symbol": "EvaluatorOptimizerWorkflow._run_quality_check",
    "category": "品質スコア",
    "status": "honest",
-   "reason": "except ImportError → {\"score\":0,\"rank\":\"C\",\"feedback\":[f\"ImportError: {e}\"]}、他例外 → {\"score\":0,\"rank\":\"C\",\"feedback\":[str(e)]}。0点は passed=False を確定させる",
+   "reason": "except ImportError → {\"score\":0,\"rank\":\"C\",\"feedback\":[f\"ImportError: {e}\"]}、他例外 → {\"score\":0,\"rank\":\"C\",\"feedback\":[str(e)]}。司令塔から渡された工程が断られた・動かなかったときも score 0。0点は passed=False を確定させる",
    "fingerprint": [
+    "const_dict:score",
     "const_dict:score",
     "const_dict:score",
     "except_returns",

@@ -567,15 +567,21 @@ class ModelGovernanceEngine:
                     gen_kwargs.update(config)
 
                 # genai.Client は aio.models.generate_content を持つ
-                async def _call():
+                async def _call(try_model=try_model, gen_kwargs=gen_kwargs):
+                    # **ここも課金の絞り口を通す**（D-49）。生のクライアントを使うので、
+                    # proxy の guard が掛からず、予算の確認も台帳の行も無かった
+                    _guard = guard_before(try_model, caller_id)
                     if hasattr(client, "aio") and hasattr(client.aio, "models"):
-                        return await client.aio.models.generate_content(
+                        result = await client.aio.models.generate_content(
                             **gen_kwargs
                         )
-                    # 同期クライアントの場合はスレッドプールで実行
-                    return await asyncio.to_thread(
-                        client.models.generate_content, **gen_kwargs
-                    )
+                    else:
+                        # 同期クライアントの場合はスレッドプールで実行
+                        result = await asyncio.to_thread(
+                            client.models.generate_content, **gen_kwargs
+                        )
+                    guard_after(_guard, try_model, result, caller_id)
+                    return result
 
                 response = await _attempt_with_backoff_async(
                     _call, model=try_model, caller=caller_id,

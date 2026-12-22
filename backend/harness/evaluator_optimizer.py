@@ -225,6 +225,8 @@ class QualityEvaluator:
 
         # カテゴリスコアからも問題を検出
         for cat, score in category_scores.items():
+            if score is None:  # 未実装・未計測（0 点ではない）。ここで比べると TypeError になる（D-40）
+                continue
             if score < 70:  # 70点未満のカテゴリは要改善
                 cat_key = cat.lower().replace(" ", "_")
                 for map_key, map_info in improvement_map.items():
@@ -613,6 +615,10 @@ class EvaluatorOptimizerWorkflow:
         self,
         ctx: Any,
         max_iterations: Optional[int] = None,
+        *,
+        allowed_actions: Optional[Any] = None,
+        run_stage: Optional[Any] = None,
+        initial_quality: Optional[Dict] = None,
     ) -> OptimizationResult:
         """
         Evaluator-Optimizer ループを実行。
@@ -620,6 +626,10 @@ class EvaluatorOptimizerWorkflow:
         Args:
             ctx: PipelineContext
             max_iterations: 最大イテレーション数
+            allowed_actions: 使ってよいアクションの id（None なら全部）
+            run_stage: 工程を動かす関数（Worker の型 → StageResult か None）。司令塔が渡すと、
+                事前フックと実行記録を通る。None なら Worker を直接動かす
+            initial_quality: もう済んでいる採点の結果（None なら採点し直す）
 
         Returns:
             OptimizationResult
@@ -628,7 +638,8 @@ class EvaluatorOptimizerWorkflow:
         start_time = time.time()
 
         # 初回評価
-        initial_quality = await self._run_quality_check(ctx)
+        if initial_quality is None:
+            initial_quality = await self._run_quality_check(ctx, run_stage)
         initial_score = initial_quality.get("score", 0)
 
         result = OptimizationResult(
@@ -658,27 +669,35 @@ class EvaluatorOptimizerWorkflow:
 
             # Step 1: 改善計画
             plan = self.optimizer.plan(diagnosis)
+            if allowed_actions is not None:
+                plan.actions = [a for a in plan.actions if a.action_id in allowed_actions]
 
             if not plan.actions:
                 logger.warning("改善可能なアクションなし — ループ終了")
                 break
 
             # Step 2: アクション実行
+            applied = 0
             for action in plan.actions:
                 if not action.executable:
                     continue
 
                 success = await self.executor.execute_action(action, ctx)
                 if success:
+                    applied += 1
                     result.improvements_applied.append(
                         f"[iter{iteration}] {action.description}"
                     )
 
+            if allowed_actions is not None and not applied:
+                logger.warning("当たった直しなし — ループ終了")
+                break
+
             # Step 3: プレビュー再生成（改善適用後）
-            await self._regenerate_preview(ctx)
+            await self._regenerate_preview(ctx, run_stage)
 
             # Step 4: 再評価
-            quality = await self._run_quality_check(ctx)
+            quality = await self._run_quality_check(ctx, run_stage)
             diagnosis = self.evaluator.evaluate(quality, ctx)
             result.diagnosis_history.append(diagnosis)
             result.final_score = diagnosis.score
@@ -715,10 +734,14 @@ class EvaluatorOptimizerWorkflow:
 
         return result
 
-    async def _run_quality_check(self, ctx: Any) -> Dict:
+    async def _run_quality_check(self, ctx: Any, run_stage: Optional[Any] = None) -> Dict:
         """品質チェックを実行"""
         try:
             from agents.pipeline_coordinator import QualityGateWorker
+            if run_stage is not None:
+                staged = await run_stage(QualityGateWorker)
+                return (staged.data if staged is not None else None) or {
+                    "score": 0, "rank": "C", "feedback": ["品質チェックを動かせませんでした"]}
             worker = QualityGateWorker()
             result = await worker.execute(ctx)
             return result.data
@@ -729,10 +752,13 @@ class EvaluatorOptimizerWorkflow:
             logger.error(f"品質チェック実行中に予期せぬエラーが発生しました: {e}", exc_info=True)
             return {"score": 0, "rank": "C", "feedback": [str(e)]}
 
-    async def _regenerate_preview(self, ctx: Any) -> bool:
+    async def _regenerate_preview(self, ctx: Any, run_stage: Optional[Any] = None) -> bool:
         """プレビューを再生成"""
         try:
             from agents.pipeline_coordinator import PreviewWorker
+            if run_stage is not None:
+                staged = await run_stage(PreviewWorker)
+                return bool(staged is not None and staged.success)
             worker = PreviewWorker()
             result = await worker.execute(ctx)
             return result.success

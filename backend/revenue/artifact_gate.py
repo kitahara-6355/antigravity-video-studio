@@ -37,6 +37,8 @@ import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from backend.model_policy import tiers
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 RUNS_DIR = REPO_ROOT / "output" / "runs"
 
@@ -216,6 +218,14 @@ def check_runs(runs: list[dict]) -> list[Finding]:
                     "この工程が**どのモデルで動いたか**が記録されていません。"
                     "結果に不満があったときに上げる先を決められません"
                     "（`python -m backend.model_policy --why <工程>`）"))
+            elif stage["model"] in tiers():
+                # **段の名前はモデルではない**（D-38）。`standard` のままだと、段の中身を
+                # 入れ替えた後に「どのモデルの結果か」が追えなくなる
+                findings.append(Finding(
+                    "model_is_tier",
+                    f"{rid} / {stage.get('name', '(名前なし)')}",
+                    f"モデルの欄に段の名前 **{stage['model']}** が入っています。"
+                    "実際に動いたモデルの ID が要ります"))
             # **宣言だけで一度も動いていないモデルを緑にしない。**
             # 記録が「gemini-3.7-flash」でも、API が1回も成功していなければ
             # 結果を出したのはスタブ。見える化が嘘になる。

@@ -868,3 +868,16 @@ def test_未実装の投稿は成功を返さない(tmp_path):
     assert r.error == "not_implemented", r
     assert not r.video_id, r
     assert "未実装" in r.message, r.message
+
+
+def test_モデル欄の段の名前を見つける():
+    """`standard` は段の名前で、どのモデルの結果かが分からない（D-38）。"""
+    from backend.revenue import artifact_gate as ag
+
+    def kinds(model):
+        return [f.kind for f in ag.check_runs([{
+            "run_id": "r", "started_at": "x", "models_used": [model],
+            "stages": [{"name": "proofread", "status": "success", "model": model}]}])]
+
+    assert kinds("standard") == ["model_is_tier"]
+    assert kinds("gemini-3.6-flash") == []
