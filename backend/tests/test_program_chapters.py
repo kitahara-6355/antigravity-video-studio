@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 from backend.program_package import chapters as ch
-from backend.program_package import qc_bench, qc_rules
+from backend.program_package import qc_bench, qc_picture, qc_rules
 
 
 def test_lines_with_a_time_become_chapters():
@@ -69,7 +69,7 @@ def test_a_normal_episode_gets_no_warning(normal):
 FOUND_BY_RULES = ["filler", "connective", "stage_voice", "mojibake", "tag_left", "half_kana", "bad_break", "same_twice",
                   "mixed_spelling", "blank", "too_fast", "too_long", "overlap", "swapped", "shift_early", "shift_late",
                   "late_half", "lost_one", "lost_run", "stub", "repeat", "cut_word", "mute_1", "mute_4", "half_quiet",
-                  "distorted", "hum", "click", "dead_air", "overlay_same_time", "overlay_after_end", "date_none", "post_blank", "post_typo"]
+                  "distorted", "hum", "click", "dead_air", "overlay_same_time", "overlay_after_end", "date_none", "post_blank", "post_typo", "telop_flash", "telop_long"]
 
 
 @pytest.mark.parametrize("defect", FOUND_BY_RULES)
@@ -78,6 +78,46 @@ def test_each_planted_mistake_is_found(normal, defect):
     r = qc_bench.run(normal, qc_rules.CHECKS, seeds=2, defects=chosen)
     row = r["rows"][0]
     assert row["tried"] and row["found"] == row["tried"], row
+
+
+def look_rows(**change):
+    """2分ぶんの、ふつうに映っている2人。change は後ろ半分の右の人だけに効かせる。"""
+    ok = {"dark": 1.2, "burn": 0.0, "eye": 0.33, "size": 0.18, "sharp": 45.0, "skin": [55.0, 143.0, 136.0]}
+    return [{"t": t, "faces": [{"right": False, **ok}, {"right": True, **ok, **(change if t >= 60 else {})}]}
+            for t in np.arange(0, 120, qc_picture.EVERY)]
+
+
+def test_ordinary_faces_get_no_warning():
+    assert qc_picture.judge(look_rows()) == []
+
+
+@pytest.mark.parametrize(("change", "why"), [
+    ({"dark": 0.6}, "逆光"), ({"burn": 0.05}, "白く飛んで"), ({"eye": 0.15}, "詰まって"), ({"eye": 0.5}, "空きすぎ"),
+    ({"size": 0.08}, "小さすぎる"), ({"size": 0.4}, "寄りすぎ"), ({"sharp": 5.0}, "ピント")])
+def test_a_badly_shown_face_is_reported_once_with_the_side(change, why):
+    found = qc_picture.judge(look_rows(**change))
+    assert len(found) == 1 and why in found[0] and "右の人" in found[0]
+
+
+def test_a_color_change_and_an_empty_picture_are_reported():
+    rows = look_rows(skin=[40.0, 143.0, 136.0])
+    assert any("肌の色" in f for f in qc_picture.judge(rows))
+    gone = [{**r, "faces": [] if 30 <= r["t"] < 60 else r["faces"]} for r in look_rows()]
+    assert any("誰の顔も映らない" in f for f in qc_picture.judge(gone))
+
+
+def test_every_one_of_the_100_mistakes_says_how_it_is_guarded():
+    from pathlib import Path
+
+    from backend.program_package import vision
+    d = json.loads((Path(qc_rules.__file__).parents[1] / "config" / "qc_failures_100.json").read_text(encoding="utf-8"))
+    assert [r["no"] for r in d["items"]] == list(range(1, 101))
+    names = {**qc_bench.OLD, **qc_rules.CHECKS}
+    for r in d["items"]:
+        assert r["status"] in d["status"], r
+        if r["status"] in ("check", "part"):   # 名前を変えて、点検が黙って外れるのを止める
+            by = r["by"]
+            assert by in names or (by.startswith("vision.") and hasattr(vision, {"thumbs": "thumb_candidates"}.get(by[7:], by[7:]))), r
 
 
 def test_the_side_of_a_time_shift_is_reported(normal):

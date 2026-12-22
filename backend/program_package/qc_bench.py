@@ -87,7 +87,7 @@ OLD: dict[str, Callable[[Material], list[str]]] = {
     "決まりの台帳": _standards, "字幕のずれ": _sync, "テロップ": _telops, "名前のポップ": _pops,
     "チャプター": _chapters, "品質ゲート": _quality,
 }
-FILM = {_quality, qc_rules.picture}
+FILM = {_quality, qc_rules.picture, qc_rules.faces}
 
 
 # ---- 失敗 ----
@@ -444,6 +444,18 @@ DEFECTS = [
     Defect("black_4", "4秒黒くなる", _film("drawbox=c=black:t=fill:enable='between(t,20,24)'"), "clip"),
     Defect("freeze", "映像が5秒止まる", _film("loop=loop=150:size=1:start=600,setpts=N/FRAME_RATE/TB,trim=duration=40"), "clip"),
     Defect("one_side", "音が片側だけ", _film(audio="aformat=channel_layouts=stereo,pan=stereo|c0=c0|c1=0*c0"), "clip"),
+    Defect("backlit", "逆光で顔が暗い", _film("drawbox=x=iw*0.12:y=ih*0.15:w=iw*0.76:h=ih*0.42:color=black@0.6:t=fill"), "clip"),
+    Defect("burnt", "明るすぎて顔が白く飛ぶ", _film("eq=brightness=0.3:contrast=1.6"), "clip"),
+    Defect("blurred", "ピントが甘い", _film("gblur=sigma=5"), "clip"),
+    Defect("too_close", "顔に寄りすぎる", _film("crop=iw*0.5:ih*0.5:iw*0.05:ih*0.12,scale=640:360"), "clip"),
+    Defect("no_headroom", "頭の上が詰まる", _film("crop=iw:ih*0.78:0:ih*0.22,pad=iw:360:0:0"), "clip"),
+    Defect("color_jump", "途中で色が変わる", _film("colortemperature=temperature=4000:enable='gt(t,20)'"), "clip"),
+    Defect("nobody", "誰も映らない20秒", _film("drawbox=c=gray:t=fill:enable='between(t,10,30)'"), "clip"),
+    Defect("flashing", "画面が激しく点滅する",
+           _film("drawbox=c=white:t=fill:enable='between(t,20,23)*lt(mod(t,0.2),0.1)'"), "clip"),
+    Defect("telop_flash", "テロップがすぐ消える", _spec(lambda s, m, r: r.choice(s["telops"]).update(seconds=0.4)), "spec"),
+    Defect("telop_long", "テロップの見出しが長すぎる",
+           _spec(lambda s, m, r: s["telops"][0].update(head=s["telops"][0]["head"] * 3, seconds=30)), "spec"),
     Defect("telops_none", "テロップを決め忘れる", _spec(lambda s, m, r: s.pop("telops")), "spec", ("12/17",)),
     Defect("pop_early", "名前を呼ぶ前にポップが出る",
            _spec(lambda s, m, r: _guest_pop(s).update(at=3.0)), "spec", ("12/17",)),

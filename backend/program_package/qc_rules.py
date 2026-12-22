@@ -405,6 +405,12 @@ def picture(m: Material) -> list[str]:
     return out
 
 
+def faces(m: Material) -> list[str]:
+    """顔の明るさ・大きさ・位置・ピント・色と、激しい点滅（``qc_picture``）。"""
+    from backend.program_package import qc_picture
+    return qc_picture.check(m.clip) if m.clip else []
+
+
 # ---- 飾りと投稿文 ----
 
 TELOP_NEAR = 30.0     # テロップの言葉は、この秒の内で話しているはず
@@ -427,6 +433,27 @@ def overlays(m: Material) -> list[str]:
     return out
 
 
+TELOP_SPEED = 7.0     # 補足テロップの1秒の字（Netflix の日本語の上限。第1回は最大 6.2）
+TELOP_SHORT = 2.0     # 短い言葉でも、これより早く消さない（秒。第1回は 5 秒）
+TELOP_HEAD = 20       # 見出しの字（第1回は最長 15）
+TELOP_SHARE = 0.3     # 飾りが出ている時間の割合（第1回は 2%）
+
+
+def telop_reading(m: Material) -> list[str]:
+    """補足テロップが、読み切れる長さと時間か。"""
+    out, shown = [], 0.0
+    for t in m.spec.get("telops", []):
+        seconds, chars = float(t.get("seconds", 5.0)), len(_flat(t["head"])) + len(_flat(t.get("body", "")))
+        shown += seconds
+        if seconds < TELOP_SHORT or chars / seconds > TELOP_SPEED:
+            out.append(f"{_at(float(t['at']))} テロップ「{t['head']}」を読み切れない（{seconds:.1f} 秒に {chars} 字）")
+        if len(_flat(t["head"])) > TELOP_HEAD:
+            out.append(f"{_at(float(t['at']))} テロップの見出しが長い（{len(_flat(t['head']))} 字）")
+    if m.seconds and shown / m.seconds > TELOP_SHARE:
+        out.append(f"補足テロップが出すぎている（全体の {shown / m.seconds:.0%}）")
+    return out
+
+
 def left_blank(m: Material) -> list[str]:
     out = [f"投稿文に仮の文が残っている {line.strip()!r}" for line in m.post.splitlines() if PLACEHOLDER.search(line)]
     if m.spec and not (m.spec.get("ending") or {}).get("publish_date"):
@@ -439,15 +466,16 @@ CHECKS: dict[str, Callable[[Material], list[str]]] = {
     "字幕の時刻": caption_times, "声とのずれ": caption_sync, "字幕の抜け": lost_captions,
     "字幕の無い声": speech_without_caption, "残した区間": cut_list, "声の途中のカット": cut_in_voice,
     "音": sound, "電源の音": hum, "継ぎ目の音": clicks, "長い間": long_silence,
-    "映像": picture, "飾りの時刻": overlays, "決め忘れ": left_blank,
+    "映像": picture, "顔の映り": faces, "テロップの読みやすさ": telop_reading, "飾りの時刻": overlays, "決め忘れ": left_blank,
 }
 NEEDS = {"声とのずれ": "audio", "字幕の無い声": "audio", "声の途中のカット": "audio", "音": "audio", "電源の音": "audio", "継ぎ目の音": "audio",
-         "長い間": "audio", "映像": "clip",
+         "長い間": "audio", "映像": "clip", "顔の映り": "clip", "テロップの読みやすさ": "spec",
          "名前の誤字": "spec", "飾りの時刻": "spec", "決め忘れ": "spec"}
 
 
 def main(argv: list[str] | None = None) -> int:
     from backend.program_package.compare import pcm
+    from backend.program_package.vision import VisionError
     p = argparse.ArgumentParser(description="見せる前の点検（字幕・時刻・カット・音・映像・飾り・投稿文）")
     p.add_argument("--lock", type=Path, required=True)
     for name in ("audio", "clip", "spec", "post"):
@@ -461,7 +489,11 @@ def main(argv: list[str] | None = None) -> int:
         if NEEDS.get(name) and getattr(a, NEEDS[name]) is None:
             print(f"－ {name}: 見ていない（--{NEEDS[name]} が無い）")
             continue
-        found = check(m)
+        try:
+            found = check(m)
+        except VisionError as e:
+            print(f"－ {name}: 見ていない（{e}）")
+            continue
         count += len(found)
         print(f"{'❌' if found else '✅'} {name}" + "".join(f"\n     {f}" for f in found))
     return 1 if count else 0
