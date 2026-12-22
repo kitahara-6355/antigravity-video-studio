@@ -216,7 +216,7 @@ def shikishi_check(spec: dict, grab=None) -> dict:
         return {"id": "shikishi", "label": label, "ok": False, "detail": "色紙が決まっていない"}
     s, fspec = where
     try:
-        board = (grab or th.frame)(fspec, Path(spec["raw"]), s["at"]).crop(tuple(s["crop"]))
+        board = th.board_cut((grab or th.frame)(fspec, Path(spec["raw"]), s["at"]), s)
     except (subprocess.CalledProcessError, OSError, KeyError, ValueError) as e:
         return {"id": "shikishi", "label": label, "ok": False, "detail": f"色紙のコマを取れない（{e}）"}
     e = vision.shikishi_edges(board)

@@ -4,7 +4,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from PIL import Image, ImageFont
+from PIL import Image, ImageDraw, ImageFont
 
 from backend.program_package import thumbnail as th
 
@@ -142,3 +142,21 @@ def test_endscreen_check_finds_text_on_an_element():
 def test_endscreen_without_second_video_leaves_that_area_free():
     L, T, R, B = es.LAYOUT["video_b"]
     assert es.check([("右下の文字", (L, T, R, T + 60), 60)], second=False) == []
+
+
+def test_the_board_keeps_the_strokes_when_a_finger_holds_the_paper():
+    """第2回 v2・v3 は指を避けて切り出しを内へ詰め、「一」「生」の右端が切れていた（2026-12-23）。
+    指は erase で紙の色にし、字は端まで残す。pad_bottom は下端 10% の消しに字が掛からないように紙を足す。"""
+    im = Image.new("RGB", (200, 200), (90, 40, 70))
+    d = ImageDraw.Draw(im)
+    d.rectangle([20, 20, 179, 179], fill=(224, 226, 232))
+    d.rectangle([100, 60, 172, 70], fill=(50, 55, 60))     # 右の端まである字
+    d.rectangle([165, 120, 199, 199], fill=(205, 160, 145))  # 指
+    s = {"at": 0, "crop": [22, 22, 178, 178], "erase": [[164, 118, 178, 178]], "pad_bottom": 0.12}
+    got = th.board_cut(im, s)
+
+    assert got.size == (156, 156 + round(156 * 0.12))
+    assert got.getpixel((149, 43)) == (50, 55, 60)            # 字は切れない
+    assert got.getpixel((150, 140)) == (224, 226, 232)        # 指は紙の色
+    assert got.getpixel((70, got.height - 1)) == (224, 226, 232)
+    assert th.board_cut(im, {"at": 0, "crop": [22, 22, 178, 178]}).size == (156, 156)
