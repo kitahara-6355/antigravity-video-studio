@@ -35,6 +35,17 @@ def size(base: int | float) -> int:
     return max(1, round(base * SIZE_SCALE.get(family(), 1.0)))
 
 
+# 2行の字幕の行の間。BIZ UDPGothic は行が詰まるので、低い空行を1つはさんで Yu Gothic UI（v72）の間隔に寄せる。
+# 2026-12-23 実測（1080p の行の送り）: v72 約60px・はさむ前 約41px
+LINE_GAP = {"BIZ UDPGothic": 4}
+
+
+def spaced_lines(text: str) -> str:
+    """SRT の本文の改行に、今の書体で要る行間を足す。"""
+    gap = LINE_GAP.get(family())
+    return text.replace("\n", f'\n<font size="{gap}">\u00a0</font>\n') if gap else text
+
+
 def escape_filter_path(path: str | Path) -> str:
     """ffmpeg のフィルタ引数の中で使えるように、\\ を / に、: を \\: にする。"""
     return str(path).replace("\\", "/").replace(":", "\\:")

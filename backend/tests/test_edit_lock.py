@@ -90,3 +90,67 @@ def test_an_amended_lock_renders_the_fixed_caption(tmp_path, material):
     new = edit_lock.amend(lock, [{"at": 2.5, "from": "よろしく", "to": "どうぞよろしく"}], by="北原", evidence="x")
     side = edit_lock.render(new, material, tmp_path / "fixed.mp4")
     assert json.loads(side.read_text(encoding="utf-8"))["segments"][1]["text"] == "どうぞよろしくお願いします"
+
+
+def test_retake_replaces_texts_and_times_and_keeps_the_record():
+    lock = _lock_without_material()
+    new = [{"start": 0.4, "end": 1.6, "text": "こんにちは\n書家の北原美麗です"},
+           {"start": 1.6, "end": 1.9, "text": "はい どうも"}, {"start": 2.0, "end": 3.4, "text": "よろしくお願いします"}]
+    out = edit_lock.retake(lock, new, by="Claude", evidence="声と照合")
+    assert [s["text"] for s in out["segments"]] == [s["text"] for s in new] and out["ranges"] == lock["ranges"]
+    assert out["approved"]["sha256"] == edit_lock._sidecar_sha(edit_lock.sidecar_of(out))
+    rec = out["amendments"][-1]
+    assert (rec["before"], rec["after"], rec["changed"]) == (2, 3, 2) and rec["based_on"] == lock["approved"]["sha256"]
+
+
+@pytest.mark.parametrize("bad", [
+    [{"start": 0, "end": 2, "text": "あ"}, {"start": 1.5, "end": 3, "text": "い"}],
+    [{"start": 1, "end": 1, "text": "あ"}], [{"start": 1, "end": 9, "text": "あ"}], []])
+def test_retake_refuses_overlaps_and_times_outside_the_cut(bad):
+    with pytest.raises(edit_lock.LockError):
+        edit_lock.retake(_lock_without_material(), bad, by="Claude", evidence="声と照合")
+
+
+def test_the_picture_of_one_scene_fills_the_place_of_the_others(tmp_path, material):
+    import numpy as np
+
+    lock = edit_lock.make(APPROVED, material, run="r61", label="61回目")
+    pic = [{"from": 0, "to": 1.0, "crop": [80, 45, 240, 135], "place": [40, 45, 200, 135]}]
+    lock = edit_lock.retake(lock, [{"start": 3.0, "end": 3.5, "text": "よろしく"}], by="Claude", evidence="枠", picture=pic)
+    out = tmp_path / "p.mp4"
+    edit_lock.render(lock, material, out)
+
+    def frame(t):
+        raw = subprocess.run(["ffmpeg", "-v", "error", "-ss", str(t), "-i", str(out), "-frames:v", "1", "-f", "rawvideo",
+                              "-pix_fmt", "gray", "-"], capture_output=True, check=True).stdout
+        return np.frombuffer(raw, np.uint8).reshape(180, 320)
+    assert frame(0.5)[:40].max() < 30 and frame(0.5)[50:130, 45:195].mean() > 40   # 枠の外は黒・中は絵
+    assert frame(1.5)[60:160, 210:300].mean() > 40                                 # ほかの場面はそのまま
+
+
+def test_a_scene_that_melts_into_the_next_is_melted_again_with_the_new_frame(tmp_path, material):
+    import numpy as np
+
+    out = tmp_path / "m.mp4"
+    pic = [{"from": 0, "to": 1.0, "fade": 1.0, "crop": [80, 45, 240, 135], "place": [40, 45, 200, 135]}]
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(material), "-vf", edit_lock.picture_filter(pic), "-an",
+                    str(out)], check=True)
+
+    def corner(t):  # 直した場面では黒、次の場面では白の所
+        raw = subprocess.run(["ffmpeg", "-v", "error", "-ss", str(t), "-i", str(out), "-frames:v", "1", "-f", "rawvideo",
+                              "-pix_fmt", "gray", "-"], capture_output=True, check=True).stdout
+        return np.frombuffer(raw, np.uint8).reshape(180, 320)[5:30, 300:318].mean()
+    assert corner(0.5) < 20 and 80 < corner(1.5) < 180 and corner(2.5) > 230
+
+
+def test_a_picture_that_would_stretch_the_faces_is_refused():
+    with pytest.raises(edit_lock.LockError, match="縦横"):
+        edit_lock.picture_filter([{"from": 0, "to": 1, "crop": [0, 0, 100, 100], "place": [0, 0, 120, 100]}])
+
+
+def test_two_line_captions_get_room_between_the_lines(monkeypatch):
+    import subtitle_font
+
+    assert subtitle_font.spaced_lines("あ\nい") == 'あ\n<font size="4">\u00a0</font>\nい'
+    monkeypatch.setenv("AVS_SUBTITLE_FONT", "Yu Gothic UI")
+    assert subtitle_font.spaced_lines("あ\nい") == "あ\nい"
