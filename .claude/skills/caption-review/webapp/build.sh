@@ -5,4 +5,5 @@ set -euo pipefail
 cd "$(dirname "$0")"
 cp ../caption_review.html Index.html
 cp ../pick.html Pick.html
-echo "Index.html と Pick.html を作りました。clasp push → clasp update-deployment <id> で同じ URL に出ます"
+# 送るのはクラウドの gas_deploy（台帳の prebuild としてこのファイルが先に流れる）。PC の clasp は予備（決定0012）
+echo "Index.html と Pick.html を作りました。python -m backend.gas_deploy push caption-review → deploy caption-review で同じ URL に出ます（PC の clasp は予備）"
