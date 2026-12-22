@@ -32,8 +32,12 @@ import subprocess
 import sys
 from collections.abc import Iterator
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
+
+if TYPE_CHECKING:
+    from PIL import Image
 
 W, H = 1280, 720
 MODEL = Path(__file__).resolve().parent / "models" / "face_detection_yunet_2023mar.onnx"
@@ -507,6 +511,145 @@ def pop_timing(spec: dict, segments: list[dict]) -> list[dict]:
     return out
 
 
+# ---- 名前のポップの大きさ（映っている人に合わせる） ----
+# 第2回は第1回と同じ字の大きさ（名前 50・肩書き 24）のまま出し、引きの画で「登場人物と文字の対比が小さすぎる」
+# （2026-12-19 北原さん）。名前の字の高さを、その場面の顔の高さに対する比で第1回にそろえる。
+# 比（name_per_face）は番組の型（episode_defaults.guest_pop.size_by_face）に書き、第1回の画面で測る。
+
+POP_BASE = {"size": 50, "sub": 24, "pitch": 26}   # 第1回のゲストの形（肩書きと行の間隔は名前に比例させる）
+POP_SIZE_MIN, POP_SIZE_MAX = 30, 96
+
+
+def face_height(m: dict, at: float, seconds: float, side: str | None = None,
+                min_score: float = MIN_SCORE) -> float | None:
+    """区間の中の顔の高さ（顔の矩形の縦。頭の髪は含めない）の中央値。side（left・right）でその人だけ。"""
+    hs = []
+    for r in window(m, at, seconds, pad=0.0):
+        for f in r["faces"]:
+            if f["score"] < min_score:
+                continue
+            x0, y0, x1, y1 = f["box"]
+            if side and (("left" if (x0 + x1) / 2 < W / 2 else "right") != side):
+                continue
+            hs.append(y1 - y0)
+    return float(np.median(hs)) if hs else None
+
+
+def pop_style(pop: dict, m: dict, side: str | None = None) -> tuple[dict, str] | None:
+    """size_by_face の比から、名前のポップの大きさ（size・sub・pitch）を決める。比か顔が無ければ None（元のまま）。"""
+    rule = pop.get("size_by_face") or {}
+    ratio = rule.get("name_per_face")
+    if not ratio or pop.get("at") is None:
+        return None
+    fh = face_height(m, pop["at"], pop.get("seconds", 7.0), side)
+    if not fh:
+        return None
+    size = int(min(POP_SIZE_MAX, max(POP_SIZE_MIN, round(ratio * fh))))
+    k = size / POP_BASE["size"]
+    style = {"size": size, "sub": round(POP_BASE["sub"] * k), "pitch": round(POP_BASE["pitch"] * k)}
+    return style, f"顔の高さ {fh:.0f} × {ratio:g} → 名前 {size}・肩書き {style['sub']}"
+
+
+def pop_scale_check(spec: dict, m: dict) -> list[dict]:
+    """名前のポップが、映っている人に対して第1回より小さすぎ・大きすぎないか（level「大きさ」。知らせるだけ）。"""
+    out = []
+    for i, pop in enumerate(spec.get("name_pops", [])):
+        ratio = (pop.get("size_by_face") or {}).get("name_per_face")
+        if not ratio or pop.get("at") is None:
+            continue
+        side = pop.get("side") or (("left" if pop["right"] < W / 2 else "right") if pop.get("right") else None)
+        fh = face_height(m, pop["at"], pop.get("seconds", 7.0), side)
+        if not fh:
+            continue
+        want = min(POP_SIZE_MAX, max(POP_SIZE_MIN, ratio * fh))
+        have = pop.get("size", 56)
+        if abs(have - want) / want > 0.15:
+            out.append({"kind": "pop", "label": pop["name"], "at": pop["at"], "level": "大きさ", "hits": [],
+                        "why": f"名前の字 {have} は、顔の高さ {fh:.0f} に対して第1回の比なら {want:.0f}"})
+    return out
+
+
+def _rows_runs(counts: np.ndarray, at_least: int = 4, gap: int = 3) -> list[list[int]]:
+    runs: list[list[int]] = []
+    for y in np.where(counts >= at_least)[0]:
+        if runs and y - runs[-1][1] <= gap:
+            runs[-1][1] = int(y)
+        else:
+            runs.append([int(y), int(y)])
+    return runs
+
+
+def _name_block(img: Image.Image) -> list[int] | None:
+    """画面（1280x720）の中の、ゲストの名前の行（金の字と黒い縁取り）の矩形 [左, 上, 右, 下]。"""
+    a = np.asarray(img.convert("RGB")).astype(int)
+    r, g, b = a[..., 0], a[..., 1], a[..., 2]
+    gold = (r > 150) & (g > 100) & (b < 120) & (r - b > 60)
+    gold[H * 2 // 3:] = False
+    ys, xs = np.where(gold)
+    if len(xs) < 30:
+        return None
+    x0, x1 = int(np.percentile(xs, 2)) - 12, int(np.percentile(xs, 98)) + 12
+    dark = a[:, max(0, x0):x1].max(axis=2) < 70
+    gy = int(np.median(ys))
+    for top, bottom in _rows_runs(dark.sum(axis=1)):
+        if top <= gy <= bottom:
+            return [max(0, x0), top, x1, bottom + 1]
+    return None
+
+
+def picture_of_still(img: Image.Image) -> Image.Image:
+    """スマホやパソコンのスクショから、動画の絵の所（16:9）を切り出して 1280x720 にする。"""
+    a = np.asarray(img.convert("RGB")).astype(int)
+    rows = np.where(a.mean(axis=(1, 2)) > 40)[0]
+    if len(rows):
+        img = img.crop((0, int(rows.min()), img.size[0], int(rows.max()) + 1))
+    w, h = img.size
+    if abs(w / h - 16 / 9) > 0.02:   # 上下の余りを、真ん中を残して 16:9 に切る
+        nh = round(w * 9 / 16)
+        if nh < h:
+            img = img.crop((0, (h - nh) // 2, w, (h - nh) // 2 + nh))
+    return img.convert("RGB").resize((W, H))
+
+
+def measure_pop_still(img: Image.Image, name: str, lines: list[str] | None = None) -> dict:
+    """スクショ1枚から、名前の字の大きさと、名前に近い人の顔の高さ、その比（name_per_face）を測る。
+
+    名前の行の高さ（縁取りまで）を、同じ名前を name_card で描いた時の高さと比べて字の大きさに直す。
+    第1回の画面で測った比を番組の型（guest_pop.size_by_face）に書く（2026-12-19）。"""
+    from PIL import Image
+
+    from backend.program_package import episode as ep
+    from backend.program_package import face_runtime as fr
+    pic = picture_of_still(img)
+    block = _name_block(pic)
+    if not block:
+        raise VisionError("名前の金の字が見つからない（名前の出ている画面のスクショか確かめてください）")
+    def drawn(size: int) -> int:   # 同じ名前を size で描いた時の、名前の行の高さ（縁取りの太さは字の大きさで変わらない）
+        bg = Image.new("RGB", (W, H), (200, 160, 180))
+        ref = ep.name_card([], name, 200, 1100, 26, size, 24)
+        bg.paste(ref, (0, 0), ref)
+        rb = _name_block(bg)
+        if not rb:
+            raise VisionError("見本の名前を測れない（フォント）")
+        return rb[3] - rb[1]
+    want = block[3] - block[1]
+    lo, hi = 20, 160
+    while hi - lo > 1:               # 高さは大きさとともに増えるので、二分で探す
+        mid = (lo + hi) // 2
+        lo, hi = (mid, hi) if drawn(mid) <= want else (lo, mid)
+    h_lo, h_hi = drawn(lo), drawn(hi)
+    size = lo + (want - h_lo) / (h_hi - h_lo) if h_hi != h_lo else float(lo)
+    eye, _, _ = fr.tools(expr=False)
+    faces = [f for f in eye.faces(np.asarray(pic)[:, :, ::-1].copy()) if f["score"] >= MIN_SCORE]
+    if not faces:
+        raise VisionError("顔が見つからない")
+    cx = (block[0] + block[2]) / 2
+    near = min(faces, key=lambda f: abs((f["box"][0] + f["box"][2]) / 2 - cx))
+    fh = near["box"][3] - near["box"][1]
+    return {"name_size": round(size, 1), "face_height": fh, "name_per_face": round(size / fh, 3),
+            "name_box": block, "face_box": [int(v) for v in near["box"]], "faces": len(faces)}
+
+
 # ---- 飾りの置き場 ----
 
 def _hit(alpha: np.ndarray, zones: list[list[int]]) -> bool:
@@ -525,9 +668,13 @@ def place_pop(pop: dict, zones: list[list[int]], target: list[int] | None = None
     blocked = zones + (busy or [])
     # 探すときは gap だけ広げた矩形で見る（ぎりぎりに置かない）
     wide = [[z[0] - gap, z[1] - gap, z[2] + gap, z[3] + gap] for z in blocked]
-    styles = [(pop.get("pitch", 30), pop.get("size", 56)), (26, 50), (24, 44)]
-    for pitch, size in dict.fromkeys(styles):
-        base = {**pop, "pitch": pitch, "size": size, "y": 200, "right": 1000}  # 端で切れない所で形を測る
+    p0, s0, u0 = pop.get("pitch", 30), pop.get("size", 56), pop.get("sub", 24)
+    if pop.get("size_by_face"):  # 人に合わせた大きさ: 少しずつ（9 割・8 割）詰める
+        styles = [(round(p0 * k), round(s0 * k), round(u0 * k)) for k in (1.0, 0.9, 0.8)]
+    else:
+        styles = [(p0, s0, u0), (26, 50, 24), (24, 44, 24)]
+    for pitch, size, sub in dict.fromkeys(styles):
+        base = {**pop, "pitch": pitch, "size": size, "sub": sub, "y": 200, "right": 1000}  # 端で切れない所で形を測る
         a = np.asarray(ep.pop_card(base))[..., 3]
         ys, xs = np.where(a)
         if not len(xs):
@@ -551,7 +698,8 @@ def place_pop(pop: dict, zones: list[list[int]], target: list[int] | None = None
                     best = (cost, x, y)
         if best:
             _, x, y = best
-            placed = {**pop, "pitch": pitch, "size": size, "y": y - (top0 - 200), "right": x + cw + (1000 - left0 - cw)}
+            placed = {**pop, "pitch": pitch, "size": size, "sub": sub, "y": y - (top0 - 200),
+                      "right": x + cw + (1000 - left0 - cw)}
             if not _hit(np.asarray(ep.pop_card(placed))[..., 3], blocked):
                 return placed
     return None
@@ -601,6 +749,7 @@ def check(spec: dict, m: dict, body: list[tuple[float, str]], segments: list[dic
             if hit:
                 out.append({"kind": o["kind"], "label": o["label"], "at": o["at"], "level": level, "hits": [hit]})
                 break
+    out += pop_scale_check(spec, m)
     segs = segments_of(spec) if segments is None else segments
     if segs:
         out += pop_timing(spec, segs)
@@ -665,6 +814,11 @@ def place(spec: dict, m: dict, body: list[tuple[float, str]], segments: list[dic
             side = "left" if pop["right"] < W / 2 else "right"
         busy = [b for o in overlays if o["kind"] != "pop" and o["at"] < at + sec and at < o["at"] + o["seconds"]
                 for b in [_bbox(o["card"]())] if b]
+        scaled = pop_style(pop, m, side)
+        if scaled and any(pop.get(k) != v for k, v in scaled[0].items()):
+            pop = {**pop, **scaled[0], "size_note": scaled[1]}
+            new["name_pops"][i] = pop
+            changes.append(f"{pop['name']}: 名前のポップの大きさを人に合わせた（{scaled[1]}）")
         measured = {**pop, "avoid": zones,
                     "avoid_note": f"この{sec:g}秒に頭が来る所。映像から自動で測った（vision・{m['video']}）"}
         from backend.program_package import episode as ep
@@ -1074,8 +1228,16 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--at", type=float, required=True)
     s.add_argument("--seconds", type=float, default=8.0)
     s.add_argument("--out", required=True)
+    s = sub.add_parser("pop-ratio", help="スクショ1枚から名前の字と顔の高さの比を測る（番組の型の size_by_face 用）")
+    s.add_argument("still")
+    s.add_argument("--name", required=True, help="画面に出ている名前（同じ字で描いた見本と比べる）")
+    s.add_argument("--lines", nargs="*", default=[], help="名前の上の肩書きの行")
     a = p.parse_args(argv)
     try:
+        if a.cmd == "pop-ratio":
+            from PIL import Image
+            print(json.dumps(measure_pop_still(Image.open(a.still), a.name, a.lines), ensure_ascii=False))
+            return 0
         if a.cmd == "scan":
             m = scan(Path(a.video), a.fps, a.start, a.seconds, progress=True, expr=a.expr)
             Path(a.out).write_text(json.dumps(m, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
