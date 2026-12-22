@@ -102,6 +102,23 @@ def test_字幕が変わったら承認した案は入れずに止まる(tmp_pat
         ins.ready(plan, {"lock": str(lock)}, PEOPLE)
 
 
+def test_承認の後に字だけ直した固定なら承認した案を入れる(tmp_path):
+    from subtitle_engine import edit_lock
+    plan = ins.propose({}, CAPS, the_map(), SETUP)
+    ins.decide(plan, [plan["items"][0]["id"]], ins.APPROVED, by="北原", evidence="チャット", people=PEOPLE)
+    plan["base"] = {"captions": ins.captions_sha(CAPS)}
+    first = CAPS[0]
+    held = {"segments": CAPS, "approved": {"sha256": "x"}}
+    fixed = edit_lock.amend(held, [{"at": first["start"], "from": first["text"], "to": "直した字"}], by="北原", evidence="チャット")
+    lock = tmp_path / "lock.json"
+    lock.write_text(json.dumps(fixed), encoding="utf-8")
+    assert len(ins.ready(plan, {"lock": str(lock)}, PEOPLE)) == 1
+    fixed["segments"][1]["start"] += 0.5  # 時刻まで変われば止まる
+    lock.write_text(json.dumps(fixed), encoding="utf-8")
+    with pytest.raises(ins.InsertError, match="字幕"):
+        ins.ready(plan, {"lock": str(lock)}, PEOPLE)
+
+
 def test_頭に掛かる小窓は書き出す前に見つかる():
     m = the_map()
     it = ins.propose({}, CAPS, m, SETUP)["items"][0]

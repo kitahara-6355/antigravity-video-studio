@@ -49,7 +49,8 @@ def stream_key(material: str | Path) -> str:
     1つも違わないのに鍵が違い、承認した編集を「素材が違います」で作り直せなかった（2026-12-23 第1回の再現）。
     """
     r = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-i", str(material), "-map", "0:v:0", "-map", "0:a:0?",
-                        "-c", "copy", "-f", "framehash", "-hash", "sha256", "-"], capture_output=True, text=True)
+                        "-c", "copy", "-f", "framehash", "-hash", "sha256", "-"],
+                       capture_output=True, text=True, check=False)
     rows = [x for x in r.stdout.splitlines() if x and not x.startswith("#")]
     if r.returncode or not rows:
         return ""

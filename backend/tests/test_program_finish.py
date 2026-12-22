@@ -1332,3 +1332,85 @@ def test_ED_の指定は今回の言葉とプレゼントの二つの形():
     spec["ending"]["publish_date"] = "2027-01-17"
     es, need = kai.ending_spec(spec)
     assert need == [] and es["gift"]["deadline"] == "締切 1月31日（日）" and es["gift"]["how"] == kai.GIFT_HOW
+
+
+def test_repro_lists_when_and_where_the_remade_film_differs(tmp_path):
+    """見本と同じ版は違い無し。一部の絵・音・長さを変えた版は、いつ・どこが違うかを出す。"""
+    import subprocess
+
+    from backend.program_package import repro
+
+    def film(name, vf="null", af="anull", seconds=12):
+        out = tmp_path / name
+        subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i", "smptebars=s=640x360:r=30",
+                        "-f", "lavfi", "-i", "anoisesrc=seed=3:r=48000:a=0.3,aformat=channel_layouts=stereo",
+                        "-vf", vf, "-af", af, "-t", str(seconds), "-c:v", "libx264", "-pix_fmt", "yuv420p",
+                        "-c:a", "aac", str(out)], check=True, timeout=120)
+        return out
+
+    ref = film("ref.mp4")
+    same = repro.diff(film("same.mp4"), ref)
+    assert same["counts"] == {"幅の中": 0, "要確認": 0}
+    box = film("box.mp4", vf="drawbox=x=480:y=280:w=80:h=40:color=white:t=fill:enable='between(t,4,6)'")
+    r = repro.diff(box, ref)
+    assert len(r["picture"]) == 1 and r["picture"][0]["level"] == "要確認"
+    assert r["picture"][0]["where"] == "右の下"
+    assert 3.5 <= r["picture"][0]["from"] <= 4.5 and 5.5 <= r["picture"][0]["to"] <= 6.5
+    quiet = repro.diff(film("quiet.mp4", af="volume=-6dB"), ref)
+    assert not quiet["picture"] and any(x["level"] == "要確認" for x in quiet["sound"])
+    short = repro.diff(film("short.mp4", seconds=11), ref)
+    assert [x["id"] for x in short["numbers"] if x["level"] == "要確認"] == ["duration"]
+
+
+def test_peek_finds_what_changed_and_where_without_rendering():
+    """前の版と今の指定・固定の違いを本編の秒で出す。区間が変わっても同じ場面どうしを比べる。"""
+    from backend.program_package import peek
+    old = {"spec": {"telops": [{"at": 30.0, "head": "剣閃"}], "opening": {"cuts": [[1, 2]]}},
+           "chapters": "0:00 はじめ\n0:40 次の話\n", "ranges": [[0, 20], [30, 80]],
+           "segments": [{"start": 5, "end": 7, "text": "手帳"}, {"start": 25, "end": 27, "text": "そのまま"}]}
+    same = json.loads(json.dumps(old))
+    assert peek.changes(old, same) == ([], [])
+    new = json.loads(json.dumps(old))
+    new["segments"][0]["text"] = "揮毫"
+    new["spec"]["telops"][0]["at"] = 31.0
+    new["spec"]["opening"]["cuts"] = [[3, 4]]
+    got, whole = peek.changes(old, new)
+    assert [c["at"] for c in got] == [5.0, 5.0, 30.0, 31.0] and whole == ["opening"]
+    assert [(w["from"], w["to"]) for w in peek.windows(got)] == [(3.0, 9.0), (28.0, 38.0)]
+    # 2つ目の区間を 5 秒遅く始めた: 切れ目だけが違い、後ろの同じ字幕は違いに数えない
+    cut = json.loads(json.dumps(old))
+    cut["ranges"] = [[0, 20], [35, 80]]
+    cut["segments"][1].update(start=20, end=22)
+    cut["spec"]["telops"][0]["at"] = 25.0
+    cut["chapters"] = "0:00 はじめ\n0:35 次の話\n"
+    got, _ = peek.changes(old, cut)
+    assert {c["what"] for c in got} >= {"カット"}
+    assert not any(c["what"].startswith(("字幕", "テロップ", "章")) for c in got)
+    assert peek.pieces(18, 23, cut["ranges"]) == [(18, 20), (35, 38)]
+
+
+def test_peek_draws_only_the_window_with_captions_and_decorations(tmp_path):
+    """切れ目をまたぐ数秒だけを作り、長さが合い、その間のテロップが重なる。"""
+    import subprocess
+
+    from backend.program_package import compare, peek
+    raw = tmp_path / "raw.mp4"
+    subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i", "color=gray:s=1280x720:r=30",
+                    "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-t", "20", "-c:v", "libx264", "-pix_fmt",
+                    "yuv420p", "-c:a", "aac", str(raw)], check=True, timeout=120)
+    (tmp_path / "c.txt").write_text("0:00 はじめ\n0:40 次\n1:20 終わり\n", encoding="utf-8")
+    spec = {"raw": str(raw), "package": str(tmp_path / "c.txt"), "chapters_skip": ["はじめ"],
+            "telops": [{"at": 6.0, "head": "剣閃", "body": "筆文字の書体"}]}
+    lock = {"ranges": [[0, 5], [8, 20]], "segments": [{"start": 4.5, "end": 6.5, "text": "こんにちは"}]}
+
+    def lit(p, t):
+        r = subprocess.run(["ffmpeg", "-v", "error", "-ss", str(t), "-i", str(p), "-frames:v", "1", "-vf",
+                            "format=gray", "-f", "rawvideo", "-"], capture_output=True).stdout
+        return max(r) - min(r)
+
+    p = peek.clip(spec, lock, 3.0, 9.0, tmp_path / "w.mp4")
+    got = compare.probe(p)
+    assert (got["width"], got["height"]) == (640, 360) and abs(got["duration"] - 6.0) < 0.1
+    assert lit(p, 0.5) < 30      # 字幕もテロップも出ていない
+    assert lit(p, 2.5) > 100     # 字幕
+    assert lit(p, 5.0) > 100     # テロップだけ（字幕は 6.5 秒まで）

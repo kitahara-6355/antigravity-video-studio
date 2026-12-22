@@ -23,6 +23,7 @@
 - ``fix``: 字幕の直し（秒・違う字・正しい字・決めた人・証拠）を固定に入れる。固定が変われば run が焼き直す
 - ``thumbs``: サムネの候補。左右の人のコマと切り抜き枠を地図から決め（枠は頭が全部入り、相手の側と黒い縁に入らない）、
   候補の一覧と組んだ3枚を サムネ候補/ に作る。字は episode.json の thumb_text（tag・line1・line2）
+- ``peek``: 直した所の前後だけを 360p で作る（前の版と並べる・全編を書き出さない）
 - ``package``: 門を通った版から 公開用/（本編の投稿用・貼り付け用・ショート・サムネ）と投稿の表を作る。何も上げない
 
 回のフォルダの決まった名前（人が置くのは raw.mp4・lock.json・chapters.txt の3つ）::
@@ -492,6 +493,8 @@ def run(folder: Path, version: str, music_dir: str | None, *, burn=None, scan=No
         raise KaiError("書き出す前に人が決めること: " + " / ".join(hard))
     note = (finish or fin.finish)(rs, folder / "out", version, music_dir=music_dir,
                                   map_path=str(map_path), review=True)
+    from backend.program_package import peek as pk
+    pk.snapshot(folder, rs, lock, Path(rs["package"]).read_text(encoding="utf-8"), note["file"])
     note["post"] = _post(folder, note)
     note["kai"] = {"steps": steps, "placed": placed["changes"],
                    "notices": notices + [u for u in placed["unplaced"] if u not in hard]}
@@ -518,7 +521,8 @@ def ending_spec(spec: dict) -> tuple[dict, list[str]]:
     guest = (spec.get("title") or {}).get("guest", "")
     need = []
     if e.get("gift_title"):
-        gift = {"title": e["gift_title"], "lines": ep.gift_lines(e), "how": e.get("gift_how") or GIFT_HOW}
+        # 締切は下絵の別の欄に出る（gift_lines の「締切 {deadline}」は10月のひな形の分）
+        gift = {"title": e["gift_title"], "lines": [x for x in e["gift_lines"] if "{deadline}" not in x], "how": e.get("gift_how") or GIFT_HOW}
         if not e.get("publish_date"):
             need.append("ED: プレゼントの締切を出すため ending.publish_date（公開日）を書く")
         else:
@@ -1022,6 +1026,11 @@ def main(argv: list[str] | None = None) -> int:
     x.add_argument("--to", dest="new", default="", help="正しい字（空なら消す）")
     x.add_argument("--by", required=True, help="直しを決めた人")
     x.add_argument("--evidence", required=True, help="いつ・どこで・どんな言葉で決めたか")
+    pe = sub.add_parser("peek", help="前の版から変わった所の前後だけを 360p で作る（左が前・右が今）")
+    pe.add_argument("folder", type=Path)
+    pe.add_argument("--at", type=float, action="append", default=[], help="本編の秒（何回でも）。省けば変わった所を自分で探す")
+    pe.add_argument("--seconds", type=float, default=8.0, help="--at の所から何秒見るか")
+    pe.add_argument("--list", action="store_true", help="変わった所の一覧だけ（動画を作らない）")
     t = sub.add_parser("thumbs", help="サムネの候補（コマ・切り抜き枠を地図から決めて数枚組む）")
     t.add_argument("folder", type=Path)
     t.add_argument("-n", type=int, default=8, help="左右それぞれのコマの候補の数")
@@ -1095,6 +1104,17 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"{d['at']:.1f} 秒  {d['before']!r} → {d['after']!r}")
             print("直しました（次の run が字幕を焼き直します）")
             return 0
+        if a.cmd == "peek":
+            from backend.program_package import peek as pk
+            sp = resolve(json.loads((a.folder / SPEC_NAME).read_text(encoding="utf-8")), a.folder)
+            got = pk.peek(a.folder, sp, json.loads(Path(sp["lock"]).read_text(encoding="utf-8")), a.at, a.seconds, a.list)
+            for w in got["windows"]:
+                print(f"{w['from']:.1f}〜{w['to']:.1f} 秒  " + " / ".join(w["what"]) + (f"  → {w['file']}" if w.get("file") else ""))
+            if got["whole"]:
+                print("通しで作り直さないと確かめられない所: " + "・".join(got["whole"]))
+            if not got["windows"] and not got["whole"]:
+                print("前の版から変わった所はありません")
+            return 0
         if a.cmd == "thumbs":
             got = thumbs(a.folder, a.n)
             print(f"切り抜き枠: 左 {got['sides']['left']}・右 {got['sides']['right']}（{THUMB_SPEC}）")
@@ -1138,7 +1158,7 @@ def main(argv: list[str] | None = None) -> int:
     except KaiError as e:
         print(f"止めました: {e}", file=sys.stderr)
         return 1
-    except RuntimeError as e:  # 曲の置き場・素材が読めないなど（道具ごとの理由をそのまま出す）
+    except (RuntimeError, ValueError, FileNotFoundError) as e:  # 曲の置き場・素材が読めないなど（道具ごとの理由をそのまま出す）
         print(f"止めました: {type(e).__name__}: {e}", file=sys.stderr)
         return 1
     for c in note["kai"]["placed"]:

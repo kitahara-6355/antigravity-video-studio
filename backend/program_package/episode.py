@@ -255,6 +255,19 @@ def op_length(spec: dict) -> float:
     return prog + episode - FADE if prog else episode
 
 
+def body_cards(spec: dict, body) -> dict:
+    """本編に重ねる飾りの絵を作る関数（名前 → 絵を返す関数）。peek は要る分だけ作る。"""
+    cards = {}
+    for n, (_, title) in enumerate(body, start=1):
+        if title not in spec.get("chapters_skip", []):
+            cards[f"ch{n:02d}"] = lambda n=n, title=title: chapter_card(n, title, n in spec.get("chapters_right", []))
+    for i, pop in enumerate(spec.get("name_pops", [])):
+        cards[f"np{i:02d}"] = lambda pop=pop: pop_card(pop)
+    for i, tp in enumerate(spec.get("telops", [])):
+        cards[f"tp{i:02d}"] = lambda tp=tp: telop_card(tp["head"], tp["body"])
+    return cards
+
+
 def build(spec: dict, out: Path, cards_only: bool = False) -> Path:
     use_frame(spec)
     out.mkdir(parents=True, exist_ok=True)
@@ -263,13 +276,7 @@ def build(spec: dict, out: Path, cards_only: bool = False) -> Path:
     cards = {"title": title_card(spec, board, theme), "ending": ending_image(spec, board, theme)}
     if spec.get("notice"):
         cards["notice"] = notice_card(spec, theme)
-    for n, (t, title) in enumerate(body, start=1):
-        if title not in spec.get("chapters_skip", []):
-            cards[f"ch{n:02d}"] = chapter_card(n, title, n in spec.get("chapters_right", []))
-    for i, pop in enumerate(spec.get("name_pops", [])):
-        cards[f"np{i:02d}"] = pop_card(pop)
-    for i, tp in enumerate(spec.get("telops", [])):
-        cards[f"tp{i:02d}"] = telop_card(tp["head"], tp["body"])
+    cards |= {k: draw() for k, draw in body_cards(spec, body).items()}
     if cards_only:
         for k, im in cards.items():
             im.save(out / f"{k}.png")
@@ -344,6 +351,20 @@ def _chain(g: list[str], clips: list[tuple[str, str, float]], tag: str) -> tuple
     return v, a, length
 
 
+def decorations(spec: dict, body, tmp: Path) -> list[tuple[Path, float, float]]:
+    """本編に重ねる飾り（絵・出す秒・長さ）。絵は build が tmp に作ってある。"""
+    shows = []
+    for n, (t, title) in enumerate(body, start=1):
+        if (tmp / f"ch{n:02d}.png").exists():
+            shows.append((tmp / f"ch{n:02d}.png", t + (0.5 if n == 1 else 1.0), spec.get("chapter_seconds", 4.0)))
+    for i, tp in enumerate(spec.get("telops", [])):
+        shows.append((tmp / f"tp{i:02d}.png", tp["at"], tp.get("seconds", 5.0)))
+    for i, pop in enumerate(spec.get("name_pops", [])):
+        shows.append((tmp / f"np{i:02d}.png", pop["at"], pop.get("seconds", 7.0)))
+    # 承認済みの画像インサート（B ロール）。build が絵にして渡す。飾りと同じ出し方
+    return shows + [(Path(png), at, sec) for png, at, sec in spec.get("_inserts", [])]
+
+
 def _graph(spec: dict, body, dur: float, tmp: Path) -> tuple[str, list[str]]:
     o, e = spec["opening"], spec["ending"]
     src = spec["source"]
@@ -391,16 +412,7 @@ def _graph(spec: dict, body, dur: float, tmp: Path) -> tuple[str, list[str]]:
     # 本編: 章の見出し・テロップ・名前のポップを、時刻の所でふわっと出して消す
     g.append("[0:v]fps=30,format=yuv420p[m0]")
     m = "m0"
-    shows = []
-    for n, (t, title) in enumerate(body, start=1):
-        if (tmp / f"ch{n:02d}.png").exists():
-            shows.append((tmp / f"ch{n:02d}.png", t + (0.5 if n == 1 else 1.0), spec.get("chapter_seconds", 4.0)))
-    for i, tp in enumerate(spec.get("telops", [])):
-        shows.append((tmp / f"tp{i:02d}.png", tp["at"], tp.get("seconds", 5.0)))
-    for i, pop in enumerate(spec.get("name_pops", [])):
-        shows.append((tmp / f"np{i:02d}.png", pop["at"], pop.get("seconds", 7.0)))
-    # 承認済みの画像インサート（B ロール）。build が絵にして渡す。飾りと同じ出し方
-    shows += [(Path(png), at, sec) for png, at, sec in spec.get("_inserts", [])]
+    shows = decorations(spec, body, tmp)
     for k, (png, at, sec) in enumerate(shows):
         inputs += ["-loop", "1", "-framerate", "30", "-t", f"{sec:.2f}", "-i", str(png)]
         g.append(f"[{n_in}:v]format=rgba,fade=in:st=0:d={FADE}:alpha=1,fade=out:st={sec - FADE:.2f}:d={FADE}:alpha=1,"
