@@ -36,6 +36,7 @@ LISTS = {"telops": ("テロップ", 5.0), "name_pops": ("名前のポップ", 7.
 def snapshot(folder: Path, spec: dict, lock: dict, chapters: str, video: str) -> Path:
     """通した版が、どの指定と固定から作られたかを残す（次の peek が比べる）。"""
     p = folder / "out" / SNAPSHOT
+    p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(json.dumps({"video": video, "spec": spec, "chapters": chapters,
                              "ranges": lock["ranges"], "segments": lock["segments"]}, ensure_ascii=False),
                  encoding="utf-8")

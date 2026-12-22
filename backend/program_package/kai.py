@@ -494,7 +494,8 @@ def run(folder: Path, version: str, music_dir: str | None, *, burn=None, scan=No
     note = (finish or fin.finish)(rs, folder / "out", version, music_dir=music_dir,
                                   map_path=str(map_path), review=True)
     from backend.program_package import peek as pk
-    pk.snapshot(folder, rs, lock, Path(rs["package"]).read_text(encoding="utf-8"), note["file"])
+    if note.get("file"):
+        pk.snapshot(folder, rs, lock, Path(rs["package"]).read_text(encoding="utf-8"), note["file"])
     note["post"] = _post(folder, note)
     note["kai"] = {"steps": steps, "placed": placed["changes"],
                    "notices": notices + [u for u in placed["unplaced"] if u not in hard]}
