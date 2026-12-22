@@ -1351,11 +1351,17 @@ def test_repro_lists_when_and_where_the_remade_film_differs(tmp_path):
     ref = film("ref.mp4")
     same = repro.diff(film("same.mp4"), ref)
     assert same["counts"] == {"幅の中": 0, "要確認": 0}
-    box = film("box.mp4", vf="drawbox=x=480:y=280:w=80:h=40:color=white:t=fill:enable='between(t,4,6)'")
+    box = film("box.mp4", vf="drawbox=x=480:y=200:w=80:h=40:color=white:t=fill:enable='between(t,4,6)'")
     r = repro.diff(box, ref)
     assert len(r["picture"]) == 1 and r["picture"][0]["level"] == "要確認"
-    assert r["picture"][0]["where"] == "右の下"
+    assert r["picture"][0]["where"] == "右の中ほど"
     assert 3.5 <= r["picture"][0]["from"] <= 4.5 and 5.5 <= r["picture"][0]["to"] <= 6.5
+    # 字幕の帯: 板が片方にしか無い所は一覧に、絵の違いには数えない
+    light = "drawbox=x=0:y=280:w=640:h=80:color=white:t=fill,"
+    r = repro.diff(film("cap.mp4", vf=light + "drawbox=x=160:y=300:w=320:h=40:color=black:t=fill:enable='between(t,2,9)'"),
+                   film("nocap.mp4", vf=light + "drawbox=x=160:y=300:w=320:h=40:color=black:t=fill:enable='between(t,2,6)'"))
+    assert not r["picture"] and len(r["captions"]["missing"]) == 1
+    assert r["captions"]["missing"][0]["from"] >= 6 and r["captions"]["missing"][0]["level"] == "要確認"
     quiet = repro.diff(film("quiet.mp4", af="volume=-6dB"), ref)
     assert not quiet["picture"] and any(x["level"] == "要確認" for x in quiet["sound"])
     short = repro.diff(film("short.mp4", seconds=11), ref)

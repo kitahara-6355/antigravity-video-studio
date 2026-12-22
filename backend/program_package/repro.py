@@ -7,6 +7,8 @@
 - 幅の中: 目では分かりにくい違い
 - 要確認: 見て分かる違い。直すか、これでよいとするかを決める
 
+字幕の帯（画面の下 2/9）は絵と分け、書体や行間の違いは1行に、片方にしか字幕が無い所は一覧にする。
+
 使い方（リポジトリ直下で）::
 
     python -m backend.program_package.repro 作った版.mp4 見本.mp4 --out 違い.json [--spec episode.json] [--stills 置き場]
@@ -32,6 +34,8 @@ SIZE = (640, 360)
 BLOCK = 40          # 画面を 16x9 の升に分ける（1文字の違いが升1つに出る大きさ）
 STEP = 0.5          # 何秒ごとに比べるか
 SAME, NEAR = 5.0, 12.0   # 升の明るさの差（0〜255 の平均）。SAME 以下は一致、NEAR 以下は幅の中
+BAND = 7            # この段から下（画面の下 2/9）は字幕の帯。書体が違うだけで全編が違いになるので、絵と分けて見る
+DARK, DARK_GAP = 60, 0.05   # 字幕の黒い板の広さ（暗い画素の割合）の差がこれを超えたら、片方にしか字幕が無い
 JOIN = 1.5          # これより近い違いは1つの所にまとめる（秒）
 SOUND_WIN = 4.0
 SOUND_DB = 2.0      # 音の大きさの差がこれを超えたら要確認
@@ -72,27 +76,51 @@ def where(hit: np.ndarray) -> str:
     return f"{side}の{v}"
 
 
-def picture(made: str | Path, ref: str | Path, step: float = STEP) -> list[dict]:
-    """違う所の一覧。1つ = {from, to, where, worst, level}（秒は見本の時刻）。"""
+def _span(spans: list[dict], t: float, worst: float, hit: np.ndarray) -> None:
+    """違うコマを、近ければ前の所にまとめて足す。"""
+    if spans and t - spans[-1]["to"] <= JOIN:
+        s = spans[-1]
+        s["to"] = t
+        s["_hit"] |= hit
+        if worst > s["worst"]:
+            s["worst"], s["worst_at"] = worst, t
+    else:
+        spans.append({"from": t, "to": t, "worst": worst, "worst_at": t, "_hit": hit.copy()})
+
+
+def _dark(im: np.ndarray) -> float:
+    """字幕の帯の真ん中の、暗い画素の割合。"""
+    w = im.shape[1]
+    return float((im[BAND * BLOCK:, w // 5:w * 4 // 5] < DARK).mean())
+
+
+def picture(made: str | Path, ref: str | Path, step: float = STEP) -> tuple[list[dict], dict]:
+    """（絵の違う所の一覧, 字幕の帯のまとめ）。1つ = {from, to, where, worst, level}（秒は見本の時刻）。
+
+    字幕の帯は、書体や行間が違うだけなら1行にまとめ（look）、片方にしか字幕が無い所だけを一覧（missing）にする。"""
     spans: list[dict] = []
+    missing: list[dict] = []
+    looks, n = [], 0
     for i, (a, b) in enumerate(zip(_frames(made, step), _frames(ref, step))):
-        d = blocks(a, b)
-        if d.max() <= SAME:
-            continue
-        t = i * step
-        if spans and t - spans[-1]["to"] <= JOIN:
-            s = spans[-1]
-            s["to"] = t
-            s["_hit"] |= d > SAME
-            if d.max() > s["worst"]:
-                s["worst"], s["worst_at"] = float(d.max()), t
-        else:
-            spans.append({"from": t, "to": t, "worst": float(d.max()), "worst_at": t, "_hit": d > SAME})
+        n += 1
+        t, d = i * step, blocks(a, b)
+        art, band = d[:BAND], d[BAND:]
+        if art.max() > SAME:
+            _span(spans, t, float(art.max()), d * (np.arange(len(d)) < BAND)[:, None] > SAME)
+        if band.max() > SAME:
+            looks.append(float(band.max()))
+            if abs(_dark(a) - _dark(b)) > DARK_GAP:
+                _span(missing, t, abs(_dark(a) - _dark(b)) * 100, d > SAME)
     for s in spans:
         s["where"] = where(s.pop("_hit"))
         s["worst"] = round(s["worst"], 1)
         s["level"] = "幅の中" if s["worst"] <= NEAR else "要確認"
-    return spans
+    for s in missing:
+        s.pop("_hit")
+        s.update(where="字幕の帯", worst=round(s["worst"], 1), level="要確認" if s["to"] > s["from"] else "幅の中")
+    look = {"share": round(len(looks) / max(1, n), 3), "median": round(float(np.median(looks)), 1) if looks else 0.0}
+    look["level"] = "一致" if look["median"] <= SAME else ("幅の中" if look["median"] <= NEAR else "要確認")
+    return spans, {"look": look, "missing": missing}
 
 
 def sound(made: str | Path, ref: str | Path, total: float) -> list[dict]:
@@ -130,13 +158,13 @@ def diff(made: str | Path, ref: str | Path, spec: dict | None = None) -> dict:
     rows[0]["level"] = "一致" if rows[0]["made"] == rows[0]["ref"] else "要確認"
     gap = abs(a["duration"] - b["duration"])
     rows[1]["level"] = "一致" if gap <= 0.05 else ("幅の中" if gap <= 0.2 else "要確認")
-    pic, snd = picture(made, ref), sound(made, ref, min(a["duration"], b["duration"]))
+    (pic, band), snd = picture(made, ref), sound(made, ref, min(a["duration"], b["duration"]))
     if spec:
         parts = parts_of(spec, b["duration"])
-        for x in pic:
+        for x in [*pic, *band["missing"]]:
             x["part"] = next((n for n, s, e in parts if s <= x["worst_at"] < e), parts[-1][0])
-    counts = {k: sum(r["level"] == k for r in [*rows, *pic, *snd]) for k in ("幅の中", "要確認")}
-    return {"made": Path(made).name, "ref": Path(ref).name, "numbers": rows, "picture": pic,
+    counts = {k: sum(r["level"] == k for r in [*rows, *pic, *snd, *band["missing"], band["look"]]) for k in ("幅の中", "要確認")}
+    return {"made": Path(made).name, "ref": Path(ref).name, "numbers": rows, "picture": pic, "captions": band,
             "sound": snd, "counts": counts, "seconds": round(time.time() - t0, 1)}
 
 
@@ -170,7 +198,9 @@ def main(argv: list[str] | None = None) -> int:
         stills(a.made, a.ref, [s for s in r["picture"] if s["level"] == "要確認"], Path(a.stills))
     for x in r["numbers"]:
         print(f"{x['level']}  {x['label']}: {x['made']}（見本 {x['ref']}）")
-    for x in r["picture"]:
+    look = r["captions"]["look"]
+    print(f"{look['level']}  字幕の見た目: 全体の {look['share']:.0%} で違う（差の真ん中 {look['median']}）")
+    for x in [*r["picture"], *r["captions"]["missing"]]:
         print(f"{x['level']}  画 {x['from']:.1f}〜{x['to']:.1f} 秒 {x.get('part', '')} {x['where']} 差 {x['worst']}")
     for x in r["sound"]:
         if x["level"] != "一致":
