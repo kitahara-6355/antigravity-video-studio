@@ -5318,13 +5318,14 @@
    "symbol": "main",
    "category": "品質スコア",
    "status": "out_of_scope",
-   "reason": "コマンドの入口。定数の return は**終了コード**（0=できた・1=掛かる飾りや未決がある／VisionError）で、数字の成果を作らない。`except VisionError` はエラー文を出して 1 を返す（成功を装わない）。`score` は thumbs の候補の表示だけ。",
+   "reason": "コマンドの入口。定数の return は**終了コード**（0=できた・1=掛かる飾りや未決がある／VisionError）で、数字の成果を作らない。`except VisionError` はエラー文を出して 1 を返す（成功を装わない）。`score` は thumbs の候補の表示だけ。 pop-ratio（2026-12-19）も測った値を JSON で出すだけで return 0 は終了コード。",
    "fingerprint": [
     "const_return",
     "const_return",
     "const_return",
     "const_return",
-    "except_returns"
+    "except_returns",
+    "const_return"
    ]
   },
   {
@@ -5718,6 +5719,24 @@
    "fingerprint": [
     "const_return"
    ]
+  },
+  {
+   "id": "backend/program_package/vision.py::face_height",
+   "file": "backend/program_package/vision.py",
+   "symbol": "face_height",
+   "category": "品質スコア",
+   "status": "out_of_scope",
+   "reason": "区間の顔の高さの中央値（実測）を返すだけ。顔が無ければ None で、既定の値は無い。名前のポップの大きさを人に合わせるための物差しで、動画の品質スコアではない（2026-12-19）",
+   "fingerprint": []
+  },
+  {
+   "id": "backend/program_package/vision.py::measure_pop_still",
+   "file": "backend/program_package/vision.py",
+   "symbol": "measure_pop_still",
+   "category": "品質スコア",
+   "status": "out_of_scope",
+   "reason": "スクショ1枚から名前の字の大きさと顔の高さ・その比を測るだけ。名前か顔が見つからなければ VisionError で止まり、作り値を返さない。番組の型の size_by_face に人が書く値の物差し（2026-12-19）",
+   "fingerprint": []
   }
  ]
 }
