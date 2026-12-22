@@ -366,7 +366,7 @@ def test_cli_create_dry_run_needs_no_key(capsys, monkeypatch):
 # ---------------------------------------------------------------- 今日の画面（home・saveReply）。シートと Drive は偽物
 
 
-CASE_HEAD = ["番号", "受付日", "案件", "美麗さんのやること", "完了日", "状態", "次の一手（誰が）", "北原さんのやること"]
+CASE_HEAD = ["番号", "受付日", "案件", "美麗さんのやること", "完了日", "状態", "次の一手（誰が）", "克洋さんのやること"]
 
 
 def _home_world(replies=()):
@@ -419,8 +419,8 @@ def test_home_collects_what_each_person_does_next(tmp_path):
     home = json.loads(_fake_gas(tmp_path, _home_world(), "home")["value"])
     assert home["problems"] == [] and home["today"] == "2027-01-06"
     got = [(t["who"], t["title"], t["due"], t["url"]) for t in home["tasks"]]
-    assert got == [("北原", "見本の抽選", "2027-01-05", "https://example.com/a"), ("美麗", "見本の抽選", "2027-01-05", ""),
-                   ("北原", "届いた書類・メールを見る", "", "https://example.com/office?k=k-1"),
+    assert got == [("克洋", "見本の抽選", "2027-01-05", "https://example.com/a"), ("美麗", "見本の抽選", "2027-01-05", ""),
+                   ("克洋", "届いた書類・メールを見る", "", "https://example.com/office?k=k-1"),
                    ("美麗", "口座振替の書類を見る", "", "https://example.com/office?k=k-2")]
     assert home["tasks"][0]["body"] == "名前を聞く"  # アドレスは文に出さず、ボタンにする
     assert [(m["title"], m["due"], m["wait"]) for m in home["moving"]] == [("見本の動画", "2027-01-09", False), ("待ちの件", "", True)]
@@ -428,6 +428,20 @@ def test_home_collects_what_each_person_does_next(tmp_path):
     assert [(p["title"], p["late"]) for p in posts["up"]] == [("出し忘れ", True), ("見本 第2回", False)]
     assert [(p["title"], p["views"]) for p in posts["recent"]] == [("見本 第1回", 25)]
     assert (posts["posted"], posts["quota"], posts["channel"]["subs"]) == (1, 12, 3)
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node が無い")
+def test_home_shows_katsuhiro_for_records_that_still_say_kitahara(tmp_path):
+    # 美麗さんも名字が北原なので、画面には「克洋」と出す（2026-12-23）。前の列名・前の返事・文の中の「北原さん」も読める
+    world = _home_world()
+    mark = json.loads(_fake_gas(tmp_path, world, "home")["value"])["tasks"][0]["mark"]
+    world = _home_world([["2027-01-06T07:00", "B-101:北原", "見本の抽選", "北原", "済んだ", "", "", mark]])
+    cases = world["sheets"]["C"]["案件"]
+    cases[0][7] = "北原さんのやること"
+    cases[2][2:4] = ["北原美麗の動画", "北原さんに渡す"]
+    home = json.loads(_fake_gas(tmp_path, world, "home")["value"])
+    assert home["people"] == ["克洋", "美麗"] and [t["key"] for t in home["done"]] == ["B-101:克洋"]
+    assert [(t["title"], t["body"]) for t in home["tasks"] if t["key"] == "B-102:美麗"] == [("北原美麗の動画", "克洋さんに渡す")]
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node が無い")
@@ -458,5 +472,5 @@ def test_reply_is_appended_undone_and_expires_when_the_task_changes(tmp_path):
     assert titles([*row[:7], "古い"]) == [[key], [], []]  # 中身が変わったら、もう一度出す
     assert titles([*row[:4], "あとで", "", "2027-01-07", mark]) == [[], [], [key]]
     assert titles([*row[:4], "あとで", "", "2027-01-06", mark]) == [[key], [], []]
-    for bad in (("B-999:美麗", "済んだ"), ("B-101:だれか", "済んだ"), ("office:北原", "済んだ"), (key, "消す"), (key, "ひとこと")):
+    for bad in (("B-999:美麗", "済んだ"), ("B-101:だれか", "済んだ"), ("office:克洋", "済んだ"), (key, "消す"), (key, "ひとこと")):
         assert "error" in _fake_gas(tmp_path, _home_world(), "saveReply", *bad, "", 1, mark)

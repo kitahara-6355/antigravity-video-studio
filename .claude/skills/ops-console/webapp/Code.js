@@ -97,7 +97,7 @@ function overlayPublish_(folder, st) {
     if (ok.plan_id !== plan.plan_id) return;
     (st.stages || []).forEach(function (s) {
       if (s.id !== 'publish' || s.status === '済み' || s.status === 'まだ') return;
-      if (ok.decision === 'ok') { s.status = '済み'; s.who = ''; s.detail = (ok.by || '北原') + 'さんが OK'; }
+      if (ok.decision === 'ok') { s.status = '済み'; s.who = ''; s.detail = person_(ok.by || '克洋') + 'さんが OK'; }
       else { s.status = '用意中'; s.who = 'Claude'; s.detail = '直しの依頼があります'; }
     });
   } catch (err) { /* 読めなければ ops_state.json のまま */ }
@@ -108,7 +108,7 @@ function summarize_(st, folder) {
   for (var i = 0; i < stages.length; i++) if (stages[i].status !== '済み') { cur = stages[i]; break; }
   var turn = {};
   stages.forEach(function (s) {
-    if ((s.status === '番' || s.status === '用意中') && s.who) s.who.split('・').forEach(function (w) { if (w) turn[w] = 1; });
+    if ((s.status === '番' || s.status === '用意中') && s.who) person_(s.who).split('・').forEach(function (w) { if (w) turn[w] = 1; });
   });
   var due = '';
   stages.forEach(function (s) { if (s.status !== '済み' && s.due && (!due || s.due < due)) due = s.due; });
@@ -185,18 +185,19 @@ function getPublishPlan(folderId) {
   if (!planFile) throw new Error('投稿の表（' + PLAN + '）がまだありません');
   var okFile = fileIn_(folder, OK_FILE), ok = null;
   if (okFile) { try { ok = readJson_(okFile); } catch (err) { ok = null; } }
+  if (ok) ok.by = person_(ok.by);
   return JSON.stringify({ name: folder.getName(), plan: readJson_(planFile), ok: ok, approvers: approvers_() });
 }
 
 function approvers_() {
-  var raw = props_().getProperty('APPROVERS') || '北原';
-  return raw.split(/[、,]/).map(function (s) { return s.trim(); }).filter(String);
+  var raw = props_().getProperty('APPROVERS') || '克洋';
+  return person_(raw).split(/[、,]/).map(function (s) { return s.trim(); }).filter(String);
 }
 
 /** OK か直しを押す。decision は ok / fix。投稿も予約もしない（記録を残すだけ） */
 function savePublishDecision(folderId, planId, decision, note, by) {
   if (decision !== 'ok' && decision !== 'fix') throw new Error('答えは ok か fix です');
-  by = String(by || '').trim();
+  by = person_(by).trim();
   if (approvers_().indexOf(by) < 0) throw new Error('投稿の表の OK を押せるのは ' + approvers_().join('・') + ' さんです');
   note = String(note || '').trim().slice(0, 2000);
   if (decision === 'fix' && !note) throw new Error('どこを直すかを書いてください');
@@ -285,8 +286,8 @@ var SETTINGS_FILE = '運用の画面_設定.json';
 var REPLY_TAB = '画面からの返事';
 var REPLY_HEAD = ['日時', '番号', '案件', '人', '返事', 'ひとこと', 'いつまで', 'しるし'];
 var REPLIES = ['済んだ', 'あとで', 'ひとこと', '取り消し'];
-var PEOPLE = '北原 美麗'.split(' ');
-var HOME_CACHE = 'home_v1';
+var PEOPLE = '克洋 美麗'.split(' ');
+var HOME_CACHE = 'home_v2';
 
 /** 読む先の一覧（casesSheet・snsSheet・officeSheet・officeUrl・links）。無い物は、その欄を出さない */
 function settings_() {
@@ -311,6 +312,8 @@ function table_(sh) {
 
 function day_(d) { return Utilities.formatDate(d, 'Asia/Tokyo', 'yyyy-MM-dd'); }
 function stamp_(d) { return Utilities.formatDate(d, 'Asia/Tokyo', "yyyy-MM-dd'T'HH:mm"); }
+/** 画面に出す名前（2026-12-23: 美麗さんも名字が北原なので「克洋」と出す）。前の記録や回の状態ファイルの「北原」もここでそろえる */
+function person_(s) { return String(s || '').replace(/北原さん/g, '克洋さん').replace(/(^|[・:、,\s"])北原(?=$|[・:、,\s"])/g, '$1克洋'); }
 function text_(v) { return v instanceof Date ? day_(v) : String(v == null ? '' : v).trim(); }
 function plusDays_(day, n) { return day_(new Date(Date.parse(day + 'T00:00:00+09:00') + n * 86400000)); }
 
@@ -348,7 +351,7 @@ function caseTasks_(rows) {
     var due = dueOf_(r['完了日'], r['受付日']), next = text_(r['次の一手（誰が）']), wait = /^(保留|待ち)/.test(state);
     var own = {
       '美麗': text_(r['美麗さんのやること']),
-      '北原': r.hasOwnProperty('北原さんのやること') ? text_(r['北原さんのやること']) : (/北原さん|克洋さん/.test(next) ? next : '')
+      '克洋': r.hasOwnProperty('克洋さんのやること') ? text_(r['克洋さんのやること']) : r.hasOwnProperty('北原さんのやること') ? text_(r['北原さんのやること']) : (/北原さん|克洋さん/.test(next) ? next : '')
     };
     var any = false;
     if (!wait) PEOPLE.forEach(function (who) {
@@ -367,7 +370,7 @@ function caseTasks_(rows) {
 function applyReplies_(tasks, replies, today) {
   var last = {}, notes = {};
   replies.forEach(function (r) {
-    var k = text_(r['番号']), what = text_(r['返事']);
+    var k = person_(r['番号']), what = text_(r['返事']);
     if (what === 'ひとこと') { notes[k + '|' + text_(r['しるし'])] = text_(r['ひとこと']); return; }
     last[k] = { what: what, mark: text_(r['しるし']), until: text_(r['いつまで']) };
   });
@@ -402,7 +405,7 @@ function officeTasks_(set, today) {
   var keys = {}, ks = ss.getSheetByName('画面の鍵');
   if (ks) table_(ks).forEach(function (r) { keys[text_(r['人'])] = text_(r['鍵']); });
   var link = function (name) { return set.officeUrl && keys[name] ? set.officeUrl + '?k=' + encodeURIComponent(keys[name]) : ''; };
-  if (n.check) out.push({ key: 'office:北原', who: '北原', title: '届いた書類・メールを見る', body: n.check + ' 件、しまう先や中身の確認を待っています', due: '',
+  if (n.check) out.push({ key: 'office:克洋', who: '克洋', title: '届いた書類・メールを見る', body: n.check + ' 件、しまう先や中身の確認を待っています', due: '',
                           count: n.check, url: link('克洋さん'), label: '片付ける', from: '事務' });
   if (n.ask) out.push({ key: 'office:美麗', who: '美麗', title: '口座振替の書類を見る', body: n.ask + ' 件、確認を待っています', due: '',
                         count: n.ask, url: link('美麗さん'), label: '見る', from: '事務' });
@@ -454,7 +457,7 @@ function stageTasks_(eps) {
   eps.forEach(function (ep) {
     ep.stages.forEach(function (s) {
       if (s.status !== '番') return;
-      s.who.split('・').forEach(function (who) {
+      person_(s.who).split('・').forEach(function (who) {
         if (PEOPLE.indexOf(who) < 0) return;
         out.push({ key: 'ep:' + ep.id + ':' + s.id + ':' + who, who: who, title: s.name, sub: ep.name, body: s.detail, due: s.due, url: s.link, label: '開く', from: '対談' });
       });
@@ -484,9 +487,9 @@ function home(fresh) {
   var a = applyReplies_(cases.tasks, cases.replies, today);
   var open = a.open.concat(stageTasks_(eps), office);
   open.sort(function (x, y) { return (x.due || '9999') < (y.due || '9999') ? -1 : (x.due || '9999') > (y.due || '9999') ? 1 : 0; });
-  var out = JSON.stringify({ today: today, at: stamp_(now), people: PEOPLE, tasks: open, done: a.done, later: a.later, moving: cases.moving,
+  var out = person_(JSON.stringify({ today: today, at: stamp_(now), people: PEOPLE, tasks: open, done: a.done, later: a.later, moving: cases.moving,
                              posts: posts, episodes: eps, links: set.links || [], monthlyUrl: appUrl_() + '?ui=monthly',
-                             ready: !!set.casesSheet, problems: problems });
+                             ready: !!set.casesSheet, problems: problems }));
   if (out.length < 90000 && !problems.length) cache.put(HOME_CACHE, out, 300);
   return out;
 }
