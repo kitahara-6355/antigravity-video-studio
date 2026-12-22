@@ -598,7 +598,10 @@ class TestPipelineCoordinatorCoverage:
         
         mock_opt_result = MagicMock()
         mock_opt_result.success = False
+        mock_opt_result.initial_score = 85
         mock_opt_result.final_score = 88
+        mock_opt_result.iterations = 3
+        mock_opt_result.improvements_applied = ["[iter1] 字幕"]
         
         mock_evaluator_optimizer = AsyncMock()
         mock_evaluator_optimizer.run.return_value = mock_opt_result

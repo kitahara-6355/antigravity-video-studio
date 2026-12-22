@@ -121,6 +121,15 @@ STAGE_RECORD: Dict[str, tuple] = {
 FATAL_WORKERS = {"TranscribeWorker", "SmartCutWorker", "RenderWorker"}
 FATAL_STAGES = {STAGE_RECORD[w][0] for w in FATAL_WORKERS}
 
+# **Evaluator-Optimizer が本線で使ってよい直し**（D-40）。TypeError を直すと、これまで一度も
+# 動いていなかった操作が動き出すので、本線では字幕の辞書の当て直しだけに絞る。残りは
+# 操作としては残してあるが、本線で使うには先に直しが要る:
+# - thumbnail_optimize: ファイルが無いと無地の画像を作る（偽の成果物になる）
+# - restructure_segments: 1秒未満の字幕を消す（承認する字幕が欠ける）
+# - audio_normalization: プレビューだけ音が変わり、直後の作り直しで上書きされる
+# - regenerate_metadata: AI を呼び直す（無料枠を余分に使う。人が直した題も消える）
+MAINLINE_IMPROVEMENTS = frozenset({"re_proofread"})
+
 # 落ちても**動画は作れる**工程。中断はしないが、**完走とも呼ばない**。
 # 結果は `degraded` になり、落ちた工程は `health.skipped_features` に出る。
 # （プレビューの継続は T-020b の既存決定。ここではその範囲を広げただけ）
@@ -256,6 +265,26 @@ class PipelineCoordinator:
         name, kwargs = self._stage_args(worker, ctx)
         try:
             with self._recorder.stage(name, **kwargs):
+                raise _StageFailed(f"{name}: {reason}")
+        except _StageFailed:
+            pass
+        except Exception as e:  # noqa: BLE001 — 記録の失敗で実行を落とさない
+            logger.warning(f"⚠️ 工程を記録できませんでした: {e}")
+
+    def _record_dead_step(self, name: str, ctx: PipelineContext, reason: str) -> None:
+        """**worker を持たない段で止まったことも、落ちた工程として残す**（D-36）。
+
+        空き容量の不足や提案の書き込みの失敗で閉じた記録は `stages` も `failed_stages` も空で、
+        `run_record --resume` が「失敗した工程はありません」と言って exit 0 を返した。
+        原因は API の戻り値にしか無かった。
+        """
+        self._outcomes[name] = False
+        if self._recorder is None:
+            return
+        try:
+            with self._recorder.stage(
+                    name, model="local:pipeline",
+                    stage_input={"video_path": ctx.video_path, "session_id": ctx.session_id}):
                 raise _StageFailed(f"{name}: {reason}")
         except _StageFailed:
             pass
@@ -696,10 +725,11 @@ class PipelineCoordinator:
         # ━━━ 2. ディスク空き容量チェック ━━━
         free_gb = self._check_disk_space(ctx)
         if free_gb is not None and free_gb < 1.0:
+            reason = f"ディスク空き容量不足: {free_gb:.1f}GB"
+            self._record_dead_step("disk_check", ctx, reason)
             self._finalize_harness(harness, ctx, "error")
             self._close_recorder(ctx, "failed")
-            return self._build_result(ctx, "error", total_start,
-                                      f"ディスク空き容量不足: {free_gb:.1f}GB")
+            return self._build_result(ctx, "error", total_start, reason)
 
         # ━━━ 3. テンプレート初期化保証 (C-2/K-01修正) ━━━
         self._ensure_template(ctx)
@@ -748,6 +778,7 @@ class PipelineCoordinator:
         if proposal_path is None:
             # 残せなかった提案は承認も書き出しもできない。**承認待ちのまま
             # 放置される実走を作らない。**
+            self._record_dead_step("proposal", ctx, "提案を残せませんでした")
             self._finalize_harness(harness, ctx, "error")
             self._close_recorder(ctx, "failed")
             return self._build_result(
@@ -858,9 +889,13 @@ class PipelineCoordinator:
         self._intermediates_before = list(before.get("intermediates") or [])
         self._failed_before = list((before.get("health") or {}).get("failed_stages") or [])
 
+        # **書き出しもガバナンスを通す**（D-37）。以前はここで None を渡していて、
+        # render_final を禁じる設定も事前フックも、書き出しだけ素通りしていた
+        harness = self._init_harness(ctx)
+        harness_status = "error"
         try:
             # 最終ステージ (品質ゲート連動 T-031)。モードは提案の品質（ループの後）で決まる
-            await self._execute_final_rendering_stage(ctx, None, None)
+            await self._execute_final_rendering_stage(ctx, harness, None)
             致命, 劣化 = self._settle_outcomes(ctx)
             if 致命:
                 self._close_recorder(ctx, "failed")
@@ -899,7 +934,9 @@ class PipelineCoordinator:
                          render_mode=ctx.render_mode,
                          encode=ctx.render_encode,
                          bgm=ctx.render_bgm)
+            harness_status = "ok"
         finally:
+            self._finalize_harness(harness, ctx, harness_status)
             self._intermediates_before = None
             self._failed_before = None
 
@@ -1299,6 +1336,19 @@ class PipelineCoordinator:
                     stage_name=render_worker.name, success=False, detail=reason))
                 await self._notify(render_worker, "error", reason)
                 return
+            # **事前フック（ガバナンス）はほかの工程と同じに通す**（D-37）
+            try:
+                denied, deny_reason = await self._fire_pre_hook(harness, render_worker, ctx)
+            except Exception as e:  # noqa: BLE001 — 確かめられないなら止める
+                logger.exception(f"❌ {render_worker.name} の事前フックが落ちました")
+                denied, deny_reason = True, f"事前フックが落ちました: {e}"
+            if denied:
+                reason = f"Hook denied: {deny_reason}"
+                self._record_dead_stage(render_worker, ctx, reason)
+                ctx.stage_results.append(StageResult(
+                    stage_name=render_worker.name, success=False, detail=reason))
+                await self._notify(render_worker, "error", reason)
+                return
             # T-031: 品質ゲート結果に基づくレンダリングモード判定
             quality_passed = ctx.quality_score >= 90
             if not quality_passed:
@@ -1337,7 +1387,29 @@ class PipelineCoordinator:
         if quality_result and not quality_worker.verify(quality_result):
             try:
                 from harness.evaluator_optimizer import evaluator_optimizer
-                opt_result = await evaluator_optimizer.run(ctx, max_iterations=3)
+
+                async def _run_stage(worker_type):
+                    # **断られた工程を迂回しない・記録に残す**（R1.5-C1b と同じ）
+                    worker = self._find_worker(worker_type)
+                    if worker is None or not await self._ensure_allowed(harness, worker, ctx):
+                        return None
+                    result = await self._execute_worker(worker, ctx)
+                    if worker_type is QualityGateWorker:
+                        ctx.stage_results.append(result)
+                    return result
+
+                opt_result = await evaluator_optimizer.run(
+                    ctx, max_iterations=3, allowed_actions=MAINLINE_IMPROVEMENTS,
+                    run_stage=_run_stage, initial_quality=quality_result.data)
+                if not opt_result.success and not opt_result.improvements_applied:
+                    # 本線で使える直しが無かった。これまでどおり作り直しのループに回す（結果は提案に載る）
+                    await self._quality_improvement_loop(ctx, perf_manager, harness=harness)
+                    return
+                ctx.quality_loop = {
+                    "ran": True, "iterations": opt_result.iterations,
+                    "scores": [opt_result.initial_score, opt_result.final_score],
+                    "improved": bool(opt_result.success),
+                    "stopped": "合格" if opt_result.success else "直しを当てたが合格に届かない"}
                 if opt_result.success:
                     logger.info(
                         f"✅ Evaluator-Optimizer 成功: "
@@ -1356,7 +1428,10 @@ class PipelineCoordinator:
                         f"⚠️ Evaluator-Optimizer 不合格のまま: "
                         f"{opt_result.final_score}点"
                     )
-            except (ImportError, Exception):
+            except Exception as e:  # noqa: BLE001 — 改善の失敗で実行を落とさない
+                # **黙って飲まない**（D-40）。TypeError で毎回落ちていたのに、どこにも出ていなかった
+                logger.warning(f"⚠️ Evaluator-Optimizer が落ちたので作り直しのループに回します: "
+                               f"{type(e).__name__}: {e}", exc_info=not isinstance(e, ImportError))
                 improved = await self._quality_improvement_loop(
                     ctx, perf_manager, harness=harness)
                 if not improved:

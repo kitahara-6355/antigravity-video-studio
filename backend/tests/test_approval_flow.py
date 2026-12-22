@@ -360,3 +360,50 @@ def test_開示のサイドカーを書けなければ書き出しを止めて�
     assert not (d / "export.json").exists(), "開示の無い書き出しを記録した"
     run = json.loads((d / "run.json").read_text(encoding="utf-8"))
     assert run["status"] == "failed"
+
+
+# --- 書き出しもガバナンスを通す（D-37） -------------------------------------------
+
+
+def test_書き出しを禁じられたら書き出さず記録に残る(tmp_path):
+    from backend.revenue import approval_gate as ag
+
+    c = _coordinator(tmp_path)
+    res = _run(c, tmp_path, optimize=_合格)
+    ag.approve(_run_dir(tmp_path), synthetic=False, by="北原")
+    渡された = []
+
+    async def _禁じる(harness, worker, ctx):
+        渡された.append(harness)
+        return True, "render_final は禁止"
+
+    c._fire_pre_hook = _禁じる
+    with patch.object(c, "_init_harness", return_value="ハーネス"), patch.object(c, "_finalize_harness"):
+        out = asyncio.run(c.export(res["run_id"]))
+
+    assert out["status"] == "error" and not c.rendered, "禁じたのに書き出しています"
+    assert 渡された == ["ハーネス"], "書き出しにハーネスが渡っていません"
+    rec = json.loads((_run_dir(tmp_path) / "run.json").read_text(encoding="utf-8"))
+    assert "render" in rec["health"]["failed_stages"]
+    assert "render_final は禁止" in [s for s in rec["stages"] if s["name"] == "render"][-1]["error"]
+
+
+# --- 点の無いカテゴリで改善が落ちない（D-40） --------------------------------------
+
+
+def test_点の無いカテゴリがあっても改善は落ちず本線で使えない直しは動かない(tmp_path):
+    from harness.evaluator_optimizer import EvaluatorOptimizerWorkflow
+
+    動いた = []
+
+    async def _工程(worker_type):
+        動いた.append(worker_type.__name__)
+
+    ctx = PipelineContext(video_path=str(tmp_path / "入力.mp4"))
+    ctx.metadata = {"thumbnail_path": str(tmp_path / "無い.png")}
+    r = asyncio.run(EvaluatorOptimizerWorkflow().run(
+        ctx, allowed_actions={"re_proofread"}, run_stage=_工程,
+        initial_quality={"score": 80, "feedback": ["サムネイルの解像度"],
+                         "category_scores": {"accessibility": None, "core": 60}}))
+    assert r.success is False and r.improvements_applied == [] and 動いた == []
+    assert not (tmp_path / "無い.png").exists(), "無地のサムネイルを作っています"

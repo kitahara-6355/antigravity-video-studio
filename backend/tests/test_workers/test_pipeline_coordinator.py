@@ -480,6 +480,7 @@ class TestC3ResultAggregation:
         """C3-06: 品質スコア < 90 時に quality_gate_report が生成されること"""
         coord = _create_coordinator_with_mocks(quality_score=75)
         ctx = PipelineContext(video_path="/tmp/test.mp4")
+        ctx.quality_scored = True  # 採点した印。モックの工程は立てない
 
         with patch.object(coord, '_init_harness', return_value=None), \
              patch.object(coord, '_run_retention_analysis', new_callable=AsyncMock, return_value=None), \
@@ -1567,7 +1568,9 @@ class TestC8ExternalIntegration:
             result = await coord.execute(ctx)
 
         assert result["status"] == "awaiting_approval"  # R2-C1: 提案で止まる（完走は書き出した後）
-        mock_opt.evaluator_optimizer.run.assert_called_once_with(ctx, max_iterations=3)
+        mock_opt.evaluator_optimizer.run.assert_awaited_once()
+        assert mock_opt.evaluator_optimizer.run.await_args.args == (ctx,)
+        assert mock_opt.evaluator_optimizer.run.await_args.kwargs["max_iterations"] == 3
         mock_session.session_manager.record_tool_call.assert_any_call(
             ctx.session_id, "evaluator_optimizer", {"iterations": 2}, {"improvements": ["audio_lufs_adjust", "re_proofread"]}, 4.5
         )
@@ -1577,7 +1580,10 @@ class TestC8ExternalIntegration:
         ctx2 = PipelineContext(video_path="/tmp/test.mp4")
         mock_opt_result_fail = MagicMock()
         mock_opt_result_fail.success = False
+        mock_opt_result_fail.initial_score = 75
         mock_opt_result_fail.final_score = 78
+        mock_opt_result_fail.iterations = 3
+        mock_opt_result_fail.improvements_applied = ["[iter1] 字幕"]
         mock_opt.evaluator_optimizer.run = AsyncMock(return_value=mock_opt_result_fail)
 
         with patch.dict(sys.modules, modules_patch),              patch.object(coord2, '_run_retention_analysis', new_callable=AsyncMock, return_value=None),              patch.object(coord2, '_trigger_dream_learning', new_callable=AsyncMock):
