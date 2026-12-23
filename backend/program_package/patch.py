@@ -50,9 +50,9 @@ def fps_of(path: str | Path) -> float:
     return float(num) / float(den or 1)
 
 
-def gray(path: str | Path, at: float) -> np.ndarray | None:
-    """at 秒の1コマを小さい灰色で。読めなければ None。"""
-    w, h = SMALL
+def gray(path: str | Path, at: float, size: tuple[int, int] = SMALL) -> np.ndarray | None:
+    """at 秒の1コマを size の大きさの灰色で。読めなければ None。"""
+    w, h = size
     r = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-ss", f"{max(0.0, at):.4f}", "-i", str(path),
                         "-frames:v", "1", "-vf", f"scale={w}:{h},format=gray", "-f", "rawvideo", "-"],
                        capture_output=True, check=True)

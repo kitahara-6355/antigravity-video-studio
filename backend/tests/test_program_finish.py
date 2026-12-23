@@ -1397,7 +1397,7 @@ def test_repro_lists_when_and_where_the_remade_film_differs(tmp_path):
 
     ref = film("ref.mp4")
     same = repro.diff(film("same.mp4"), ref)
-    assert same["counts"] == {"幅の中": 0, "要確認": 0}
+    assert same["counts"] == {"幅の中": 0, "決めた変更": 0, "要確認": 0}
     box = film("box.mp4", vf="drawbox=x=480:y=200:w=80:h=40:color=white:t=fill:enable='between(t,4,6)'")
     r = repro.diff(box, ref)
     assert len(r["picture"]) == 1 and r["picture"][0]["level"] == "要確認"
@@ -1413,6 +1413,23 @@ def test_repro_lists_when_and_where_the_remade_film_differs(tmp_path):
     assert not quiet["picture"] and any(x["level"] == "要確認" for x in quiet["sound"])
     short = repro.diff(film("short.mp4", seconds=11), ref)
     assert [x["id"] for x in short["numbers"] if x["level"] == "要確認"] == ["duration"]
+    # 同じ形が数画素ずれただけの所は、升の差が大きくても幅の中（書き直した見出しの字の間）
+    lines = "drawbox=color=white:t=fill,drawgrid=x={}:y=0:w=26:h=34:t=2:color=black,drawbox=color=white:t=46"
+    r = repro.diff(film("grid1.mp4", vf=lines.format(4)), film("grid2.mp4", vf=lines.format(6)))
+    assert r["picture"] and r["picture"][0]["worst"] > repro.NEAR and r["picture"][0]["level"] == "幅の中"
+
+
+def test_repro_known_changes_need_a_reason_and_never_cover_the_sound():
+    """決めて変えた所は理由つきで書いた区切りだけ「決めた変更」になる。ほかの区切りと幅の中はそのまま。"""
+    from backend.program_package import repro
+    pic = [{"part": "ED", "level": "要確認"}, {"part": "本編", "level": "要確認"}, {"part": "ED", "level": "幅の中"}]
+    band = {"look": {"level": "要確認"}, "missing": []}
+    repro.decided([{"part": "ED", "why": "新しいひな形"}, {"look": True, "why": "書体を替えた"}], pic, band)
+    assert [x["level"] for x in pic] == ["決めた変更", "要確認", "幅の中"]
+    assert band["look"] == {"level": "決めた変更", "why": "書体を替えた"}
+    for bad in ({"part": "ED"}, {"why": "全部"}):
+        with pytest.raises(ValueError):
+            repro.decided([bad], pic, band)
 
 
 def test_peek_finds_what_changed_and_where_without_rendering():

@@ -4,7 +4,8 @@
 コマと音を頭から終わりまで比べ、違う所を「いつ・画面のどこ・どれくらい」の一覧にする。
 
 - 一致: 圧縮の揺れの中
-- 幅の中: 目では分かりにくい違い
+- 幅の中: 目では分かりにくい違い（同じ形が数画素ずれただけの所も）
+- 決めた変更: 見本の後に決めて変えた所。episode.json の repro_known に理由つきで書いた物だけ
 - 要確認: 見て分かる違い。直すか、これでよいとするかを決める
 
 字幕の帯（画面の下 2/9）は絵と分け、書体や行間の違いは1行に、片方にしか字幕が無い所は一覧にする。
@@ -36,6 +37,7 @@ STEP = 0.5          # 何秒ごとに比べるか
 SAME, NEAR = 5.0, 12.0   # 升の明るさの差（0〜255 の平均）。SAME 以下は一致、NEAR 以下は幅の中
 BAND = 7            # この段から下（画面の下 2/9）は字幕の帯。書体が違うだけで全編が違いになるので、絵と分けて見る
 DARK, DARK_GAP = 60, 0.05   # 字幕の黒い板の広さ（暗い画素の割合）の差がこれを超えたら、片方にしか字幕が無い
+SLIP, SHAPE = 3, 0.9   # 同じ形のずれとみなす幅（640x360 の画素）と、形の一致度
 JOIN = 1.5          # これより近い違いは1つの所にまとめる（秒）
 SOUND_WIN = 4.0
 SOUND_DB = 2.0      # 音の大きさの差がこれを超えたら要確認
@@ -94,6 +96,27 @@ def _dark(im: np.ndarray) -> float:
     return float((im[BAND * BLOCK:, w // 5:w * 4 // 5] < DARK).mean())
 
 
+def nudged(made: str | Path, ref: str | Path, at: float, hit: np.ndarray) -> bool:
+    """違う升が、同じ形がわずかにずれているだけか。1080p で描き直した見出しは字の間が 1〜5 画素ずれ、細い線の濃さも
+    変わるが、見ても分からない（第1回で 14 か所の見出しがこれだった）。"""
+    import cv2
+
+    from backend.program_package import patch
+    k, w, h = 2, SIZE[0] * 2, SIZE[1] * 2
+    a, b = (patch.gray(x, at, (w, h)) for x in (made, ref))
+    if a is None or b is None:
+        return False
+    a, b = (cv2.GaussianBlur(x.reshape(h, w), (0, 0), 1.5) for x in (a, b))
+    size, slip = BLOCK * k, SLIP * k
+    for y, x in zip(*np.nonzero(hit), strict=True):
+        y0, x0 = y * size, x * size
+        piece = a[y0:y0 + size, x0:x0 + size]
+        near = b[max(0, y0 - slip):y0 + size + slip, max(0, x0 - slip):x0 + size + slip]
+        if min(piece.shape) < 8 or piece.std() < 2 or cv2.matchTemplate(near, piece, cv2.TM_CCOEFF_NORMED).max() < SHAPE:
+            return False
+    return True
+
+
 def picture(made: str | Path, ref: str | Path, step: float = STEP) -> tuple[list[dict], dict]:
     """（絵の違う所の一覧, 字幕の帯のまとめ）。1つ = {from, to, where, worst, level}（秒は見本の時刻）。
 
@@ -112,9 +135,10 @@ def picture(made: str | Path, ref: str | Path, step: float = STEP) -> tuple[list
             if abs(_dark(a) - _dark(b)) > DARK_GAP:
                 _span(missing, t, abs(_dark(a) - _dark(b)) * 100, d > SAME)
     for s in spans:
-        s["where"] = where(s.pop("_hit"))
+        hit = s.pop("_hit")
+        s["where"] = where(hit)
         s["worst"] = round(s["worst"], 1)
-        s["level"] = "幅の中" if s["worst"] <= NEAR else "要確認"
+        s["level"] = "幅の中" if s["worst"] <= NEAR or nudged(made, ref, s["worst_at"], hit) else "要確認"
     for s in missing:
         s.pop("_hit")
         s.update(where="字幕の帯", worst=round(s["worst"], 1), level="要確認" if s["to"] > s["from"] else "幅の中")
@@ -150,6 +174,18 @@ def parts_of(spec: dict, total: float) -> list[tuple[str, float, float]]:
     return out + [("ED", ed + n, total)]
 
 
+def decided(known: list[dict], pic: list[dict], band: dict) -> None:
+    """見本の後に決めて変えた所を「決めた変更」にする。known は {part: 区切りの名前} か {look: true} と、必ず why（理由）。
+
+    音と長さは対象にしない（画を変えても、変わってよい理由が無い）。"""
+    for k in known:
+        if not k.get("why") or bool(k.get("part")) == bool(k.get("look")):
+            raise ValueError(f"repro_known は part か look の片方と why（理由）が要る: {k}")
+        for x in [band["look"]] if k.get("look") else [x for x in [*pic, *band["missing"]] if x.get("part") == k["part"]]:
+            if x["level"] == "要確認":
+                x.update(level="決めた変更", why=k["why"])
+
+
 def diff(made: str | Path, ref: str | Path, spec: dict | None = None) -> dict:
     t0 = time.time()
     a, b = compare.probe(made), compare.probe(ref)
@@ -163,7 +199,9 @@ def diff(made: str | Path, ref: str | Path, spec: dict | None = None) -> dict:
         parts = parts_of(spec, b["duration"])
         for x in [*pic, *band["missing"]]:
             x["part"] = next((n for n, s, e in parts if s <= x["worst_at"] < e), parts[-1][0])
-    counts = {k: sum(r["level"] == k for r in [*rows, *pic, *snd, *band["missing"], band["look"]]) for k in ("幅の中", "要確認")}
+    decided((spec or {}).get("repro_known") or [], pic, band)
+    counts = {k: sum(r["level"] == k for r in [*rows, *pic, *snd, *band["missing"], band["look"]])
+              for k in ("幅の中", "決めた変更", "要確認")}
     return {"made": Path(made).name, "ref": Path(ref).name, "numbers": rows, "picture": pic, "captions": band,
             "sound": snd, "counts": counts, "seconds": round(time.time() - t0, 1)}
 
@@ -205,7 +243,7 @@ def main(argv: list[str] | None = None) -> int:
     for x in r["sound"]:
         if x["level"] != "一致":
             print(f"{x['level']}  音 {x['at']:.1f} 秒 ずれ {x['shift']} 秒・大きさ {x['db']:+} dB・一致度 {x['corr']}")
-    print(f"幅の中 {r['counts']['幅の中']}・要確認 {r['counts']['要確認']}（{r['seconds']} 秒で照らした）")
+    print(f"幅の中 {r['counts']['幅の中']}・決めた変更 {r['counts']['決めた変更']}・要確認 {r['counts']['要確認']}（{r['seconds']} 秒で照らした）")
     return 1 if r["counts"]["要確認"] else 0
 
 
