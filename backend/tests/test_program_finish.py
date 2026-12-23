@@ -244,6 +244,15 @@ def test_門を一つでも通らない版は確認用を作らない(tmp_path, 
     assert not list((tmp_path / "out").glob("*確認用*"))
 
 
+def test_頭に掛かる警告は理由を書いた物だけ通す(tmp_path, monkeypatch):
+    from backend.program_package import vision
+    spec = _quick(tmp_path, monkeypatch, {"ranges": [[0.0, 120.0]], "segments": NG_LOCK["segments"][::2]})
+    monkeypatch.setattr(vision, "check", lambda *a, **k: [{"level": "掛かる", "label": x, "at": 9.0} for x in ("甲", "乙")])
+    spec["rules_ok"] = [{"check": "頭と縁", "has": "甲 9", "why": "公開版と同じ"}]
+    note = fin.finish(spec, tmp_path / "out", "v99", map_path=str(tmp_path / "map.json"), music=False)
+    assert {c["id"]: c for c in note["checks"]}["heads"]["detail"] == ["掛かる: 乙 9.0"]
+
+
 def test_門を全部通れば確認用を作る(tmp_path, monkeypatch):
     ok = {"ranges": [[0.0, 120.0]], "segments": NG_LOCK["segments"][::2]}
     spec = _quick(tmp_path, monkeypatch, ok)

@@ -38,6 +38,7 @@ SAME, NEAR = 5.0, 12.0   # 升の明るさの差（0〜255 の平均）。SAME �
 BAND = 7            # この段から下（画面の下 2/9）は字幕の帯。書体が違うだけで全編が違いになるので、絵と分けて見る
 DARK, DARK_GAP = 60, 0.05   # 字幕の黒い板の広さ（暗い画素の割合）の差がこれを超えたら、片方にしか字幕が無い
 SLIP, SHAPE = 3, 0.9   # 同じ形のずれとみなす幅（640x360 の画素）と、形の一致度
+LOOK, LONG = 1.5, 30.0  # ずれだけかを見る間隔（秒）と、これより長い違いは見ずに要確認にする長さ
 JOIN = 1.5          # これより近い違いは1つの所にまとめる（秒）
 SOUND_WIN = 4.0
 SOUND_DB = 2.0      # 音の大きさの差がこれを超えたら要確認
@@ -96,9 +97,17 @@ def _dark(im: np.ndarray) -> float:
     return float((im[BAND * BLOCK:, w // 5:w * 4 // 5] < DARK).mean())
 
 
-def nudged(made: str | Path, ref: str | Path, at: float, hit: np.ndarray) -> bool:
-    """違う升が、同じ形がわずかにずれているだけか。1080p で描き直した見出しは字の間が 1〜5 画素ずれ、細い線の濃さも
-    変わるが、見ても分からない（第1回で 14 か所の見出しがこれだった）。"""
+def nudged(made: str | Path, ref: str | Path, start: float, end: float) -> bool:
+    """start〜end 秒の違いが、同じ形がわずかにずれているだけか。1080p で描き直した見出しは字の間が 1〜5 画素ずれ、
+    細い線の濃さも変わるが、見ても分からない（第1回で 14 か所の見出しがこれだった）。
+
+    続く見出しとテロップは1つの違いにまとまるので、1コマではなく LOOK 秒ごとに見る。長く続く違いは人に見せる。"""
+    if end - start > LONG:
+        return False
+    return all(_same_shape(made, ref, float(t)) for t in {*np.arange(start, end, LOOK), end})
+
+
+def _same_shape(made: str | Path, ref: str | Path, at: float) -> bool:
     import cv2
 
     from backend.program_package import patch
@@ -106,13 +115,15 @@ def nudged(made: str | Path, ref: str | Path, at: float, hit: np.ndarray) -> boo
     a, b = (patch.gray(x, at, (w, h)) for x in (made, ref))
     if a is None or b is None:
         return False
-    a, b = (cv2.GaussianBlur(x.reshape(h, w), (0, 0), 1.5) for x in (a, b))
+    a, b = a.reshape(h, w), b.reshape(h, w)
+    d = blocks(*(cv2.resize(x, SIZE, interpolation=cv2.INTER_AREA) for x in (a, b)))
+    a, b = (cv2.GaussianBlur(x, (0, 0), 1.5) for x in (a, b))
     size, slip = BLOCK * k, SLIP * k
-    for y, x in zip(*np.nonzero(hit), strict=True):
+    for y, x in zip(*np.nonzero(d[:BAND] > SAME), strict=True):
         y0, x0 = y * size, x * size
         piece = a[y0:y0 + size, x0:x0 + size]
         near = b[max(0, y0 - slip):y0 + size + slip, max(0, x0 - slip):x0 + size + slip]
-        if min(piece.shape) < 8 or piece.std() < 2 or cv2.matchTemplate(near, piece, cv2.TM_CCOEFF_NORMED).max() < SHAPE:
+        if piece.std() < 2 or cv2.matchTemplate(near, piece, cv2.TM_CCOEFF_NORMED).max() < SHAPE:
             return False
     return True
 
@@ -135,10 +146,9 @@ def picture(made: str | Path, ref: str | Path, step: float = STEP) -> tuple[list
             if abs(_dark(a) - _dark(b)) > DARK_GAP:
                 _span(missing, t, abs(_dark(a) - _dark(b)) * 100, d > SAME)
     for s in spans:
-        hit = s.pop("_hit")
-        s["where"] = where(hit)
+        s["where"] = where(s.pop("_hit"))
         s["worst"] = round(s["worst"], 1)
-        s["level"] = "幅の中" if s["worst"] <= NEAR or nudged(made, ref, s["worst_at"], hit) else "要確認"
+        s["level"] = "幅の中" if s["worst"] <= NEAR or nudged(made, ref, s["from"], s["to"]) else "要確認"
     for s in missing:
         s.pop("_hit")
         s.update(where="字幕の帯", worst=round(s["worst"], 1), level="要確認" if s["to"] > s["from"] else "幅の中")

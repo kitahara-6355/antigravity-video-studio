@@ -72,6 +72,7 @@ def finish(spec: dict, out: Path, version: str, *, music_dir: str | None = None,
         bad = [f"{b['level']}: {b.get('label')} {b.get('at')}" for b in vision.check(spec, m, vision._body(spec))
                if b["level"] in vision.STOP_LEVELS]
         bad += [f"差し込み {i}" for i in ins.head_hits(items, m)]
+        bad = left_of(spec, "頭と縁", bad)
         note["checks"].append({"id": "heads", "label": heads_label, "ok": not bad, "detail": bad})
     else:
         note["checks"].append({"id": "heads", "label": heads_label, "ok": False,
@@ -166,6 +167,12 @@ def patches_of(spec: dict, final: Path, out: Path, note: dict) -> Path:
     return final
 
 
+def left_of(spec: dict, check: str, found: list[str]) -> list[str]:
+    """回の指定の rules_ok に、直さない理由を1つずつ書いた警告を除く（kai の点検と同じ書き方）。"""
+    ok = [e for e in spec.get("rules_ok") or [] if e.get("check") == check and e.get("has") and e.get("why")]
+    return [d for d in found if not any(e["has"] in d for e in ok)]
+
+
 def kigou_check(spec: dict) -> dict:
     """揮毫の門（S20）: 揮毫の途中のカットと短い声の字幕。指定の lock の字幕で見る。"""
     from backend.program_package import kigou
@@ -175,8 +182,7 @@ def kigou_check(spec: dict) -> dict:
         return {"id": "kigou", "label": label, "ok": False, "detail": "固定（lock）が無いので確かめていない"}
     r = kigou.check(json.loads(lock.read_text(encoding="utf-8")), spec.get("kigou_spans"))
     detail = [n["why"] for n in r["ng"]] + [f"分からない: {u.get('why', u)}" for u in r["unsure"]]
-    ok = [e for e in spec.get("rules_ok") or [] if e.get("check") == "揮毫" and e.get("has") and e.get("why")]
-    detail = [d for d in detail if not any(e["has"] in d for e in ok)]  # 直さない理由を書いた所（kai の点検と同じ）
+    detail = left_of(spec, "揮毫", detail)
     return {"id": "kigou", "label": label, "ok": not detail, "detail": detail or f"揮毫 {len(r['spans'])} か所"}
 
 
