@@ -275,6 +275,7 @@ def test_html_pages_exist_for_every_ui():
     for page in pages:
         html = (WEBAPP / f"{page}.html").read_text(encoding="utf-8")
         assert "google.script.run" in html and "function esc(" in html
+        assert "<?!= include_('Style') ?>" in html  # 見た目は1か所（Style.html）
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node が無い")
@@ -322,7 +323,7 @@ def test_registry_has_ops_console_with_same_scopes_as_caption_review():
     assert src == WEBAPP
     names = {(f["name"], f["type"]) for f in gd.collect_files(src, entry.get("include"))}
     assert names == {("appsscript", "JSON"), ("Code", "SERVER_JS"), ("Index", "HTML"),
-                     ("Publish", "HTML"), ("Monthly", "HTML")}
+                     ("Publish", "HTML"), ("Monthly", "HTML"), ("Style", "HTML")}
     mine = json.loads((WEBAPP / "appsscript.json").read_text("utf-8"))
     theirs = json.loads((CAPTION_WEBAPP / "appsscript.json").read_text("utf-8"))
     assert set(mine["oauthScopes"]) == set(theirs["oauthScopes"])  # 許可は字幕の画面と同じ組
@@ -339,7 +340,7 @@ def test_create_makes_project_version_and_webapp_deployment():
     out = gd.create(client, entry, allow_new_scopes=True, label="git t", say=lambda s: None)
     assert out == {"scriptId": "NEWSID", "deploymentId": "NEWDID"}
     assert [c[0] for c in client.calls] == ["create", "put", "version", "deployment"]
-    assert client.calls[1][2] == ["Code", "Index", "Monthly", "Publish", "appsscript"]
+    assert client.calls[1][2] == ["Code", "Index", "Monthly", "Publish", "Style", "appsscript"]
 
 
 def test_create_refuses_existing_and_push_refuses_missing_script_id():
@@ -360,3 +361,116 @@ def test_cli_create_dry_run_needs_no_key(capsys, monkeypatch):
     assert gd.main(["create", "ops-console", "--dry-run", "--allow-new-scopes"]) == 0
     assert "dry-run なので作っていません" in capsys.readouterr().out
     assert gd.main(["push", "ops-console", "--dry-run"]) == 1
+
+
+# ---------------------------------------------------------------- 今日の画面（home・saveReply）。シートと Drive は偽物
+
+
+CASE_HEAD = ["番号", "受付日", "案件", "美麗さんのやること", "完了日", "状態", "次の一手（誰が）", "克洋さんのやること"]
+
+
+def _home_world(replies=()):
+    def d(s):
+        return {"$d": s + "+09:00"}
+
+    cases = [
+        CASE_HEAD,
+        ["B-101", d("2026-12-28T00:00:00"), "見本の抽選", "当選者を決める", d("2027-01-05T00:00:00"), "進行中", "", "名前を聞く https://example.com/a"],
+        ["B-102", "2026-12-20", "見本の動画", "なし", "12/21 に延期: 1/9（土）20:00 公開（1/2 は取りやめ）", "進行中（自動）", "", ""],
+        ["B-103", "2026-12-20", "終わった件", "見る", "", "完了（12/21）", "", "見る"],
+        ["B-104", "2026-12-20", "待ちの件", "返事をする", "", "待ち（自動）", "", ""],
+    ]
+    tabs = {"案件": cases}
+    if replies:
+        tabs["画面からの返事"] = [["日時", "番号", "案件", "人", "返事", "ひとこと", "いつまで", "しるし"], *replies]
+    office_head = ["受付番号", "受付日時", "入口", "区分", "確からしさ", "確認", "状態", "件", "行き先案", "期限"]
+    sns = {
+        "投稿予定": [["投稿ID", "顧客ID", "SNS", "予定日時", "タイトル", "状態", "投稿URL", "投稿日時（実際）"],
+                 ["P1", "C1", "ショート", d("2027-01-02T18:00:00"), "見本 第1回｜副題 #AI", "投稿済み", "https://example.com/1", d("2027-01-02T18:00:10")],
+                 ["P2", "C1", "ショート", d("2027-01-08T18:00:00"), "見本 第2回", "予約済み", "", ""],
+                 ["P3", "C1", "ショート", d("2027-01-05T18:00:00"), "出し忘れ", "承認済み", "", ""],
+                 ["P4", "C2", "ショート", d("2027-01-08T18:00:00"), "止めた顧客", "予約済み", "", ""]],
+        "実績": [["計測日", "投稿ID", "再生・表示", "いいね"], ["", "P1", 10, 0], ["", "P1", 25, 1]],
+        "顧客": [["顧客ID", "状態", "月の投稿本数（契約）"], ["C1", "契約中", 12], ["C2", "停止", 8]],
+        "チャンネル": [["計測日", "登録者", "長尺の総再生時間（365日・時間）", "Shortsの再生（90日）"], [d("2027-01-06T00:30:00"), 3, 0, 500]],
+    }
+    return {
+        "now": "2027-01-06T08:00:00+09:00",
+        "sheets": {"C": tabs, "S": sns, "O": {
+            "受付台帳": [office_head, ["u1", "2027-01-05 09:00", "Drive", "K99", "", "", "予約", "", "", ""],
+                     ["u2", "2027-01-05 09:00", "Drive", "K01", "", "", "済", "", "", ""],
+                     ["u3", "2027-01-05 09:00", "Drive", "K05", "", "", "美麗さん確認待ち", "口座振替_2027-01", "", ""]],
+            "画面の鍵": [["鍵", "人"], ["k-1", "克洋さん"], ["k-2", "美麗さん"]]}},
+        "files": [{"id": "cfg", "name": "運用の画面_設定.json",
+                   "json": {"casesSheet": "C", "snsSheet": "S", "officeSheet": "O", "officeUrl": "https://example.com/office"}}],
+    }
+
+
+def _fake_gas(tmp_path, world, fn, *args):
+    f = tmp_path / "world.json"
+    f.write_text(json.dumps(world, ensure_ascii=False), encoding="utf-8")
+    r = subprocess.run(["node", str(WEBAPP.parent / "preview" / "fake_gas.js"), "call", str(f), fn, json.dumps(args)],
+                       capture_output=True, text=True, timeout=30, check=True)
+    return json.loads(r.stdout)
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node が無い")
+def test_home_collects_what_each_person_does_next(tmp_path):
+    home = json.loads(_fake_gas(tmp_path, _home_world(), "home")["value"])
+    assert home["problems"] == [] and home["today"] == "2027-01-06"
+    got = [(t["who"], t["title"], t["due"], t["url"]) for t in home["tasks"]]
+    assert got == [("克洋", "見本の抽選", "2027-01-05", "https://example.com/a"), ("美麗", "見本の抽選", "2027-01-05", ""),
+                   ("克洋", "届いた書類・メールを見る", "", "https://example.com/office?k=k-1"),
+                   ("美麗", "口座振替の書類を見る", "", "https://example.com/office?k=k-2")]
+    assert home["tasks"][0]["body"] == "名前を聞く"  # アドレスは文に出さず、ボタンにする
+    assert [(m["title"], m["due"], m["wait"]) for m in home["moving"]] == [("見本の動画", "2027-01-09", False), ("待ちの件", "", True)]
+    posts = home["posts"]
+    assert [(p["title"], p["late"]) for p in posts["up"]] == [("出し忘れ", True), ("見本 第2回", False)]
+    assert [(p["title"], p["views"]) for p in posts["recent"]] == [("見本 第1回", 25)]
+    assert (posts["posted"], posts["quota"], posts["channel"]["subs"]) == (1, 12, 3)
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node が無い")
+def test_home_shows_katsuhiro_for_records_that_still_say_kitahara(tmp_path):
+    # 美麗さんも名字が北原なので、画面には「克洋」と出す（2026-12-23）。前の列名・前の返事・文の中の「北原さん」も読める
+    world = _home_world()
+    mark = json.loads(_fake_gas(tmp_path, world, "home")["value"])["tasks"][0]["mark"]
+    world = _home_world([["2027-01-06T07:00", "B-101:北原", "見本の抽選", "北原", "済んだ", "", "", mark]])
+    cases = world["sheets"]["C"]["案件"]
+    cases[0][7] = "北原さんのやること"
+    cases[2][2:4] = ["北原美麗の動画", "北原さんに渡す"]
+    home = json.loads(_fake_gas(tmp_path, world, "home")["value"])
+    assert home["people"] == ["克洋", "美麗"] and [t["key"] for t in home["done"]] == ["B-101:克洋"]
+    assert [(t["title"], t["body"]) for t in home["tasks"] if t["key"] == "B-102:美麗"] == [("北原美麗の動画", "克洋さんに渡す")]
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node が無い")
+def test_home_shows_the_rest_when_one_sheet_is_unreadable(tmp_path):
+    world = _home_world()
+    del world["sheets"]["S"]
+    home = json.loads(_fake_gas(tmp_path, world, "home")["value"])
+    assert home["problems"] == ["投稿"] and home["posts"] is None and len(home["tasks"]) == 4
+    empty = json.loads(_fake_gas(tmp_path, {**world, "files": []}, "home")["value"])
+    assert empty["ready"] is False and empty["tasks"] == [] and empty["problems"] == []
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node が無い")
+def test_reply_is_appended_undone_and_expires_when_the_task_changes(tmp_path):
+    mark = json.loads(_fake_gas(tmp_path, _home_world(), "home")["value"])["tasks"][1]["mark"]
+    out = _fake_gas(tmp_path, _home_world(), "saveReply", "B-101:美麗", "済んだ", "", 1, mark)
+    assert out["value"] is True and out["sheets"]["C"]["案件"][1][3] == "当選者を決める"  # 元の行は変えない
+    row = out["sheets"]["C"]["画面からの返事"][1]
+    assert row == ["2027-01-06T08:00", "B-101:美麗", "見本の抽選", "美麗", "済んだ", "", "", mark]
+
+    def titles(*rows):
+        home = json.loads(_fake_gas(tmp_path, _home_world(rows), "home")["value"])
+        return [[t["key"] for t in home[k] if t["who"] == "美麗" and t["from"] == "案件"] for k in ("tasks", "done", "later")]
+
+    key = "B-101:美麗"
+    assert titles(row) == [[], [key], []]
+    assert titles(row, [*row[:4], "取り消し", "", "", mark]) == [[key], [], []]
+    assert titles([*row[:7], "古い"]) == [[key], [], []]  # 中身が変わったら、もう一度出す
+    assert titles([*row[:4], "あとで", "", "2027-01-07", mark]) == [[], [], [key]]
+    assert titles([*row[:4], "あとで", "", "2027-01-06", mark]) == [[key], [], []]
+    for bad in (("B-999:美麗", "済んだ"), ("B-101:だれか", "済んだ"), ("office:克洋", "済んだ"), (key, "消す"), (key, "ひとこと")):
+        assert "error" in _fake_gas(tmp_path, _home_world(), "saveReply", *bad, "", 1, mark)

@@ -11,7 +11,8 @@
   "files": {
     "state": "ops_state.json",
     "plan": "publish_plan.json",
-    "ok": "publish_ok.json"
+    "ok": "publish_ok.json",
+    "settings": "運用の画面_設定.json"
   },
   "script_properties": {
     "SOURCE": "files（回のフォルダの ops_state.json を探す・既定）か sheet（案件台帳のシート）",

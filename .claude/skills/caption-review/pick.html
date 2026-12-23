@@ -12,6 +12,8 @@
   - 押したらすぐ保存する。送るボタンは無い（字幕の画面と同じ作法）
   - 文字の案（kind text）は大きなボタンで 1 つ選ぶ。allow_free なら「自分で書く」欄もある
   - スライダー（kind slider）は指で動かす。既定の値のままでは答えにしない（一度動かすか「このままでよい」を押す）
+  - 名前は、この端末で前に選んだ名前を覚える（字幕の画面と同じ avs.who）。まだ無いときは、最初の答えを保存する前に選んでもらう。
+    仕上げは名前が「美麗」の答えだけ使うので、黙って誰かの名前にしない（2026-12-16 点検）
   正本: .claude/skills/caption-review/pick.html（build.sh が Pick.html に写す）
 -->
 <style>
@@ -36,7 +38,13 @@ header h1 { margin: 0; font-family: var(--font-head); font-size: 1.15rem; line-h
 .bar { height: 6px; background: var(--rule); border-radius: 3px; overflow: hidden; margin-top: 6px; }
 .bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .3s; }
 .who { display: inline-flex; align-items: center; gap: 4px; }
-.who input { width: 6.5em; min-height: 32px; border: 1px solid var(--rule); border-radius: 6px; padding: 0 6px; background: var(--sheet); }
+.who select { min-height: 32px; border: 1px solid var(--rule); border-radius: 6px; padding: 0 6px; background: var(--sheet); font: inherit; color: inherit; }
+.who-dlg { width: min(92vw, 420px); border: 1px solid var(--rule); border-radius: var(--r); background: var(--sheet); color: var(--ink); padding: 16px; }
+.who-dlg::backdrop { background: rgba(10, 14, 22, .45); }
+.who-dlg h2 { margin: 0 0 6px; font-size: 1.05rem; }
+.who-dlg p { margin: 0 0 12px; font-size: .9rem; color: var(--ink-soft); }
+.who-dlg .row { display: flex; gap: 10px; }
+.who-dlg .row button { flex: 1; min-height: 52px; font-size: 1.05rem; }
 main { padding: 12px 12px 0; max-width: 720px; margin: 0 auto; }
 .intro { margin: 4px 4px 12px; color: var(--ink-soft); }
 .card { background: var(--sheet); border: 1px solid var(--rule); border-radius: var(--r); padding: 14px; margin-bottom: 14px; }
@@ -116,11 +124,16 @@ main { padding: 12px 12px 0; max-width: 720px; margin: 0 auto; }
 <header>
   <h1 id="title">選んでください</h1>
   <div class="sub"><span id="due"></span><span id="count"></span>
-    <label class="who">名前 <input id="who" autocomplete="name" maxlength="20"></label></div>
+    <label class="who">名前 <select id="who"><option value="" disabled selected>選ぶ</option><option value="美麗">美麗</option><option value="北原">北原</option></select></label></div>
   <div class="bar" aria-hidden="true"><i id="barFill"></i></div>
 </header>
 <main id="main"><div class="loader" id="loader">読み込んでいます</div></main>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
+<dialog class="who-dlg" id="whoDlg" aria-labelledby="whoTitle">
+  <h2 id="whoTitle">どなたが答えていますか</h2>
+  <p>答えは、ここで選んだ名前で残ります。この端末では次から同じ名前になります。上の「名前」でいつでも変えられます。</p>
+  <div class="row"><button type="button" class="main" data-who="美麗">美麗</button><button type="button" data-who="北原">北原</button></div>
+</dialog>
 <script id="pick-kinds">
 // 文字の案・スライダーの、画面に依らない計算（node でも読める。backend/tests/test_pick_kinds.py が確かめる）
 (function (root) {
@@ -159,7 +172,34 @@ main { padding: 12px 12px 0; max-width: 720px; margin: 0 auto; }
   const clock = (t) => { t = Math.max(0, t || 0); const m = Math.floor(t / 60), s = Math.floor(t % 60); return m + ":" + (s < 10 ? "0" : "") + s; };
   const P = { pack: "", choices: null, picks: {}, scenes: {}, sheet: null, assets: new Map() };
 
-  function who() { const v = ($("who").value || "").trim(); return v || "美麗"; }
+  // 答えている人の名前。この端末で前に選んだ名前（localStorage）を使い、無ければ空のまま（黙って誰かの名前にしない）
+  const W = { name: "", wait: null, done: null, redraw: false };
+  function who() { let v = ""; try { v = localStorage.getItem("avs.who") || ""; } catch (_) { v = ""; } return (v || W.name).trim(); }
+  function showWho(v) {
+    const sel = $("who");
+    if (v && !Array.from(sel.options).some((o) => o.value === v)) sel.appendChild(new Option(v, v));
+    sel.value = v || "";
+  }
+  function openWho() {
+    const d = $("whoDlg"); if (!d || d.open) return;
+    if (typeof d.showModal === "function") d.showModal(); else d.setAttribute("open", "");
+  }
+  function closeWho() { const d = $("whoDlg"); if (d && d.open) { if (typeof d.close === "function") d.close(); else d.removeAttribute("open"); } }
+  function setWho(v) {
+    v = String(v || "").trim(); if (!v) return;
+    W.name = v; try { localStorage.setItem("avs.who", v); } catch (_) {}
+    showWho(v); closeWho();
+    // 保存を待っている間は描き直さない（押した問いの保存が終わってから progress が描き直す）
+    if (W.done) { const ok = W.done; W.done = null; W.wait = null; W.redraw = true; ok(v); } else render();
+  }
+  // 保存の前に呼ぶ。名前がまだ無ければ選ぶまで待つ
+  function needWho() {
+    const v = who(); if (v) return Promise.resolve(v);
+    if (!W.wait) W.wait = new Promise((ok) => { W.done = ok; });
+    toast("先に名前を選んでください。選ぶと保存します");
+    openWho();
+    return W.wait;
+  }
   let toastTimer = 0;
   function toast(text, ng) {
     const t = $("toast"); t.textContent = text; t.classList.toggle("ng", !!ng); t.classList.add("on");
@@ -169,8 +209,10 @@ main { padding: 12px 12px 0; max-width: 720px; margin: 0 auto; }
 
   // ── はじめ ──
   async function start() {
-    try { $("who").value = localStorage.getItem("avs.who") || "美麗"; } catch (_) { $("who").value = "美麗"; }
-    $("who").addEventListener("change", () => { try { localStorage.setItem("avs.who", who()); } catch (_) {} render(); });
+    showWho(who());
+    $("who").addEventListener("change", (ev) => setWho(ev.target.value));
+    $("whoDlg").addEventListener("click", (ev) => { const b = ev.target.closest("button[data-who]"); if (b) setWho(b.dataset.who); });
+    if (!who()) openWho();
     const loc = await new Promise((ok) => google.script.url.getLocation(ok));
     P.pack = (loc.parameter && loc.parameter.pack) || "";
     if (!P.pack) return choosePack();
@@ -196,6 +238,7 @@ main { padding: 12px 12px 0; max-width: 720px; margin: 0 auto; }
   function myPick(q) { return P.picks[q.id + ":" + who()] || null; }
   function answered(q) { return q.kind === "scenes" ? Object.keys(P.scenes).length > 0 || !!myPick(q) : !!myPick(q); }
   function progress() {
+    if (W.redraw) { W.redraw = false; render(); return; }  // 名前を選んだので、その名前の答えで描き直す
     const qs = P.choices.questions, n = qs.filter(answered).length;
     $("count").textContent = qs.length + "つのうち " + n + "つ 答えました";
     $("barFill").style.width = Math.round(n * 100 / qs.length) + "%";
@@ -237,8 +280,9 @@ main { padding: 12px 12px 0; max-width: 720px; margin: 0 auto; }
   async function pick(q, key) {
     const note = (document.querySelector("#q_" + q.id + " textarea") || {}).value || "";
     try {
-      const body = await gas("savePick", P.pack, q.id, key, note, who());
-      P.picks[q.id + ":" + who()] = body;
+      const by = await needWho();
+      const body = await gas("savePick", P.pack, q.id, key, note, by);
+      P.picks[q.id + ":" + by] = body;
       markPicked(q); progress();
       toast(key ? "「" + body.optionLabel + "」にしました" : "書いたことを残しました");
     } catch (e) { fail(e); }
@@ -277,8 +321,9 @@ main { padding: 12px 12px 0; max-width: 720px; margin: 0 auto; }
   // ── 文字の案とスライダー（答えは saveAnswer。生の声には「選んだ」で入る）──
   async function answer(q, obj) {
     try {
-      const body = await gas("saveAnswer", P.pack, q.id, JSON.stringify(obj), who());
-      P.picks[q.id + ":" + who()] = body;
+      const by = await needWho();
+      const body = await gas("saveAnswer", P.pack, q.id, JSON.stringify(obj), by);
+      P.picks[q.id + ":" + by] = body;
       markPicked(q); progress();
       toast("「" + body.optionLabel + "」にしました");
       return body;
@@ -449,7 +494,7 @@ main { padding: 12px 12px 0; max-width: 720px; margin: 0 auto; }
       const id = sc.id || ("s" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6));
       const body = { t: Math.round(sc.t * 10) / 10, cap: c ? c.i : null, text: c ? c.t : "", note };
       save.disabled = true;
-      try { P.scenes[id] = await gas("saveScene", P.pack, id, "set", JSON.stringify(body), who()); form.hidden = true; drawScenes(list, form); progress(); toast("直したい場面を残しました"); }
+      try { P.scenes[id] = await gas("saveScene", P.pack, id, "set", JSON.stringify(body), await needWho()); form.hidden = true; drawScenes(list, form); progress(); toast("直したい場面を残しました"); }
       catch (e) { fail(e); } finally { save.disabled = false; }
     });
     ta.focus();
@@ -469,7 +514,7 @@ main { padding: 12px 12px 0; max-width: 720px; margin: 0 auto; }
       const del = el("button", "", "消す"); del.type = "button";
       del.addEventListener("click", async () => {
         if (!confirm(clock(sc.t) + " の「" + sc.note + "」を消しますか")) return;
-        try { await gas("saveScene", P.pack, id, "delete", "", who()); delete P.scenes[id]; drawScenes(list, form); progress(); toast("消しました"); }
+        try { await gas("saveScene", P.pack, id, "delete", "", await needWho()); delete P.scenes[id]; drawScenes(list, form); progress(); toast("消しました"); }
         catch (e) { fail(e); }
       });
       li.appendChild(see); li.appendChild(edit); li.appendChild(del); list.appendChild(li);
@@ -527,7 +572,7 @@ main { padding: 12px 12px 0; max-width: 720px; margin: 0 auto; }
     b.addEventListener("click", async () => {
       const t = ta.value.trim(); if (!t) { toast("ひとことを書いてから押してください", true); return; }
       b.disabled = true;
-      try { await gas("saveVoice", P.pack, t, who(), "選ぶ画面"); ta.value = ""; d.open = false; toast("ありがとうございます。ひとことを残しました"); }
+      try { await gas("saveVoice", P.pack, t, await needWho(), "選ぶ画面"); ta.value = ""; d.open = false; toast("ありがとうございます。ひとことを残しました"); }
       catch (e) { fail(e); } finally { b.disabled = false; }
     });
     d.appendChild(ta); d.appendChild(row);
