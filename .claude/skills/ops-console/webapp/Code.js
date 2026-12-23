@@ -359,7 +359,7 @@ function caseTasks_(rows) {
       if (nothing_(body)) return;
       any = true;
       tasks.push({ key: id + ':' + who, who: who, title: title, body: noUrl_(body), due: due, reply: true, mark: mark_(body + due),
-                   url: urlIn_(body) || (who === '美麗' ? urlIn_(next) : ''), label: '開く', from: '案件' });
+                   url: urlIn_(body) || urlIn_(next), label: '開く', from: '案件' });
     });
     if (!any) moving.push({ title: title, state: state, body: noUrl_(next), due: due, wait: wait });
   });
