@@ -112,8 +112,10 @@ def finish(spec: dict, out: Path, version: str, *, music_dir: str | None = None,
                               "tracks": audio.get("tracks") or {k: (audio.get(k) or {}).get("path") for k in mu.ROLES.values()}})
         if audio.get("op_music"):
             c = mu.check(final, mu.title_at(ep.program_of(spec)))
-            note["checks"].append({"id": "op_climax", "label": "番組名の所で曲が上がっている", "ok": c["ok"],
-                                   "detail": f"{c['rise_db']} dB"})
+            exc = audio["op_music"].get("s31_exception")  # 番組名で上がらない曲を、人が例外と決めたとき（op_shape と同じ）
+            note["checks"].append({"id": "op_climax", "label": "番組名の所で曲が上がっている",
+                                   "ok": c["ok"] or bool(exc), "detail": f"{c['rise_db']} dB" + (
+                                       f"（例外: {exc}）" if exc and not c["ok"] else "")})
     else:
         final = out / base.name
         base.replace(final)
@@ -216,7 +218,7 @@ def shikishi_check(spec: dict, grab=None) -> dict:
         return {"id": "shikishi", "label": label, "ok": False, "detail": "色紙が決まっていない"}
     s, fspec = where
     try:
-        board = (grab or th.frame)(fspec, Path(spec["raw"]), s["at"]).crop(tuple(s["crop"]))
+        board = th.board_cut((grab or th.frame)(fspec, Path(spec["raw"]), s["at"]), s)
     except (subprocess.CalledProcessError, OSError, KeyError, ValueError) as e:
         return {"id": "shikishi", "label": label, "ok": False, "detail": f"色紙のコマを取れない（{e}）"}
     e = vision.shikishi_edges(board)

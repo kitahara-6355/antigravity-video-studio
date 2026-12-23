@@ -175,6 +175,31 @@ def place(canvas: Image.Image, person: Image.Image, head_x: float, head_y: float
 
 # ---- 色紙・文字 ----
 
+def board_cut(im: Image.Image, s: dict) -> Image.Image:
+    """収録のコマから色紙を切り出す。s は {"at", "crop"} と、要れば "erase"・"pad_bottom"。
+
+    erase はコマの画素の四角の一覧で、紙の色で塗る（紙の端を持つ指を消す。字に掛けない）。指を避けて crop を内へ
+    詰めると字の右端が切れる（第2回 v2・v3 は「一」「生」のはねが切れていた・2026-12-23）。
+    pad_bottom は下に足す紙の割合。``shikishi`` は下端 10% を消すので、紙の下いっぱいまで字がある回で要る。
+    """
+    x0, y0, x1, y1 = s["crop"]
+    out = im.convert("RGB").crop((x0, y0, x1, y1))
+    if not s.get("erase") and not s.get("pad_bottom"):
+        return out
+    a = np.asarray(out).reshape(-1, 3)
+    light = a[a.min(axis=1) >= np.percentile(a.min(axis=1), 50)]
+    paper = tuple(int(v) for v in np.median(light, axis=0))
+    d = ImageDraw.Draw(out)
+    for ex0, ey0, ex1, ey1 in s.get("erase", []):
+        d.rectangle([ex0 - x0, ey0 - y0, ex1 - x0, ey1 - y0], fill=paper)
+    pad = round(out.height * float(s.get("pad_bottom", 0)))
+    if pad:
+        big = Image.new("RGB", (out.width, out.height + pad), paper)
+        big.paste(out, (0, 0))
+        out = big
+    return out
+
+
 def shikishi(board: Image.Image, w: int = 250) -> Image.Image:
     """揮毫のコマ（白黒）から墨だけを抜き、金縁の新しい色紙に載せ直す。"""
     ink = board.convert("L").point(lambda v: 255 if v < 95 else (0 if v > 150 else int(255 * (150 - v) / 55)))
@@ -355,7 +380,7 @@ def main(argv: list[str] | None = None) -> int:
         options(spec, raw).save(out / "切り抜き_候補.jpg", quality=90)
     picks = [a.pick] if a.pick else spec.get("chosen", [])
     s = spec["shikishi"]
-    board = frame(spec, raw, s["at"]).crop(tuple(s["crop"]))
+    board = board_cut(frame(spec, raw, s["at"]), s)
     for left, right in picks:
         im = compose(spec, side(spec, raw, spec["left"][left], "left"),
                      side(spec, raw, spec["right"][right], "right"), board)

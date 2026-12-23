@@ -1010,7 +1010,7 @@ def thumbs(folder: Path, n: int = 8, *, size=None) -> dict:
     out.mkdir(exist_ok=True)
     raw = Path(r["raw"])
     th.options(tspec, raw).save(out / "切り抜き_候補.jpg", quality=90)
-    board = th.frame(tspec, raw, tspec["shikishi"]["at"]).crop(tuple(tspec["shikishi"]["crop"]))
+    board = th.board_cut(th.frame(tspec, raw, tspec["shikishi"]["at"]), tspec["shikishi"])
     made, skipped = [], []
     for lk, rk in tspec["chosen"]:
         try:

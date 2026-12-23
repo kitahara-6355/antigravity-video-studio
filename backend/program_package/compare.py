@@ -6,7 +6,7 @@
 - 大きさ（1920x1080）
 - OP の曲: 番組 OP の音が、台帳の曲の何秒目と一致するか（相互相関）。曲が違えば一致度が下がり、入りの秒がずれれば秒がずれる
 - ED の曲: 同じく ED の画面の間
-- 音の大きさの釣り合い: OP・ED の曲と、本編の声（真ん中の 60 秒）の差（dB）
+- 音の大きさの釣り合い: OP・ED の曲と、本編の声（1分ごとの大きさの中央値）の差（dB）
 
 見本は数だけ（映像は入れない）。``measure`` で v72 を測った結果を番組の見本として置き、回ごとに ``check`` で照らす。
 
@@ -82,6 +82,16 @@ def level_db(x: np.ndarray) -> float:
     return float(20 * np.log10(max(float(np.sqrt(np.mean(x.astype(np.float64) ** 2))) if len(x) else 0.0, 1e-9)))
 
 
+def voice_level(video: str | Path, head: float, tail: float, total: float, step: float = 60.0) -> float:
+    """本編の声の大きさ。OP と ED を除き、1分ごとの大きさの中央値を取る。
+
+    真ん中の 60 秒だけだと、そこが笑い声か間かで 2dB 以上動いた（2026-12-23、第1回 v72 で実測）。"""
+    x = pcm(video, head, max(1.0, total - head - tail))
+    n = int(step * RATE)
+    parts = [x[i:i + n] for i in range(0, max(1, len(x) - n + 1), n)]
+    return float(np.median([level_db(q) for q in parts]))
+
+
 def _song(video: str | Path, track: str | Path, at: float, length: float, song_start: float) -> dict:
     """映像の at〜at+length の音が、曲の何秒目から鳴っているか。"""
     clip = pcm(video, at + EDGE, max(0.5, length - 2 * EDGE))
@@ -96,8 +106,7 @@ def measure(video: str | Path, times: dict, audio: dict) -> dict:
     p = probe(video)
     total = p["duration"]
     out: dict = {"format": {"width": p["width"], "height": p["height"]}, "duration": round(total, 2)}
-    mid = total / 2
-    out["voice_db"] = round(level_db(pcm(video, mid - 30, 60)), 2)
+    out["voice_db"] = round(voice_level(video, float(times.get("program") or 0), float(times.get("ed") or 0), total), 2)
     op = audio.get("op_music")
     if op and times.get("program"):
         m = _song(video, op["path"], 0.0, float(times["program"]), float(op.get("start", 0.0)))
