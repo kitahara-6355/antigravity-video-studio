@@ -1,6 +1,6 @@
 # 正典の条件文を変える案（2026-12-23）
 
-`backend/branding/vision_backlog.json` の実績と判定は更新した。**条件文はまだ変えていない。** 下の案は北原さんの承認の後に入れる。
+`backend/branding/vision_backlog.json` の実績と判定は更新した。**下の案は 2026-12-23 に北原さんが承認し、正典に入れた**（dev-records 決定 0027）。前の条件文は `condition_before_2026_12_23` に残した。
 
 ## なぜ変えるか
 

@@ -856,7 +856,7 @@
         "id": "R2.5-C1",
         "met": true,
         "verify": "python -m backend.revenue.approval_gate --gate",
-        "condition": "raw 4本を結合した素材（約18分）から、**承認済みの完成品**が置き場に出る（`--gate` exit 0）。人が見て『見せられる』と言える",
+        "condition": "raw 4本を結合した素材（約43分）から、**承認済みの完成品**が置き場に出る（`--gate` exit 0）。人が見て『見せられる』と言える",
         "rejudged_2026_11": {
           "date": "2026-11-10",
           "judgement": "達成（北原さんの目視）",
@@ -867,14 +867,16 @@
           "date": "2026-12-23",
           "judgement": "達成（変わらず）",
           "evidence": "第1回（久木田回）を公開した（2026-11-28・v72・https://youtu.be/ewgmcL0LtdI）。1080p、門と人の目視を通った版",
-          "remaining": "無し"
-        }
+          "remaining": "無し",
+          "condition_changed": "条件文を改めた（2026-12-23 北原さん承認・決定 0027）"
+        },
+        "condition_before_2026_12_23": "raw 4本を結合した素材（約18分）から、**承認済みの完成品**が置き場に出る（`--gate` exit 0）。人が見て『見せられる』と言える"
       },
       {
         "id": "R2.5-C2",
         "met": false,
-        "verify": "python -m backend.revenue.approval_gate --trace <run_id>",
-        "condition": "品質ゲートが **90 以上で合格**して production で書き出される（safe ではない）。未実装機能の固定減点は `feature_gaps` の `gate_checks` で除外し、**除外した事実を品質サイドカーに残す**",
+        "verify": "python -m backend.program_package.repro <作った版> <公開版> --spec <episode.json>",
+        "condition": "**`kai run` の門を全部通った版が 1080p で書き出され、第1回の公開版と照らした「要確認」が 0 件になる**（`repro` が exit 0）。見本の後に決めて変えた所は、理由つきで `repro_known` に書いた物だけを除く",
         "rejudged_2026_11": {
           "date": "2026-11-10",
           "judgement": "一部（点は届いた。書き出しモードとサイドカーは未確認）",
@@ -885,14 +887,16 @@
           "date": "2026-12-23",
           "judgement": "一部（変わらず）",
           "evidence": "番組版の書き出しは品質ゲート（program_quality・1920x1080）に合格している。ただし条件文が見ているのは本線（pipeline_coordinator）の採点で、公開した版は番組化の道具（kai・finish）で作った",
-          "remaining": "本線の production 実走の記録は無い。公開する版を作るのは kai なので、条件文の見る先を改める案を出した（docs/plans/2026-12-23-canon-proposals.md）"
-        }
+          "remaining": "本線の production 実走の記録は無い。公開する版を作るのは kai なので、条件文の見る先を改める案を出した（docs/plans/2026-12-23-canon-proposals.md）",
+          "condition_changed": "条件文を改めた（2026-12-23 北原さん承認・決定 0027）"
+        },
+        "condition_before_2026_12_23": "品質ゲートが **90 以上で合格**して production で書き出される（safe ではない）。未実装機能の固定減点は `feature_gaps` の `gate_checks` で除外し、**除外した事実を品質サイドカーに残す**"
       },
       {
         "id": "R2.5-C3",
         "met": false,
-        "verify": "python -m backend.revenue.artifact_gate --ai-effect",
-        "condition": "AI が編集に効いている（AI あり／なしの完成品の指紋が違い、差分が字幕とカットに出る）",
+        "verify": "未実装（回ごとの違いの数を数える道具を作る）",
+        "condition": "**AI の字幕の案と、人が承認した字幕の違いの数が回ごとに記録され、前の回より減る**",
         "rejudged_2026_11": {
           "date": "2026-11-10",
           "judgement": "一部（字幕とカットに AI の出力が入っている。AI あり／なしの指紋の比較は未実行）",
@@ -903,14 +907,16 @@
           "date": "2026-12-23",
           "judgement": "一部（変わらず）",
           "evidence": "第1回・第2回とも字幕の文字起こしと校閲は Gemini の控えから作った",
-          "remaining": "artifact_gate --ai-effect で AI あり／なしを比べた記録はまだ無い"
-        }
+          "remaining": "artifact_gate --ai-effect で AI あり／なしを比べた記録はまだ無い",
+          "condition_changed": "条件文を改めた（2026-12-23 北原さん承認・決定 0027）"
+        },
+        "condition_before_2026_12_23": "AI が編集に効いている（AI あり／なしの完成品の指紋が違い、差分が字幕とカットに出る）"
       },
       {
         "id": "R2.5-C4",
         "met": false,
         "verify": "python -m backend.revenue.transcribe_check --gate",
-        "condition": "文字起こしが **Gemini 音声入力**で通り、Whisper との一致率（WER）が記録に残る。基準を下回ったら Whisper に切り替わる（切り替えの事実が記録に残る）",
+        "condition": "文字起こしが **Gemini 音声入力**で通り、**2つ目の聞き取り（手元の音声認識）と食い違う字幕に印が付き、印の数が記録に残る。Gemini が使えないときは2つ目で起こせる**",
         "rejudged_2026_11": {
           "date": "2026-11-10",
           "judgement": "一部（主は Gemini 音声入力で通った。WER の記録と切り替えは未実装）",
@@ -921,14 +927,16 @@
           "date": "2026-12-23",
           "judgement": "一部（変わらず）",
           "evidence": "第2回の字幕の確かめに、手元の音声認識（sherpa-onnx・ReazonSpeech）を2つ目の聞き取りとして使い、食い違う字幕に印を付けた",
-          "remaining": "判定コマンド transcribe_check はまだ無い。2つ目の聞き取りが Whisper でなくなったので、条件文の案を出した"
-        }
+          "remaining": "判定コマンド transcribe_check はまだ無い。2つ目の聞き取りが Whisper でなくなったので、条件文の案を出した",
+          "condition_changed": "条件文を改めた（2026-12-23 北原さん承認・決定 0027）"
+        },
+        "condition_before_2026_12_23": "文字起こしが **Gemini 音声入力**で通り、Whisper との一致率（WER）が記録に残る。基準を下回ったら Whisper に切り替わる（切り替えの事実が記録に残る）"
       },
       {
         "id": "R2.5-C5",
         "met": false,
         "verify": "python -m backend.verify_account --projects",
-        "condition": "**クラウドのセッションだけで** C1〜C4 が再現する（素材は GCS 等の読み口、実キーは環境シークレット。raw は読み取り専用）",
+        "condition": "**クラウドのセッションだけで** C1〜C4 が再現する（素材は法人の Google Drive の読み取り専用、実キーは環境シークレット）",
         "rejudged_2026_11": {
           "date": "2026-11-10",
           "judgement": "一部（C1 の道はクラウドだけで再現した。C2〜C4 が未達なので全体は未達）",
@@ -939,8 +947,10 @@
           "date": "2026-12-23",
           "judgement": "一部（C1 は達成・全体は未達）",
           "evidence": "2026-12-17 に第2回の本編 1080p を、PC を使わずクラウドだけで書き出した（raw 6本 → 品質ゲート合格・約40分）",
-          "remaining": "C2〜C4 が満ちていない。第1回を raw から通して作り、公開版と照らす確かめを進めている（backend/program_package/repro.py）"
-        }
+          "remaining": "C2〜C4 が満ちていない。第1回を raw から通して作り、公開版と照らす確かめを進めている（backend/program_package/repro.py）",
+          "condition_changed": "条件文を改めた（2026-12-23 北原さん承認・決定 0027）"
+        },
+        "condition_before_2026_12_23": "**クラウドのセッションだけで** C1〜C4 が再現する（素材は GCS 等の読み口、実キーは環境シークレット。raw は読み取り専用）"
       }
     ],
     "condition_notes": [
@@ -1748,7 +1758,7 @@
         "why": "収益化は外部の実績で決まる。**測っていない状態で走り続けない。** 期限（2027-02-01）に対する必要ペースが出れば、以降の判断が数字でできる",
         "budget_jpy": 0,
         "budget_note": "YouTube Data API / Analytics API は無料枠。Gemini は使わない想定",
-        "status": "blocked_by_R2.5",
+        "status": "in_parallel_with_R2.5",
         "exit_criteria": [
           {
             "id": "R3-C1",
@@ -1787,7 +1797,7 @@
         "gates": [
           "G3"
         ],
-        "note": "**投稿の自動化は R5 に移した**（2026-08-26 ユーザー決定）。収益化に必要なのは『動画が投稿されること』であって『システムが投稿すること』ではないので、当面は手動で投稿する。R3 に残るのは YouTube Data API の**読み取りだけ**（チャンネル統計）。OAuth + resumable upload の塊が丸ごと後ろに回る ／ 2026-09-26: 計画書の M3（C1〜C4）と M4（C5・D-48・見出し）に対応。G4 の到達確率を初回の pace で実数にする（見直し点 V2）",
+        "note": "**投稿の自動化は R5 に移した**（2026-08-26 ユーザー決定）。収益化に必要なのは『動画が投稿されること』であって『システムが投稿すること』ではないので、当面は手動で投稿する。R3 に残るのは YouTube Data API の**読み取りだけ**（チャンネル統計）。OAuth + resumable upload の塊が丸ごと後ろに回る ／ 2026-09-26: 計画書の M3（C1〜C4）と M4（C5・D-48・見出し）に対応。G4 の到達確率を初回の pace で実数にする（見直し点 V2） ／ 2026-12-23: R2.5 と並べて進めてよい（北原さん承認・決定 0027）",
         "assumptions": [
           "YouTube Data API の読み取りだけで G3 が満たせる（投稿は手動）",
           "`admin_channel_router` の現在の実装は**固定値を返す偽物**なので、土台にならない（確認済み）"
@@ -1872,7 +1882,7 @@
             "id": "R2.5-C1",
             "met": true,
             "verify": "python -m backend.revenue.approval_gate --gate",
-            "condition": "raw 4本を結合した素材（約18分）から、**承認済みの完成品**が置き場に出る（`--gate` exit 0）。人が見て『見せられる』と言える",
+            "condition": "raw 4本を結合した素材（約43分）から、**承認済みの完成品**が置き場に出る（`--gate` exit 0）。人が見て『見せられる』と言える",
             "rejudged_2026_11": {
               "date": "2026-11-10",
               "judgement": "達成（北原さんの目視）",
@@ -1883,14 +1893,16 @@
               "date": "2026-12-23",
               "judgement": "達成（変わらず）",
               "evidence": "第1回（久木田回）を公開した（2026-11-28・v72・https://youtu.be/ewgmcL0LtdI）。1080p、門と人の目視を通った版",
-              "remaining": "無し"
-            }
+              "remaining": "無し",
+              "condition_changed": "条件文を改めた（2026-12-23 北原さん承認・決定 0027）"
+            },
+            "condition_before_2026_12_23": "raw 4本を結合した素材（約18分）から、**承認済みの完成品**が置き場に出る（`--gate` exit 0）。人が見て『見せられる』と言える"
           },
           {
             "id": "R2.5-C2",
             "met": false,
-            "verify": "python -m backend.revenue.approval_gate --trace <run_id>",
-            "condition": "品質ゲートが **90 以上で合格**して production で書き出される（safe ではない）。未実装機能の固定減点は `feature_gaps` の `gate_checks` で除外し、**除外した事実を品質サイドカーに残す**",
+            "verify": "python -m backend.program_package.repro <作った版> <公開版> --spec <episode.json>",
+            "condition": "**`kai run` の門を全部通った版が 1080p で書き出され、第1回の公開版と照らした「要確認」が 0 件になる**（`repro` が exit 0）。見本の後に決めて変えた所は、理由つきで `repro_known` に書いた物だけを除く",
             "rejudged_2026_11": {
               "date": "2026-11-10",
               "judgement": "一部（点は届いた。書き出しモードとサイドカーは未確認）",
@@ -1901,14 +1913,16 @@
               "date": "2026-12-23",
               "judgement": "一部（変わらず）",
               "evidence": "番組版の書き出しは品質ゲート（program_quality・1920x1080）に合格している。ただし条件文が見ているのは本線（pipeline_coordinator）の採点で、公開した版は番組化の道具（kai・finish）で作った",
-              "remaining": "本線の production 実走の記録は無い。公開する版を作るのは kai なので、条件文の見る先を改める案を出した（docs/plans/2026-12-23-canon-proposals.md）"
-            }
+              "remaining": "本線の production 実走の記録は無い。公開する版を作るのは kai なので、条件文の見る先を改める案を出した（docs/plans/2026-12-23-canon-proposals.md）",
+              "condition_changed": "条件文を改めた（2026-12-23 北原さん承認・決定 0027）"
+            },
+            "condition_before_2026_12_23": "品質ゲートが **90 以上で合格**して production で書き出される（safe ではない）。未実装機能の固定減点は `feature_gaps` の `gate_checks` で除外し、**除外した事実を品質サイドカーに残す**"
           },
           {
             "id": "R2.5-C3",
             "met": false,
-            "verify": "python -m backend.revenue.artifact_gate --ai-effect",
-            "condition": "AI が編集に効いている（AI あり／なしの完成品の指紋が違い、差分が字幕とカットに出る）",
+            "verify": "未実装（回ごとの違いの数を数える道具を作る）",
+            "condition": "**AI の字幕の案と、人が承認した字幕の違いの数が回ごとに記録され、前の回より減る**",
             "rejudged_2026_11": {
               "date": "2026-11-10",
               "judgement": "一部（字幕とカットに AI の出力が入っている。AI あり／なしの指紋の比較は未実行）",
@@ -1919,14 +1933,16 @@
               "date": "2026-12-23",
               "judgement": "一部（変わらず）",
               "evidence": "第1回・第2回とも字幕の文字起こしと校閲は Gemini の控えから作った",
-              "remaining": "artifact_gate --ai-effect で AI あり／なしを比べた記録はまだ無い"
-            }
+              "remaining": "artifact_gate --ai-effect で AI あり／なしを比べた記録はまだ無い",
+              "condition_changed": "条件文を改めた（2026-12-23 北原さん承認・決定 0027）"
+            },
+            "condition_before_2026_12_23": "AI が編集に効いている（AI あり／なしの完成品の指紋が違い、差分が字幕とカットに出る）"
           },
           {
             "id": "R2.5-C4",
             "met": false,
             "verify": "python -m backend.revenue.transcribe_check --gate",
-            "condition": "文字起こしが **Gemini 音声入力**で通り、Whisper との一致率（WER）が記録に残る。基準を下回ったら Whisper に切り替わる（切り替えの事実が記録に残る）",
+            "condition": "文字起こしが **Gemini 音声入力**で通り、**2つ目の聞き取り（手元の音声認識）と食い違う字幕に印が付き、印の数が記録に残る。Gemini が使えないときは2つ目で起こせる**",
             "rejudged_2026_11": {
               "date": "2026-11-10",
               "judgement": "一部（主は Gemini 音声入力で通った。WER の記録と切り替えは未実装）",
@@ -1937,14 +1953,16 @@
               "date": "2026-12-23",
               "judgement": "一部（変わらず）",
               "evidence": "第2回の字幕の確かめに、手元の音声認識（sherpa-onnx・ReazonSpeech）を2つ目の聞き取りとして使い、食い違う字幕に印を付けた",
-              "remaining": "判定コマンド transcribe_check はまだ無い。2つ目の聞き取りが Whisper でなくなったので、条件文の案を出した"
-            }
+              "remaining": "判定コマンド transcribe_check はまだ無い。2つ目の聞き取りが Whisper でなくなったので、条件文の案を出した",
+              "condition_changed": "条件文を改めた（2026-12-23 北原さん承認・決定 0027）"
+            },
+            "condition_before_2026_12_23": "文字起こしが **Gemini 音声入力**で通り、Whisper との一致率（WER）が記録に残る。基準を下回ったら Whisper に切り替わる（切り替えの事実が記録に残る）"
           },
           {
             "id": "R2.5-C5",
             "met": false,
             "verify": "python -m backend.verify_account --projects",
-            "condition": "**クラウドのセッションだけで** C1〜C4 が再現する（素材は GCS 等の読み口、実キーは環境シークレット。raw は読み取り専用）",
+            "condition": "**クラウドのセッションだけで** C1〜C4 が再現する（素材は法人の Google Drive の読み取り専用、実キーは環境シークレット）",
             "rejudged_2026_11": {
               "date": "2026-11-10",
               "judgement": "一部（C1 の道はクラウドだけで再現した。C2〜C4 が未達なので全体は未達）",
@@ -1955,8 +1973,10 @@
               "date": "2026-12-23",
               "judgement": "一部（C1 は達成・全体は未達）",
               "evidence": "2026-12-17 に第2回の本編 1080p を、PC を使わずクラウドだけで書き出した（raw 6本 → 品質ゲート合格・約40分）",
-              "remaining": "C2〜C4 が満ちていない。第1回を raw から通して作り、公開版と照らす確かめを進めている（backend/program_package/repro.py）"
-            }
+              "remaining": "C2〜C4 が満ちていない。第1回を raw から通して作り、公開版と照らす確かめを進めている（backend/program_package/repro.py）",
+              "condition_changed": "条件文を改めた（2026-12-23 北原さん承認・決定 0027）"
+            },
+            "condition_before_2026_12_23": "**クラウドのセッションだけで** C1〜C4 が再現する（素材は GCS 等の読み口、実キーは環境シークレット。raw は読み取り専用）"
           }
         ],
         "limits": [
