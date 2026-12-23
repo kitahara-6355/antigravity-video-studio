@@ -223,7 +223,9 @@ def _quick(tmp_path, monkeypatch, lock):
     monkeypatch.setattr(pq, "measure", lambda kind, path: {"passed": True})
     monkeypatch.setattr(pq, "format_report", lambda q: "ok")
     (tmp_path / "map.json").write_text(json.dumps({"version": 1, "frames": []}), encoding="utf-8")
-    from backend.program_package import vision
+    from backend.program_package import sync, vision
+    # 3 秒の試験の映像には声が無い。ずれの門は test の下の方で、声のある音で別に確かめている
+    monkeypatch.setattr(sync, "check", lambda *a: {"ok": True, "detail": "", "rows": [{"measured": True}]})
     monkeypatch.setattr(vision, "load", lambda p: {"frames": []})
     monkeypatch.setattr(vision, "check", lambda *a, **k: [])
     from PIL import Image
@@ -336,6 +338,7 @@ def _kai_folder(tmp_path):
     spec = kai.init("20270110_山田太郎", "第3回", "山田太郎", ["市立病院 院長"], "院長")
     spec["shikishi"] = {"at": 310.0, "crop": [400, 100, 800, 600], "note": "試験（地図に色紙が無いので決めておく）"}
     spec["post"].update(word="一期一会", word_kind="座右の銘")
+    spec["telops_none"] = "試験"
     (f / "episode.json").write_text(json.dumps(spec, ensure_ascii=False), encoding="utf-8")
     return f
 
@@ -1115,17 +1118,21 @@ def test_テロップを決めていなければ確認用を作らない(tmp_pat
     assert {c["id"]: c for c in note["checks"]}["telops"]["ok"]
 
 
-def test_run_はテロップの候補を指定に残して人に知らせる(tmp_path, monkeypatch):
+def test_run_はテロップの候補を指定に残し_決めるまで書き出さない(tmp_path, monkeypatch):
     from backend.program_package import kai, vision
     f = _kai_folder(tmp_path)
     _no_heads(monkeypatch)
-    note = kai.run(f, "v1", None, burn=lambda lock, raw, out: Path(out).write_bytes(b"b"),
-                   scan=lambda video, progress=False: {"version": vision.MAP_VERSION, "video": "body.mp4", "fps": 2.0,
-                                                       "frames": []},
-                   finish=lambda spec, out, version, **kw: {"checks": []})
     spec = json.loads((f / "episode.json").read_text(encoding="utf-8"))
-    assert [c["head"] for c in spec["telop_candidates"]] == ["青空"]
-    assert any(n.startswith("テロップの候補（青空）") for n in note["kai"]["notices"])
+    del spec["telops_none"]
+    (f / "episode.json").write_text(json.dumps(spec, ensure_ascii=False), encoding="utf-8")
+    made = []
+    with pytest.raises(kai.KaiError, match="テロップの候補（青空）"):
+        kai.run(f, "v1", None, burn=lambda lock, raw, out: Path(out).write_bytes(b"b"),
+                scan=lambda video, progress=False: {"version": vision.MAP_VERSION, "video": "body.mp4", "fps": 2.0,
+                                                    "frames": []},
+                finish=lambda spec, out, version, **kw: made.append(1) or {"checks": []})
+    spec = json.loads((f / "episode.json").read_text(encoding="utf-8"))
+    assert [c["head"] for c in spec["telop_candidates"]] == ["青空"] and not made
 
 
 # --- 概要欄の型（D17: 第1回の頭・紹介・プレゼント・音楽の表記を番組の型に） ---

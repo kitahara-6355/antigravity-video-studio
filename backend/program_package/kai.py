@@ -568,15 +568,17 @@ def run(folder: Path, version: str, music_dir: str | None, *, burn=None, scan=No
         known = [p.get("name", "") for p in spec.get("name_pops") or []]
         spec["telop_candidates"] = telops.propose(lock, spec.get("words"), known=[k for k in known if k])
         spec_path.write_text(json.dumps(spec, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    undecided = []
     if not spec.get("telops") and not spec.get("telops_none"):
         heads = "・".join(c["head"] for c in spec.get("telop_candidates") or []) or "無し"
-        notices.append(f"テロップの候補（{heads}）: 説明を確かめて telops に移すか、telops_none に要らない理由を書く")
+        undecided.append(f"テロップの候補（{heads}）: 説明を確かめて telops に移すか、telops_none に要らない理由を書く")
     found = patches_in(folder)
     if found and not spec.get("patches"):
         spec["patches"] = found
         spec_path.write_text(json.dumps(spec, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
         placed["changes"].append(f"直した部分 {len(found)} 本を重ねる（{PATCH_DIR}/）")
     hard = [u for u in placed["unplaced"] if "元のまま" not in u]
+    hard += undecided  # 決めないと仕上げの後の門で必ず止まる。20 分の書き出しの前に止める
     _, loud = voice_level(r["source"], level)
     if loud:
         hard.append(loud)
