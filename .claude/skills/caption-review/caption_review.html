@@ -557,6 +557,7 @@ body.readui .read { display: block; padding-bottom: 40vh; }
       loadSheet(pack);
       setLoader("動画の準備をしています", null, false);
       await gasVideo(pack);
+      openFromLink(loc.parameter || {});
     } catch (e) { setLoader("読み込めませんでした（" + ((e && e.message) || e) + "）。もう一度読み込んでください。", null, true); }
   }
   async function gasChoose() {
@@ -800,6 +801,7 @@ body.readui .read { display: block; padding-bottom: 40vh; }
       const parts = await readAll(files, where.video, (done, size) =>
         setLoader("動画を読み込んでいます " + (done / 1048576).toFixed(0) + " / " + (size / 1048576).toFixed(0) + " MB", done / size, false));
       useVideo(new Blob(parts, { type: "video/mp4" }));
+      openFromLink(Object.fromEntries(new URLSearchParams(location.search)));
     } catch (e) { failed(e); }
   }
   function useVideo(blob) {
@@ -1460,6 +1462,27 @@ body.readui .read { display: block; padding-bottom: 40vh; }
     $("rdAll").textContent = S.caps.length; $("rdFlag").textContent = nFlag; $("rdDone").textContent = S.marks.size;
     $("rdFlagBtn").hidden = !S.flags.length;
   }
+  // 要確認の行は、前後の話も分かるように前と後の字幕まで含めてくり返す（2026-12-23 北原さん）。間が空く所・長すぎる所は含めない
+  function loopOf(k) {
+    const c = S.caps[k], a = S.caps[k - 1], b = S.caps[k + 1], L = { from: Math.max(0, c.s - 0.4), to: c.e + 0.3, wait: 0 };
+    if (!flagOf(k)) return L;
+    if (a && c.s - a.e < 2) L.from = Math.max(0, Math.max(a.s, c.s - 6) - 0.3);
+    if (b && b.s - c.e < 2) L.to = Math.min(b.e, c.e + 6) + 0.3;
+    return L;
+  }
+  // 一覧の1行ずつのリンク: ?cap=<字幕の番号> でその行を開いてくり返す。?filter=flag で要確認だけの一覧
+  function setFilter(f) {
+    R.filter = f; $("rdBar").querySelectorAll("button[data-f]").forEach((x) => x.setAttribute("aria-pressed", String(x.dataset.f === f)));
+    closeRow(true); renderRead();
+  }
+  function openFromLink(q) {
+    if (!R.on || !R.built) return;
+    if (S.flags.length && (q.filter === "flag" || q.cap != null)) setFilter("flag");
+    const k = q.cap != null && /^\d+$/.test(q.cap) ? kOfCap(Number(q.cap)) : -1;
+    if (k < 0) return;
+    openRow(k);
+    if (video.readyState < 1) video.addEventListener("loadedmetadata", () => { if (R.open === k && R.loop) userSeek(R.loop.from); }, { once: true });
+  }
   function setStageH() { const st = document.querySelector(".stage"); if (st) document.documentElement.style.setProperty("--stage-h", st.offsetHeight + "px"); }
   function openRow(k) {
     if (R.open === k) return;
@@ -1469,6 +1492,10 @@ body.readui .read { display: block; padding-bottom: 40vh; }
     const m = markOf(k), f = flagOf(k);
     const ed = el("div", "rd-ed");
     if (f && f.why) ed.appendChild(el("p", "why", "要確認：" + f.why));
+    if (f) {
+      const near = (j) => S.caps[j] ? oneLine(shownText(j)) : "";
+      ed.appendChild(el("p", "why near", "前後の話：" + [near(k - 1), "【" + near(k) + "】", near(k + 1)].filter(Boolean).join("　／　")));
+    }
     const ta = el("textarea"); ta.value = shownText(k).replace(/\n/g, "　"); ta.setAttribute("enterkeyhint", "done");
     ed.appendChild(ta);
     if (f && (f.options || []).length) {
@@ -1486,7 +1513,7 @@ body.readui .read { display: block; padding-bottom: 40vh; }
     ta.addEventListener("keydown", (ev) => { if (ev.key === "Enter" && !ev.isComposing) { ev.preventDefault(); saveRow(k, ta.value); nextRow(k); } });
     ed.addEventListener("click", (ev) => ev.stopPropagation());
     row.appendChild(ed); R.ed = { k, ta, timer: () => clearTimeout(timer) };
-    R.loop = { from: Math.max(0, c.s - 0.4), to: c.e + 0.3, wait: 0 };
+    R.loop = loopOf(k);
     userSeek(R.loop.from); video.play().catch(() => {});
     setTimeout(() => row.scrollIntoView({ block: "center", behavior: "smooth" }), 50);
   }
@@ -1550,8 +1577,7 @@ body.readui .read { display: block; padding-bottom: 40vh; }
     list.addEventListener("click", (ev) => { const r = ev.target.closest(".rrow"); if (!r || ev.target.closest(".rd-ed")) return;
       openRow(Number(r.dataset.k)); });
     $("rdBar").addEventListener("click", (ev) => { const b = ev.target.closest("button[data-f]"); if (!b) return;
-      R.filter = b.dataset.f; $("rdBar").querySelectorAll("button[data-f]").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
-      closeRow(true); renderRead(); window.scrollTo({ top: 0 }); });
+      setFilter(b.dataset.f); window.scrollTo({ top: 0 }); });
     ["scroll", "touchmove", "wheel"].forEach((e) => window.addEventListener(e, () => { if (Date.now() - R.programmatic > 600) R.touched = Date.now(); }, { passive: true }));
     R.programmatic = 0;
   })();
