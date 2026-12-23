@@ -442,6 +442,7 @@ def people(m: dict, at: float, seconds: float) -> dict[str, list[int]]:
 STOP_LEVELS = ("掛かる", "縁に掛かる", "早い", "分からない")  # 確認用にしない（「近い」は知らせるだけ）
 TWO_SHOT_HOLD = 2.0   # 二人の画がこの秒続いたら二人の画とみなす
 TWO_SHOT_WITHIN = 15.0
+SAME_SHOT = 1.4       # 続くコマで顔の高さがこの倍より変われば、画の切り替わりの途中
 
 
 def segments_of(spec: dict) -> list[dict]:
@@ -471,17 +472,24 @@ def naming_end(segments: list[dict], name: str) -> float | None:
 
 
 def two_shot_from(m: dict, t0: float, within: float = TWO_SHOT_WITHIN, hold: float = TWO_SHOT_HOLD) -> float | None:
-    """t0 から within 秒の中で、左右に一人ずつ顔のある画が hold 秒続き始める秒。"""
+    """t0 から within 秒の中で、左右に一人ずつ顔のある画が hold 秒続き始める秒。
+
+    画がゆっくり切り替わる間は、前の画の大きい顔が残る。顔の大きさが続きのコマとそろうまでは数えない
+    （第2回は 1 秒早く、ゲストが薄いうちに名前が出ていた）。"""
     rows = [r for r in m["frames"] if t0 <= r["t"] <= t0 + within + hold]
     need = max(1, round(hold * m["fps"]))
-    run = 0
-    for k, r in enumerate(rows):
-        sides = {"left" if (f["box"][0] + f["box"][2]) / 2 < W / 2 else "right"
-                 for f in r["faces"] if f["score"] >= MIN_SCORE}
-        run = run + 1 if sides == {"left", "right"} else 0
-        if run >= need:
-            t = rows[k - need + 1]["t"]
-            return t if t <= t0 + within else None
+    pairs = []
+    for r in rows:
+        tall = {"left": [], "right": []}
+        for f in r["faces"]:
+            if f["score"] >= MIN_SCORE:
+                tall["left" if (f["box"][0] + f["box"][2]) / 2 < W / 2 else "right"].append(f["box"][3] - f["box"][1])
+        pairs.append((tall["left"][0], tall["right"][0]) if len(tall["left"]) == len(tall["right"]) == 1 else None)
+    for k in range(len(rows) - need + 1):
+        part = pairs[k:k + need]
+        if None in part or any(max(col) > SAME_SHOT * min(col) for col in zip(*part, strict=True)):
+            continue
+        return rows[k]["t"] if rows[k]["t"] <= t0 + within else None
     return None
 
 

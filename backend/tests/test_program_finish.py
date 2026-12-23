@@ -1035,6 +1035,14 @@ def test_名場面は第1回の型の3つの枠から既定を選ぶ():
     assert r["cuts"] == [c[0]["cut"] for c in r["slots"].values()] and r["missing"] == []
 
 
+def test_見せる所が一言で終わる回は少し間があっても作品を掲げ終わるまで続ける():
+    from backend.program_package import highlights
+    seg = [{"start": 27.0, "end": 29.0, "text": "見せていただけますか？"}, {"start": 29.0, "end": 30.0, "text": "じゃーん"},
+           {"start": 30.8, "end": 33.2, "text": "書いて来ました"}, {"start": 35.4, "end": 36.0, "text": "はい"}]
+    (c,) = highlights.showing(seg, [{"body": [10.0, 27.0]}])
+    assert c["cut"] == [28.75, 33.45]  # 一言だけなら 1.5 秒で終わっていた
+
+
 def test_書きながら話した回は見せる言葉の直前を書いている所にする():
     from backend.program_package import highlights
     talk = [{"start": 250.0 + 4 * i, "end": 253.5 + 4 * i, "text": "ここは筆を立てて"} for i in range(12)]

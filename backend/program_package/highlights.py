@@ -39,6 +39,7 @@ PAD = 0.25          # 字幕の前後に足す秒（第1回の切り方）
 MAX_CUT = 8.0       # 1つの名場面の長さの上限
 WRITE_CUT = 4.9     # 書いている所の長さ（第1回）
 SHOW_CUT = 5.5      # 見せる所の長さの上限
+SHOW_LEAST, SHOW_GAP = 3.5, 2.0   # 見せる所がこれより短ければ、この秒までの間をまたいで続ける
 QUIET = 4.0         # これ以上だれも話さなければ「無言」
 INTRO = 60.0        # 冒頭の名乗りの間はつかみにしない
 OUTRO = 120.0       # 終わりの挨拶の間もつかみにしない
@@ -180,12 +181,9 @@ def showing(segments: list[dict], spans: list[dict]) -> list[dict]:
             why = "見せる言葉"
         a = float(first["start"])
         b = float(first["end"])
-        for s in segments:  # 続く字幕も、合わせて SHOW_CUT 秒まで
-            if float(s["start"]) > b + 0.5:
-                if float(s["start"]) <= b + 0.6 and float(s["end"]) - a + 2 * PAD <= SHOW_CUT:
-                    b = float(s["end"])
-                continue
-            if float(s["start"]) > a and float(s["end"]) - a + 2 * PAD <= SHOW_CUT:
+        for s in segments:  # 続く字幕も、合わせて SHOW_CUT 秒まで。短いうちは少し間があっても続ける（作品を掲げ終わるまで）
+            gap = 0.6 if b - a + 2 * PAD >= SHOW_LEAST else SHOW_GAP
+            if a < float(s["start"]) <= b + gap and float(s["end"]) - a + 2 * PAD <= SHOW_CUT:
                 b = max(b, float(s["end"]))
         out.append({"cut": _cut(a - PAD, b + PAD), "why": why, "text": _text(first)})
     return out

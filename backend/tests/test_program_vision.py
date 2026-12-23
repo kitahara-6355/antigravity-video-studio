@@ -505,6 +505,9 @@ def test_the_guest_pop_waits_for_the_name_and_the_two_shot():
     two = [[face(280, 200, 350, 300), face(930, 170, 1030, 310)]] * 20
     t = v.guest_pop_time(INTRO, make_map(solo + two), "鈴木一郎")
     assert t["at"] == 17.0 and "二人の画" in t["at_note"]
+    fade = [[face(560, 150, 700, 330), face(930, 170, 1030, 310)]]   # 切り替わりの途中: 前の画の大きい顔が残る
+    t = v.guest_pop_time(INTRO, make_map(solo[:33] + fade + two), "鈴木一郎")
+    assert t["at"] == 17.0
     t = v.guest_pop_time(INTRO, None, "鈴木一郎")   # 地図が無ければ名前の後の次の字幕
     assert t["at"] == 15.2
     assert v.guest_pop_time(INTRO, None, "佐藤") is None
