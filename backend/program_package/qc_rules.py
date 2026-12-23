@@ -373,6 +373,58 @@ def long_silence(m: Material) -> list[str]:
             if (b - a) * STEP > LONG_SILENCE and not any(x < b * STEP and a * STEP < y for x, y in writing)]
 
 
+TIGHT_GAP = 0.1       # 継ぎ目の前後の間がこの秒より短ければ「詰めた」と数える
+TIGHT_SHARE = 0.3     # 詰めた継ぎ目の割合（第1回は 39 か所のうち 6）
+TIGHT_MIN = 5
+
+
+def join_gaps(m: Material) -> list[tuple[float, float]]:
+    """継ぎ目ごとの、声の無い間の始まりと終わり（秒）。"""
+    e = _db(m.audio)
+    voice = np.r_[True, e > np.median(e) - SPEECH_BELOW, True]
+    out = []
+    for c in m.lock.get("cut_points") or []:
+        a = b = min(max(1, int(c / STEP) + 1), len(voice) - 1)
+        while not voice[a - 1]:
+            a -= 1
+        while not voice[b]:
+            b += 1
+        out.append(((a - 1) * STEP, (b - 1) * STEP))
+    return out
+
+
+def tight_joins(m: Material) -> list[str]:
+    if m.audio is None:
+        return []
+    gaps = join_gaps(m)
+    tight = [a for a, b in gaps if b - a < TIGHT_GAP]
+    if len(tight) < TIGHT_MIN or len(tight) / len(gaps) <= TIGHT_SHARE:
+        return []
+    return [f"間を詰めすぎている（継ぎ目 {len(gaps)} か所のうち {len(tight)} か所で息つぎの間が無い。最初は {_at(tight[0])}）"]
+
+
+THUMP_BAND = (20, 80)  # マイクに息が当たる「ボフッ」の高さ（Hz）
+THUMP_RATE = 400
+THUMP_STEP = 0.05
+THUMP_ABOVE = 12.0    # ふだんの声の大きさより、これだけ大きい低い音（dB）
+THUMP_COUNT = 3       # 第1回は 1 回
+
+
+def thumps(m: Material) -> list[str]:
+    if m.audio is None or len(m.audio) < 20 * RATE:
+        return []
+    k = RATE // THUMP_RATE    # 低い音だけなので、間引いてから測る（全編でもメモリを食わない）
+    x = m.audio[: len(m.audio) // k * k].reshape(-1, k).mean(axis=1)
+    wave, freq = np.fft.rfft(x), np.fft.rfftfreq(len(x), 1 / THUMP_RATE)
+    wave[(freq < THUMP_BAND[0]) | (freq > THUMP_BAND[1])] = 0
+    n = int(THUMP_STEP * THUMP_RATE)
+    low = np.fft.irfft(wave, len(x))[: len(x) // n * n].reshape(-1, n)
+    level = 20 * np.log10(np.sqrt((low ** 2).mean(axis=1)) + 1e-9)
+    hit = np.flatnonzero(level > np.median(_db(m.audio)) + THUMP_ABOVE) * THUMP_STEP
+    at = [t for i, t in enumerate(hit) if not i or t - hit[i - 1] > 0.5]
+    return [f"マイクに息が当たる「ボフッ」が {len(at)} 回（{'・'.join(_at(t) for t in at[:5])}）"] if len(at) >= THUMP_COUNT else []
+
+
 def voiced_moments(m: Material) -> list[float]:
     """声が続いている所の真ん中（秒）。試験台が、声の途中で切る失敗を作るのに使う。"""
     e = _db(m.audio)
@@ -454,6 +506,63 @@ def telop_reading(m: Material) -> list[str]:
     return out
 
 
+SAME_PICTURE = 600.0  # 補足テロップも章の替わり目も無いまま続く秒（第1回は最長 463 秒）
+OPENING_LONG = 45.0   # 本編が始まるまでの秒（第1回は 34 秒）。離脱の数字を見て詰める
+
+
+def flow(m: Material) -> list[str]:
+    """本題までの長さと、画に変化の無い時間。画角が1つの収録なので、変化は補足テロップで付ける。"""
+    out = []
+    opening = m.spec.get("opening") or {}
+    seconds = sum(b - a for a, b in opening.get("cuts", [])) + float(opening.get("title_seconds", 0))
+    if seconds > OPENING_LONG:
+        out.append(f"オープニングが {seconds:.0f} 秒ある（本題が遠い）")
+    if m.spec.get("telops"):
+        at = [0.0, *sorted(float(t["at"]) for t in m.spec["telops"]), m.seconds]
+        out += [f"{_at(a)} から {(b - a) / 60:.0f} 分、補足テロップが無く画が変わらない" for a, b in pairwise(at)
+                if b - a > SAME_PICTURE]
+    return out
+
+
+THUMB_CATCH = 20      # サムネの大きい文字の字数（第1回は 14）
+
+
+def _words(text: str) -> list[str]:
+    """意味のある言葉（漢字2字以上・カタカナ3字以上・英字）。"""
+    return re.findall(r"[一-龥々]{2,}|[ァ-ヴー]{3,}|[A-Za-z]{3,}", text)
+
+
+def _thumb(m: Material) -> dict:
+    """サムネの指定（回の指定の thumbnail。ファイル名なら読む）。"""
+    spec = m.spec.get("thumbnail") or {}
+    if isinstance(spec, dict):
+        return spec
+    path = Path(spec)
+    return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+
+
+def thumbnail_words(m: Material) -> list[str]:
+    """サムネの言葉が、多すぎないか・本編で話しているか・オープニングで触れているか。"""
+    text = _thumb(m).get("text") or {}
+    catch = "".join(text.get(k, "") for k in ("line1", "line2"))
+    if not catch:
+        return []
+    out = []
+    if len(_flat(catch)) > THUMB_CATCH:
+        out.append(f"サムネの大きい文字が多い（{len(_flat(catch))} 字）")
+    said = _flat("".join(s["text"] for s in m.segments))
+    words = _words(catch)
+    if words and not any(w in said for w in words):
+        out.append(f"サムネの言葉「{'・'.join(words)}」を本編で話していない")
+        return out
+    cuts = (m.spec.get("opening") or {}).get("cuts")
+    if words and cuts:
+        early = _flat("".join(s["text"] for s in m.segments if any(s["start"] < b and a < s["end"] for a, b in cuts)))
+        if not any(w in early for w in words):
+            out.append(f"サムネの言葉「{'・'.join(words)}」がオープニングに出てこない")
+    return out
+
+
 def left_blank(m: Material) -> list[str]:
     out = [f"投稿文に仮の文が残っている {line.strip()!r}" for line in m.post.splitlines() if PLACEHOLDER.search(line)]
     if m.spec and not (m.spec.get("ending") or {}).get("publish_date"):
@@ -465,12 +574,13 @@ CHECKS: dict[str, Callable[[Material], list[str]]] = {
     "字幕の字": text_marks, "同じ字幕": same_twice, "書き方の混ざり": mixed_spelling, "名前の誤字": wrong_names,
     "字幕の時刻": caption_times, "声とのずれ": caption_sync, "字幕の抜け": lost_captions,
     "字幕の無い声": speech_without_caption, "残した区間": cut_list, "声の途中のカット": cut_in_voice,
-    "音": sound, "電源の音": hum, "継ぎ目の音": clicks, "長い間": long_silence,
-    "映像": picture, "顔の映り": faces, "テロップの読みやすさ": telop_reading, "飾りの時刻": overlays, "決め忘れ": left_blank,
+    "音": sound, "電源の音": hum, "継ぎ目の音": clicks, "長い間": long_silence, "継ぎ目の間": tight_joins, "マイクの息": thumps,
+    "映像": picture, "顔の映り": faces, "テロップの読みやすさ": telop_reading, "飾りの時刻": overlays,
+    "話の運び": flow, "サムネの言葉": thumbnail_words, "決め忘れ": left_blank,
 }
 NEEDS = {"声とのずれ": "audio", "字幕の無い声": "audio", "声の途中のカット": "audio", "音": "audio", "電源の音": "audio", "継ぎ目の音": "audio",
-         "長い間": "audio", "映像": "clip", "顔の映り": "clip", "テロップの読みやすさ": "spec",
-         "名前の誤字": "spec", "飾りの時刻": "spec", "決め忘れ": "spec"}
+         "長い間": "audio", "継ぎ目の間": "audio", "マイクの息": "audio", "映像": "clip", "顔の映り": "clip", "テロップの読みやすさ": "spec",
+         "名前の誤字": "spec", "飾りの時刻": "spec", "話の運び": "spec", "サムネの言葉": "spec", "決め忘れ": "spec"}
 
 
 def main(argv: list[str] | None = None) -> int:

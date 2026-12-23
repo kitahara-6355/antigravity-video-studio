@@ -318,6 +318,33 @@ def _dead_air(m: Material, rng: random.Random) -> Material:
     return replace(m, lock=lock, audio=np.concatenate([m.audio[:k], calm, m.audio[k:]]))
 
 
+def _tight(m: Material, rng: random.Random) -> Material:
+    """継ぎ目の前後の間を全部詰める（字幕・継ぎ目の時刻も前へずらす）。"""
+    gaps = [(a, b) for a, b in qc_rules.join_gaps(m) if b - a > 0.05]
+
+    def sooner(t: float) -> float:
+        return round(t - sum(min(b, max(a, t)) - a for a, b in gaps), 3)
+    lock = copy.deepcopy(m.lock)
+    for rows in (lock["segments"], lock.get("estimated") or [], lock.get("gone") or []):
+        for s in rows:
+            s.update(start=sooner(s["start"]), end=sooner(s["end"]))
+    lock["cut_points"] = [sooner(c) for c in lock["cut_points"]]
+    keep = np.ones(len(m.audio), bool)
+    for a, b in gaps:
+        keep[int(a * RATE):int(b * RATE)] = False
+    return replace(m, lock=lock, audio=m.audio[keep])
+
+
+def _thump(x: np.ndarray, rng: random.Random) -> np.ndarray:
+    """マイクに息が当たる低い音を 8 か所に足す。"""
+    n, loud = int(0.12 * RATE), 6 * np.percentile(np.abs(x), 90)
+    puff = loud * np.sin(2 * np.pi * 45 * np.arange(n) / RATE) * np.hanning(n)
+    for _ in range(8):
+        k = rng.randrange(RATE, len(x) - RATE)
+        x[k:k + n] += puff.astype(x.dtype)
+    return x
+
+
 def _loud_clip(x: np.ndarray, rng: random.Random) -> np.ndarray:
     peak = np.percentile(np.abs(x), 99.9)
     return np.clip(x * (4 / peak), -1, 1) * np.abs(x).max()
@@ -358,6 +385,24 @@ def _spec(change: Callable[[dict, Material, random.Random], None]):
         change(spec, m, rng)
         return replace(m, spec=spec)
     return make
+
+
+def _thumb_text(line1: str, line2: str):
+    def change(spec: dict, m: Material, rng: random.Random) -> None:
+        spec["thumbnail"] = {"text": {"line1": line1, "line2": line2}}
+    return _spec(change)
+
+
+def _said_late(m: Material) -> str:
+    """本編では話すが、オープニングには出てこない言葉。"""
+    def words(rows: list[dict]) -> set[str]:
+        return {w for s in rows for w in qc_rules._words(s["text"])}
+    cuts = m.spec["opening"]["cuts"]
+    early = "".join(s["text"] for s in m.segments if any(s["start"] < b and a < s["end"] for a, b in cuts))
+    rows = sorted(w for w in words(m.segments) if w not in early)
+    if not rows:
+        raise LookupError("オープニングに無い言葉が無い")
+    return rows[0]
 
 
 def _guest_pop(spec: dict) -> dict:
@@ -439,6 +484,8 @@ DEFECTS = [
     Defect("hum", "電源の音が混ざる", _sound(_hum), "audio"),
     Defect("click", "継ぎ目でプツッと鳴る", _click, "audio"),
     Defect("dead_air", "誰も話さない3秒が残る", _dead_air, "audio"),
+    Defect("tight", "継ぎ目の間を全部詰める", _tight, "audio"),
+    Defect("thump", "マイクに息が当たる「ボフッ」", _sound(_thump), "audio"),
     Defect("quiet", "全体の音が小さい", _film(audio="volume=-16dB"), "clip"),
     Defect("black_1", "1秒黒くなる", _film("drawbox=c=black:t=fill:enable='between(t,20,21)'"), "clip"),
     Defect("black_4", "4秒黒くなる", _film("drawbox=c=black:t=fill:enable='between(t,20,24)'"), "clip"),
@@ -450,6 +497,9 @@ DEFECTS = [
     Defect("too_close", "顔に寄りすぎる", _film("crop=iw*0.5:ih*0.5:iw*0.05:ih*0.12,scale=640:360"), "clip"),
     Defect("no_headroom", "頭の上が詰まる", _film("crop=iw:ih*0.78:0:ih*0.22,pad=iw:360:0:0"), "clip"),
     Defect("color_jump", "途中で色が変わる", _film("colortemperature=temperature=4000:enable='gt(t,20)'"), "clip"),
+    Defect("half_dark", "顔の片側だけ暗い", _film("drawbox=x=iw*0.255:y=ih*0.25:w=iw*0.08:h=ih*0.25:color=black@0.65:t=fill"), "clip"),
+    Defect("look_away", "2人が外を向いている",
+           _film("split[a][b];[a]crop=iw/2:ih:0:0,hflip[l];[b]crop=iw/2:ih:iw/2:0,hflip[r];[l][r]hstack"), "clip"),
     Defect("nobody", "誰も映らない20秒", _film("drawbox=c=gray:t=fill:enable='between(t,10,30)'"), "clip"),
     Defect("flashing", "画面が激しく点滅する",
            _film("drawbox=c=white:t=fill:enable='between(t,20,23)*lt(mod(t,0.2),0.1)'"), "clip"),
@@ -466,6 +516,12 @@ DEFECTS = [
            _spec(lambda s, m, r: s["telops"][-1].update(at=m.seconds + 5)), "spec"),
     Defect("telop_not_said", "話していない所にテロップ",
            _spec(lambda s, m, r: s["telops"][0].update(at=s["telops"][0]["at"] + 300)), "spec"),
+    Defect("opening_long", "オープニングが長い", _spec(lambda s, m, r: s["opening"]["cuts"].append([100.0, 140.0])), "spec"),
+    Defect("telops_few", "画に変化が無いまま続く", _spec(lambda s, m, r: s.update(telops=s["telops"][:2])), "spec"),
+    Defect("thumb_many", "サムネの文字が多すぎる", _thumb_text("日本を代表するデザイン書道の先生が", "筆文字の本当の魅力を語ります"), "spec"),
+    Defect("thumb_other", "サムネの言葉が本編に無い", _thumb_text("宇宙飛行士の", "サッカー教室"), "spec"),
+    Defect("thumb_late", "サムネの言葉が冒頭に出ない",
+           _spec(lambda s, m, r: s.update(thumbnail={"text": {"line1": _said_late(m), "line2": ""}})), "spec"),
     Defect("date_none", "公開日を入れ忘れる", _spec(lambda s, m, r: s["ending"].update(publish_date=None)), "spec"),
     Defect("chapter_order", "チャプターの順番違い", _post(_swap_chapters), "post"),
     Defect("chapter_zero", "チャプターが0:00から始まらない", _post(lambda t, m: t.replace("\n0:00 ", "\n0:03 ", 1)), "post"),
