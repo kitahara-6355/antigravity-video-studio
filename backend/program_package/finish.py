@@ -175,6 +175,8 @@ def kigou_check(spec: dict) -> dict:
         return {"id": "kigou", "label": label, "ok": False, "detail": "固定（lock）が無いので確かめていない"}
     r = kigou.check(json.loads(lock.read_text(encoding="utf-8")), spec.get("kigou_spans"))
     detail = [n["why"] for n in r["ng"]] + [f"分からない: {u.get('why', u)}" for u in r["unsure"]]
+    ok = [e for e in spec.get("rules_ok") or [] if e.get("check") == "揮毫" and e.get("has") and e.get("why")]
+    detail = [d for d in detail if not any(e["has"] in d for e in ok)]  # 直さない理由を書いた所（kai の点検と同じ）
     return {"id": "kigou", "label": label, "ok": not detail, "detail": detail or f"揮毫 {len(r['spans'])} か所"}
 
 

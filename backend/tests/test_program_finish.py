@@ -1209,6 +1209,20 @@ SCRIPT = """美麗チャンネル 第3回 ゲスト資料
 """
 
 
+def test_揮毫の門は昔話の書いてくださいで止まらず_理由を書いた所は通す(tmp_path):
+    from backend.program_package import kigou
+    segs = [{"start": 10, "end": 12, "text": "こうやって書いてくださいって言われて"},
+            {"start": 700, "end": 702, "text": "では書いていただきます"}, {"start": 720, "end": 721, "text": "はい"},
+            {"start": 740, "end": 742, "text": "書きました"}]
+    spans, unsure = kigou.find_spans(segs)
+    assert len(spans) == 1 and unsure == []
+    assert kigou.find_spans(segs[:1])[1]  # 揮毫の場面が1つも無ければ、これまでどおり人に聞く
+    (tmp_path / "lock.json").write_text(json.dumps({"ranges": [[0, 800]], "segments": segs}, ensure_ascii=False), encoding="utf-8")
+    spec = {"lock": str(tmp_path / "lock.json")}
+    assert not fin.kigou_check(spec)["ok"]
+    assert fin.kigou_check({**spec, "rules_ok": [{"check": "揮毫", "has": "「はい」", "why": "公開版と同じ"}]})["ok"]
+
+
 def test_台本からゲストと肩書きと揮毫の言葉を出す():
     from backend.program_package import script
     s = script.parse(SCRIPT)

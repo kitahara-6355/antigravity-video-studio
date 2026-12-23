@@ -433,7 +433,7 @@ PICTURE_NAME = "body.picture.json"   # 映像の点検の控え（全編を読�
 
 def _kigou(spec: dict) -> list[str]:
     from backend.program_package import finish as fin
-    c = fin.kigou_check(spec)
+    c = fin.kigou_check({**spec, "rules_ok": []})  # 理由のある物も 点検.json に残す
     return [] if c["ok"] else c["detail"] if isinstance(c["detail"], list) else [c["detail"]]
 
 
