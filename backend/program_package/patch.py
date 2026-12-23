@@ -23,6 +23,7 @@ import itertools
 import json
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 import numpy as np
@@ -117,9 +118,80 @@ def graph(patches: list[dict]) -> tuple[str, str]:
     return ";".join(g), last
 
 
+def _times(path: str | Path, entries: str = "") -> list[float]:
+    """映像の包みの表示の秒（小さい順）。entries に "K" を渡すと、単独で始められるコマだけ。"""
+    r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts_time,flags",
+                        "-of", "csv=p=0", str(path)], capture_output=True, text=True, check=True)
+    rows = [x.split(",") for x in r.stdout.split()]
+    return sorted(float(x[0]) for x in rows if entries in x[1])
+
+
+def _codec(path: str | Path) -> str:
+    r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_data_hash", "sha256", "-show_entries",
+                        "stream=codec_name,pix_fmt,time_base,extradata_hash", "-of", "csv=p=0", str(path)],
+                       capture_output=True, text=True, check=True)
+    return r.stdout.strip()
+
+
+def splice(final: str | Path, patches: list[dict], out: Path) -> bool:
+    """直した所の前後の区切りの間だけを作り直し、ほかはそのまま写してつなぐ。できなければ False（全編を作り直す）。
+
+    第1回は 38 秒を重ねるのに 44 分を全部作り直し、約18分かかっていた。作り直した所の形（圧縮の設定）が元と違う、
+    コマの数や秒が元と1つでも合わない、のどちらかなら使わない。"""
+    keys, times = _times(final, "K"), _times(final)
+    if not keys or not patches:
+        return False
+    end = times[-1] + 1.0
+    spans: list[list[float]] = []   # 作り直す区切りの間。近い物はまとめる
+    for p in patches:
+        a, b = float(p["at"]), float(p["at"]) + float(p["length"])
+        lo = max((k for k in keys if k <= a + 1e-3), default=keys[0])
+        hi = min((k for k in keys if k >= b + 1e-3), default=end)
+        if spans and lo <= spans[-1][1]:
+            spans[-1][1] = max(spans[-1][1], hi)
+        else:
+            spans.append([lo, hi])
+    half = 0.5 / fps_of(final)
+    with tempfile.TemporaryDirectory(dir=out.parent) as d:
+        tmp = Path(d)
+        cuts = sorted({t for s in spans for t in s if keys[0] < t < end})
+        cmd = ["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", str(final), "-map", "0:v:0", "-c", "copy"]
+        if cuts:
+            cmd += ["-f", "segment", "-reset_timestamps", "1", "-segment_times", ",".join(f"{t - half:.4f}" for t in cuts)]
+        subprocess.run([*cmd, str(tmp / "s%03d.mp4" if cuts else tmp / "s000.mp4")], check=True, capture_output=True)
+        edges = [keys[0], *cuts]
+        parts = sorted(tmp.glob("s*.mp4"))
+        if len(parts) != len(edges):
+            return False
+        for start, part in zip(edges, parts, strict=True):
+            if not any(lo <= start < hi for lo, hi in spans):
+                continue
+            here = [{**p, "at": float(p["at"]) - start} for p in patches
+                    if any(lo <= start < hi and lo <= float(p["at"]) < hi for lo, hi in spans)]
+            new = tmp / f"n{part.name}"
+            expr, last = graph(here)
+            cmd = ["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", str(part)]
+            for p in here:
+                cmd += ["-i", str(p["file"])]
+            subprocess.run([*cmd, "-filter_complex", expr, "-map", last, "-an", "-c:v", "libx264", "-preset", "medium",
+                            "-crf", "20", "-pix_fmt", "yuv420p", "-video_track_timescale", "15360", str(new)],
+                           check=True, capture_output=True)
+            if _codec(new) != _codec(part):
+                return False
+            new.replace(part)
+        (tmp / "list.txt").write_text("".join(f"file '{p}'\n" for p in parts), encoding="utf-8")
+        subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(tmp / "list.txt"),
+                        "-i", str(final), "-map", "0:v", "-map", "1:a?", "-c", "copy", "-movflags", "+faststart", str(out)],
+                       check=True, capture_output=True)
+    got = _times(out)
+    return len(got) == len(times) and max(abs(x - y) for x, y in zip(got, times, strict=True)) < half
+
+
 def apply(final: str | Path, patches: list[dict], out: str | Path) -> Path:
-    """直した部分を重ねて書き出す（1080p のまま・音はコピー）。"""
+    """直した部分を重ねて書き出す（1080p のまま・音はコピー）。つなぎで作れるときは、直した所だけを作り直す。"""
     out = Path(out)
+    if splice(final, patches, out):
+        return out
     expr, last = graph(patches)
     cmd = ["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", str(final)]
     for p in patches:

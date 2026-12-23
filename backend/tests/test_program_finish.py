@@ -957,6 +957,28 @@ def test_直した部分は音で場所を測ってコマに合わせて重ね�
     assert abs(patch.compare.probe(tmp_path / "新しい版.mp4")["duration"] - patch.compare.probe(final)["duration"]) < 0.1
 
 
+def test_直した所の区切りの間だけを作り直し_ほかは1コマも変えない(tmp_path):
+    """第1回は 38 秒を重ねるのに 44 分を全部作り直していた。"""
+    from backend.program_package import patch
+    raw = _moving(tmp_path / "元.mp4", 12)
+    final = tmp_path / "投稿用.mp4"      # 仕上げと同じ設定で書き出した版
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(raw), "-c:v", "libx264", "-preset", "medium", "-crf", "20",
+                    "-pix_fmt", "yuv420p", "-force_key_frames", "expr:gte(t,n_forced*2)", "-c:a", "copy", str(final)],
+                   check=True)
+    clips = [{"file": str(_fixed(final, tmp_path / f"{at}.mp4", at, 1.0)), "at": at, "length": 1.0} for at in (2.5, 8.5)]
+    out = tmp_path / "新しい版.mp4"
+    assert patch.splice(final, clips, out) and patch.verify(final, out, clips) == []
+
+    def frames(path):
+        r = subprocess.run(["ffmpeg", "-v", "error", "-i", str(path), "-map", "0:v", "-f", "framemd5", "-"],
+                           capture_output=True, text=True, check=True).stdout
+        return [x.split(",")[-1].strip() for x in r.splitlines() if not x.startswith("#")]
+    a, b = frames(final), frames(out)
+    assert len(a) == len(b) == 360
+    same = [x == y for x, y in zip(a, b, strict=True)]
+    assert all(same[:60]) and all(same[120:240]) and all(same[300:]) and not any(same[75:105])
+
+
 def test_直した部分の場所が違えば確かめで止める(tmp_path):
     from backend.program_package import patch
     final = _moving(tmp_path / "投稿用.mp4", 12)
