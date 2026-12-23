@@ -32,6 +32,15 @@ def video(path, seconds, size="640x360"):
     return path
 
 
+@pytest.fixture(autouse=True)
+def rules(monkeypatch):
+    """にせの本編（中身が b"b" など）は点検できないので、点検のテストの外では「警告なし」にする。元の関数を返す。"""
+    from backend.program_package import kai
+    real = kai._rules
+    monkeypatch.setattr(kai, "_rules", lambda folder, spec, lock: ([], []))
+    return real
+
+
 @pytest.fixture
 def plan_file(tmp_path):
     plan = ins.propose({}, CAPS, the_map(), SETUP)
@@ -214,7 +223,9 @@ def _quick(tmp_path, monkeypatch, lock):
     monkeypatch.setattr(pq, "measure", lambda kind, path: {"passed": True})
     monkeypatch.setattr(pq, "format_report", lambda q: "ok")
     (tmp_path / "map.json").write_text(json.dumps({"version": 1, "frames": []}), encoding="utf-8")
-    from backend.program_package import vision
+    from backend.program_package import sync, vision
+    # 3 秒の試験の映像には声が無い。ずれの門は test の下の方で、声のある音で別に確かめている
+    monkeypatch.setattr(sync, "check", lambda *a: {"ok": True, "detail": "", "rows": [{"measured": True}]})
     monkeypatch.setattr(vision, "load", lambda p: {"frames": []})
     monkeypatch.setattr(vision, "check", lambda *a, **k: [])
     from PIL import Image
@@ -231,6 +242,15 @@ def test_門を一つでも通らない版は確認用を作らない(tmp_path, 
     assert not kigou["ok"] and any("5.0 秒切っている" in d for d in kigou["detail"]) and any("あっ" in d for d in kigou["detail"])
     assert "review" not in note and note["review_withheld"] == [kigou["label"]]
     assert not list((tmp_path / "out").glob("*確認用*"))
+
+
+def test_頭に掛かる警告は理由を書いた物だけ通す(tmp_path, monkeypatch):
+    from backend.program_package import vision
+    spec = _quick(tmp_path, monkeypatch, {"ranges": [[0.0, 120.0]], "segments": NG_LOCK["segments"][::2]})
+    monkeypatch.setattr(vision, "check", lambda *a, **k: [{"level": "掛かる", "label": x, "at": 9.0} for x in ("甲", "乙")])
+    spec["rules_ok"] = [{"check": "頭と縁", "has": "甲 9", "why": "公開版と同じ"}]
+    note = fin.finish(spec, tmp_path / "out", "v99", map_path=str(tmp_path / "map.json"), music=False)
+    assert {c["id"]: c for c in note["checks"]}["heads"]["detail"] == ["掛かる: 乙 9.0"]
 
 
 def test_門を全部通れば確認用を作る(tmp_path, monkeypatch):
@@ -327,6 +347,7 @@ def _kai_folder(tmp_path):
     spec = kai.init("20270110_山田太郎", "第3回", "山田太郎", ["市立病院 院長"], "院長")
     spec["shikishi"] = {"at": 310.0, "crop": [400, 100, 800, 600], "note": "試験（地図に色紙が無いので決めておく）"}
     spec["post"].update(word="一期一会", word_kind="座右の銘")
+    spec["telops_none"] = "試験"
     (f / "episode.json").write_text(json.dumps(spec, ensure_ascii=False), encoding="utf-8")
     return f
 
@@ -358,7 +379,8 @@ def test_package_は門を通った版から公開用の一式と投稿の表を
     video(shorts / "S1.mp4", 1)
     (shorts / "投稿文.txt").write_text("■ 01 S1.mp4\n【タイトル】\n人と喋るのが好き\n【説明】\n院長の話 #美麗の書道対談\n",
                                        encoding="utf-8")
-    (f / "サムネ.png").write_bytes(b"png")
+    from PIL import Image
+    Image.new("RGB", (1280, 720)).save(f / "サムネ.png")
     (f / "out" / kai.ED_GUIDE).write_bytes(b"png")
     got = kai.package(f, "v1", datetime(2099, 2, 20, 20, 0, tzinfo=timezone(timedelta(hours=9))))
     pub = f / "公開用"
@@ -452,6 +474,12 @@ def test_kai_thumbs_は地図から枠とコマを決めてサムネを組む(tm
     assert t["text"]["right_name"] == "山田太郎" and t["text"]["left_name"] == "書家 北原美麗"
     assert t["shikishi"]["at"] == 310.0 and t["sides"] == got["sides"]
     assert got["notices"]  # 字（line1・line2）は人が書く
+    # 1枚は入れておく。人が置いた物は、作り直しても変えない
+    assert (f / "サムネ.png").read_bytes() == (f / "サムネ候補" / got["made"][0]).read_bytes()
+    assert json.loads((f / "episode.json").read_text(encoding="utf-8"))["auto"]["サムネ"] == got["made"][0]
+    (f / "サムネ.png").write_bytes(b"mine")
+    kai.thumbs(f, 4, size=(1280, 720))
+    assert (f / "サムネ.png").read_bytes() == b"mine"
 
 
 def _no_heads(monkeypatch):
@@ -484,7 +512,9 @@ def test_run_は字幕と地図から秒を決めて仕上げに渡す(tmp_path,
                    scan=lambda video, progress=False: {"version": vision.MAP_VERSION, "video": "body.mp4",
                                                        "fps": 2.0, "frames": []},
                    finish=fake_finish)
-    assert note["kai"]["steps"] == ["字幕を焼いた本編を作った", "映像の地図を作った"]
+    auto, made = note["kai"]["steps"][:-2], note["kai"]["steps"][-2:]
+    assert made == ["字幕を焼いた本編を作った", "映像の地図を作った"]
+    assert len(auto) == 2 and all(x.startswith("AI が入れた: ") for x in auto)  # 公開日とタイトル
     guest = json.loads((f / "episode.json").read_text(encoding="utf-8"))["name_pops"][1]
     assert guest["at"] == 12.2 and "名前を呼び終えた後" in guest["at_note"]  # 指定に書き戻す（次の run も同じ）
     assert seen["spec"]["lock"] == str(f / "lock.json") and seen["spec"]["program"].endswith("美麗の書道対談.json")
@@ -862,9 +892,16 @@ def test_kaiは地図から選んだ色紙の端を見て詰めるか人に返�
         im = _paper_board()
         ImageDraw.Draw(im).ellipse((150, 520, 260, 600), fill=(222, 170, 140))
         return im
+
+    def hand(s, raw, at):
+        im = _paper_board()
+        ImageDraw.Draw(im).ellipse((60, 330, 340, 640), fill=(222, 170, 140))   # 字まで隠れている
+        return im
     got = kai._shikishi({}, {"segments": []}, "raw.mp4", "lock.json", band)
     assert got["crop"] == [0, 0, 382, 560] and "詰めた" in got["note"] and "problems" not in got
-    ng = kai._shikishi({}, {"segments": []}, "raw.mp4", "lock.json", finger)
+    ok = kai._shikishi({}, {"segments": []}, "raw.mp4", "lock.json", finger)
+    assert ok["clean"] and "指" in ok["note"] and "problems" not in ok   # 端の指だけなら消して使う
+    ng = kai._shikishi({}, {"segments": []}, "raw.mp4", "lock.json", hand)
     assert any("指" in x for x in ng["problems"])
 
 
@@ -932,6 +969,28 @@ def test_直した部分は音で場所を測ってコマに合わせて重ね�
     assert abs(patch.compare.probe(tmp_path / "新しい版.mp4")["duration"] - patch.compare.probe(final)["duration"]) < 0.1
 
 
+def test_直した所の区切りの間だけを作り直し_ほかは1コマも変えない(tmp_path):
+    """第1回は 38 秒を重ねるのに 44 分を全部作り直していた。"""
+    from backend.program_package import patch
+    raw = _moving(tmp_path / "元.mp4", 12)
+    final = tmp_path / "投稿用.mp4"      # 仕上げと同じ設定で書き出した版
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(raw), "-c:v", "libx264", "-preset", "medium", "-crf", "20",
+                    "-pix_fmt", "yuv420p", "-force_key_frames", "expr:gte(t,n_forced*2)", "-c:a", "copy", str(final)],
+                   check=True)
+    clips = [{"file": str(_fixed(final, tmp_path / f"{at}.mp4", at, 1.0)), "at": at, "length": 1.0} for at in (2.5, 8.5)]
+    out = tmp_path / "新しい版.mp4"
+    assert patch.splice(final, clips, out) and patch.verify(final, out, clips) == []
+
+    def frames(path):
+        r = subprocess.run(["ffmpeg", "-v", "error", "-i", str(path), "-map", "0:v", "-f", "framemd5", "-"],
+                           capture_output=True, text=True, check=True).stdout
+        return [x.split(",")[-1].strip() for x in r.splitlines() if not x.startswith("#")]
+    a, b = frames(final), frames(out)
+    assert len(a) == len(b) == 360
+    same = [x == y for x, y in zip(a, b, strict=True)]
+    assert all(same[:60]) and all(same[120:240]) and all(same[300:]) and not any(same[75:105])
+
+
 def test_直した部分の場所が違えば確かめで止める(tmp_path):
     from backend.program_package import patch
     final = _moving(tmp_path / "投稿用.mp4", 12)
@@ -988,6 +1047,14 @@ def test_名場面は第1回の型の3つの枠から既定を選ぶ():
     assert r["cuts"] == [c[0]["cut"] for c in r["slots"].values()] and r["missing"] == []
 
 
+def test_見せる所が一言で終わる回は少し間があっても作品を掲げ終わるまで続ける():
+    from backend.program_package import highlights
+    seg = [{"start": 27.0, "end": 29.0, "text": "見せていただけますか？"}, {"start": 29.0, "end": 30.0, "text": "じゃーん"},
+           {"start": 30.8, "end": 33.2, "text": "書いて来ました"}, {"start": 35.4, "end": 36.0, "text": "はい"}]
+    (c,) = highlights.showing(seg, [{"body": [10.0, 27.0]}])
+    assert c["cut"] == [28.75, 33.45]  # 一言だけなら 1.5 秒で終わっていた
+
+
 def test_書きながら話した回は見せる言葉の直前を書いている所にする():
     from backend.program_package import highlights
     talk = [{"start": 250.0 + 4 * i, "end": 253.5 + 4 * i, "text": "ここは筆を立てて"} for i in range(12)]
@@ -1009,7 +1076,7 @@ def test_run_は名場面を字幕から決めて指定に書き戻す(tmp_path,
     assert spec["opening"]["cuts"] == [[149.75, 157.05], [294.5, 299.4], [302.95, 308.25]]
     assert spec["opening"]["title_seconds"] == 3.5 and set(spec["opening_candidates"]) == {"つかみ", "書いている所", "見せる所"}
     assert any(c.startswith("OP の名場面 3 つ") for c in note["kai"]["placed"])
-    assert note["post"]["file"] == "本編_貼り付け用.txt" and "post.title が書いていない" in note["post"]["problems"]
+    assert note["post"]["file"] == "本編_貼り付け用.txt" and "post.summary が書いていない" in note["post"]["problems"]
     assert (f / "out" / "本編_貼り付け用.txt").read_text(encoding="utf-8").startswith("■ タイトル\n")
 
 
@@ -1060,17 +1127,21 @@ def test_テロップを決めていなければ確認用を作らない(tmp_pat
     assert {c["id"]: c for c in note["checks"]}["telops"]["ok"]
 
 
-def test_run_はテロップの候補を指定に残して人に知らせる(tmp_path, monkeypatch):
+def test_run_はテロップの候補を指定に残し_決めるまで書き出さない(tmp_path, monkeypatch):
     from backend.program_package import kai, vision
     f = _kai_folder(tmp_path)
     _no_heads(monkeypatch)
-    note = kai.run(f, "v1", None, burn=lambda lock, raw, out: Path(out).write_bytes(b"b"),
-                   scan=lambda video, progress=False: {"version": vision.MAP_VERSION, "video": "body.mp4", "fps": 2.0,
-                                                       "frames": []},
-                   finish=lambda spec, out, version, **kw: {"checks": []})
     spec = json.loads((f / "episode.json").read_text(encoding="utf-8"))
-    assert [c["head"] for c in spec["telop_candidates"]] == ["青空"]
-    assert any(n.startswith("テロップの候補（青空）") for n in note["kai"]["notices"])
+    del spec["telops_none"]
+    (f / "episode.json").write_text(json.dumps(spec, ensure_ascii=False), encoding="utf-8")
+    made = []
+    with pytest.raises(kai.KaiError, match="テロップの候補（青空）"):
+        kai.run(f, "v1", None, burn=lambda lock, raw, out: Path(out).write_bytes(b"b"),
+                scan=lambda video, progress=False: {"version": vision.MAP_VERSION, "video": "body.mp4", "fps": 2.0,
+                                                    "frames": []},
+                finish=lambda spec, out, version, **kw: made.append(1) or {"checks": []})
+    spec = json.loads((f / "episode.json").read_text(encoding="utf-8"))
+    assert [c["head"] for c in spec["telop_candidates"]] == ["青空"] and not made
 
 
 # --- 概要欄の型（D17: 第1回の頭・紹介・プレゼント・音楽の表記を番組の型に） ---
@@ -1145,6 +1216,20 @@ SCRIPT = """美麗チャンネル 第3回 ゲスト資料
 
 生観 → 揮毫『継続』 →エンディング
 """
+
+
+def test_揮毫の門は昔話の書いてくださいで止まらず_理由を書いた所は通す(tmp_path):
+    from backend.program_package import kigou
+    segs = [{"start": 10, "end": 12, "text": "こうやって書いてくださいって言われて"},
+            {"start": 700, "end": 702, "text": "では書いていただきます"}, {"start": 720, "end": 721, "text": "はい"},
+            {"start": 740, "end": 742, "text": "書きました"}]
+    spans, unsure = kigou.find_spans(segs)
+    assert len(spans) == 1 and unsure == []
+    assert kigou.find_spans(segs[:1])[1]  # 揮毫の場面が1つも無ければ、これまでどおり人に聞く
+    (tmp_path / "lock.json").write_text(json.dumps({"ranges": [[0, 800]], "segments": segs}, ensure_ascii=False), encoding="utf-8")
+    spec = {"lock": str(tmp_path / "lock.json")}
+    assert not fin.kigou_check(spec)["ok"]
+    assert fin.kigou_check({**spec, "rules_ok": [{"check": "揮毫", "has": "「はい」", "why": "公開版と同じ"}]})["ok"]
 
 
 def test_台本からゲストと肩書きと揮毫の言葉を出す():
@@ -1332,3 +1417,231 @@ def test_ED_の指定は今回の言葉とプレゼントの二つの形():
     spec["ending"]["publish_date"] = "2027-01-17"
     es, need = kai.ending_spec(spec)
     assert need == [] and es["gift"]["deadline"] == "締切 1月31日（日）" and es["gift"]["how"] == kai.GIFT_HOW
+
+
+def test_repro_lists_when_and_where_the_remade_film_differs(tmp_path):
+    """見本と同じ版は違い無し。一部の絵・音・長さを変えた版は、いつ・どこが違うかを出す。"""
+    import subprocess
+
+    from backend.program_package import repro
+
+    def film(name, vf="null", af="anull", seconds=12):
+        out = tmp_path / name
+        subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i", "smptebars=s=640x360:r=30",
+                        "-f", "lavfi", "-i", "anoisesrc=seed=3:r=48000:a=0.3,aformat=channel_layouts=stereo",
+                        "-vf", vf, "-af", af, "-t", str(seconds), "-c:v", "libx264", "-pix_fmt", "yuv420p",
+                        "-c:a", "aac", str(out)], check=True, timeout=120)
+        return out
+
+    ref = film("ref.mp4")
+    same = repro.diff(film("same.mp4"), ref)
+    assert same["counts"] == {"幅の中": 0, "決めた変更": 0, "要確認": 0}
+    box = film("box.mp4", vf="drawbox=x=480:y=200:w=80:h=40:color=white:t=fill:enable='between(t,4,6)'")
+    r = repro.diff(box, ref)
+    assert len(r["picture"]) == 1 and r["picture"][0]["level"] == "要確認"
+    assert r["picture"][0]["where"] == "右の中ほど"
+    assert 3.5 <= r["picture"][0]["from"] <= 4.5 and 5.5 <= r["picture"][0]["to"] <= 6.5
+    # 字幕の帯: 板が片方にしか無い所は一覧に、絵の違いには数えない
+    light = "drawbox=x=0:y=280:w=640:h=80:color=white:t=fill,"
+    r = repro.diff(film("cap.mp4", vf=light + "drawbox=x=160:y=300:w=320:h=40:color=black:t=fill:enable='between(t,2,9)'"),
+                   film("nocap.mp4", vf=light + "drawbox=x=160:y=300:w=320:h=40:color=black:t=fill:enable='between(t,2,6)'"))
+    assert not r["picture"] and len(r["captions"]["missing"]) == 1
+    assert r["captions"]["missing"][0]["from"] >= 6 and r["captions"]["missing"][0]["level"] == "要確認"
+    quiet = repro.diff(film("quiet.mp4", af="volume=-6dB"), ref)
+    assert not quiet["picture"] and any(x["level"] == "要確認" for x in quiet["sound"])
+    short = repro.diff(film("short.mp4", seconds=11), ref)
+    assert [x["id"] for x in short["numbers"] if x["level"] == "要確認"] == ["duration"]
+    # 同じ形が数画素ずれただけの所は、升の差が大きくても幅の中（書き直した見出しの字の間）
+    lines = "drawbox=color=white:t=fill,drawgrid=x={}:y=0:w=26:h=34:t=2:color=black,drawbox=color=white:t=46"
+    r = repro.diff(film("grid1.mp4", vf=lines.format(4)), film("grid2.mp4", vf=lines.format(6)))
+    assert r["picture"] and r["picture"][0]["worst"] > repro.NEAR and r["picture"][0]["level"] == "幅の中"
+
+
+def test_repro_known_changes_need_a_reason_and_never_cover_the_sound():
+    """決めて変えた所は理由つきで書いた区切りだけ「決めた変更」になる。ほかの区切りと幅の中はそのまま。"""
+    from backend.program_package import repro
+    pic = [{"part": "ED", "level": "要確認"}, {"part": "本編", "level": "要確認"}, {"part": "ED", "level": "幅の中"}]
+    band = {"look": {"level": "要確認"}, "missing": []}
+    repro.decided([{"part": "ED", "why": "新しいひな形"}, {"look": True, "why": "書体を替えた"}], pic, band)
+    assert [x["level"] for x in pic] == ["決めた変更", "要確認", "幅の中"]
+    assert band["look"] == {"level": "決めた変更", "why": "書体を替えた"}
+    for bad in ({"part": "ED"}, {"why": "全部"}):
+        with pytest.raises(ValueError):
+            repro.decided([bad], pic, band)
+
+
+def test_peek_finds_what_changed_and_where_without_rendering():
+    """前の版と今の指定・固定の違いを本編の秒で出す。区間が変わっても同じ場面どうしを比べる。"""
+    from backend.program_package import peek
+    old = {"spec": {"telops": [{"at": 30.0, "head": "剣閃"}], "opening": {"cuts": [[1, 2]]}},
+           "chapters": "0:00 はじめ\n0:40 次の話\n", "ranges": [[0, 20], [30, 80]],
+           "segments": [{"start": 5, "end": 7, "text": "手帳"}, {"start": 25, "end": 27, "text": "そのまま"}]}
+    same = json.loads(json.dumps(old))
+    assert peek.changes(old, same) == ([], [])
+    new = json.loads(json.dumps(old))
+    new["segments"][0]["text"] = "揮毫"
+    new["spec"]["telops"][0]["at"] = 31.0
+    new["spec"]["opening"]["cuts"] = [[3, 4]]
+    got, whole = peek.changes(old, new)
+    assert [c["at"] for c in got] == [5.0, 5.0, 30.0, 31.0] and whole == ["opening"]
+    assert [(w["from"], w["to"]) for w in peek.windows(got)] == [(3.0, 9.0), (28.0, 38.0)]
+    # 2つ目の区間を 5 秒遅く始めた: 切れ目だけが違い、後ろの同じ字幕は違いに数えない
+    cut = json.loads(json.dumps(old))
+    cut["ranges"] = [[0, 20], [35, 80]]
+    cut["segments"][1].update(start=20, end=22)
+    cut["spec"]["telops"][0]["at"] = 25.0
+    cut["chapters"] = "0:00 はじめ\n0:35 次の話\n"
+    got, _ = peek.changes(old, cut)
+    assert {c["what"] for c in got} >= {"カット"}
+    assert not any(c["what"].startswith(("字幕", "テロップ", "章")) for c in got)
+    assert peek.pieces(18, 23, cut["ranges"]) == [(18, 20), (35, 38)]
+
+
+def test_peek_draws_only_the_window_with_captions_and_decorations(tmp_path, monkeypatch):
+    """切れ目をまたぐ数秒だけを作り、長さが合い、その間のテロップが重なる。"""
+    import subprocess
+
+    from PIL import ImageFont
+
+    from backend.program_package import compare, peek, thumbnail
+    monkeypatch.setattr(thumbnail, "font", lambda key, size: ImageFont.load_default(size))  # 書体は CI に無い
+    raw = tmp_path / "raw.mp4"
+    subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i", "color=gray:s=1280x720:r=30",
+                    "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-t", "20", "-c:v", "libx264", "-pix_fmt",
+                    "yuv420p", "-c:a", "aac", str(raw)], check=True, timeout=120)
+    (tmp_path / "c.txt").write_text("0:00 はじめ\n0:40 次\n1:20 終わり\n", encoding="utf-8")
+    spec = {"raw": str(raw), "package": str(tmp_path / "c.txt"), "chapters_skip": ["はじめ"],
+            "telops": [{"at": 6.0, "head": "剣閃", "body": "筆文字の書体"}]}
+    lock = {"ranges": [[0, 5], [8, 20]], "segments": [{"start": 4.5, "end": 6.5, "text": "こんにちは"}]}
+
+    def lit(p, t):
+        r = subprocess.run(["ffmpeg", "-v", "error", "-ss", str(t), "-i", str(p), "-frames:v", "1", "-vf",
+                            "format=gray", "-f", "rawvideo", "-"], capture_output=True, check=True).stdout
+        return max(r) - min(r)
+
+    p = peek.clip(spec, lock, 3.0, 9.0, tmp_path / "w.mp4")
+    got = compare.probe(p)
+    assert (got["width"], got["height"]) == (640, 360) and abs(got["duration"] - 6.0) < 0.1
+    assert lit(p, 0.5) < 30      # 字幕もテロップも出ていない
+    assert lit(p, 2.5) > 100     # 字幕
+    assert lit(p, 5.0) > 100     # テロップだけ（字幕は 6.5 秒まで）
+
+
+# --- 書き出しの途中の点検（qc_rules を kai run につなぐ） ---
+
+def test_本編の点検の警告は直すか理由を書くまで先へ進めない(tmp_path, monkeypatch, rules):
+    from backend.program_package import compare, kai, qc_rules
+    f = _kai_folder(tmp_path)
+    (f / "body.mp4").write_bytes(b"b")
+    lock = json.loads((f / "lock.json").read_text(encoding="utf-8"))
+    looked = []
+    monkeypatch.setattr(compare, "pcm", lambda *a, **k: None)
+    monkeypatch.setattr(qc_rules, "CHECKS", {"声の途中のカット": lambda m: ["1:00 切れている", "2:00 切れている"],
+                                             "映像": lambda m: looked.append(1) or []})
+    spec = kai.resolve(json.loads((f / "episode.json").read_text(encoding="utf-8")), f)
+
+    found, left = rules(f, spec, lock)
+    assert len(found) == len(left) == 2
+    # 理由は1つずつ。片方の理由で、もう片方は通らない
+    spec["rules_ok"] = [{"check": "声の途中のカット", "has": "1:00", "why": "公開版で確かめた"}]
+    found, left = rules(f, spec, lock)
+    assert [x["why"] for x in found] == ["公開版で確かめた", ""] and len(left) == 1 and "2:00" in left[0]
+    assert json.loads((f / "out" / kai.RULES_NAME).read_text(encoding="utf-8")) == found
+    assert looked == [1]  # 映像は、本編を焼き直すまで見直さない
+    spec["rules_ok"] = [{"check": "声の途中のカット", "why": "全部よい"}]
+    with pytest.raises(kai.KaiError, match="has"):
+        rules(f, spec, lock)
+
+
+def test_撮影で決まる映りは止めずに次の撮影へ残す(tmp_path, monkeypatch, rules):
+    """編集で直せない構図は理由を書かせない。明るさのように編集で直せる映りは、これまでどおり止める。"""
+    from backend.program_package import compare, kai, qc_rules
+    f = _kai_folder(tmp_path)
+    (f / "body.mp4").write_bytes(b"b")
+    monkeypatch.setattr(compare, "pcm", lambda *a, **k: None)
+    monkeypatch.setattr(qc_rules, "CHECKS", {"顔の映り": lambda m: ["0:15〜1:00 左の人: 頭の上が空きすぎている",
+                                                                "0:15〜1:00 左の人: 顔が背景より暗い（逆光）"]})
+    spec = kai.resolve(json.loads((f / "episode.json").read_text(encoding="utf-8")), f)
+    found, left = rules(f, spec, json.loads((f / "lock.json").read_text(encoding="utf-8")))
+    assert [x["why"] for x in found] == [kai.SHOT_WHY, ""]
+    assert len(left) == 1 and "逆光" in left[0]
+
+
+def test_点検の警告が残れば仕上げに進まない(tmp_path, monkeypatch):
+    from backend.program_package import kai
+    f = _kai_folder(tmp_path)
+    _no_heads(monkeypatch)
+    monkeypatch.setattr(kai, "_rules", lambda folder, spec, lock: ([], ["声の途中のカット: 1:00"]))
+    with pytest.raises(kai.KaiError, match="声の途中のカット"):
+        _ed_run(f, {})
+
+
+def test_公開日とタイトルが空ならAIが1つ入れ_人が書いた物は変えない():
+    from datetime import date
+
+    from backend.program_package import kai
+    program = json.loads((kai.ROOT / kai.PROGRAM).read_text(encoding="utf-8"))
+    spec = kai.init("20270110_山田太郎", "第3回", "山田太郎", ["市立病院 院長"], "院長")
+    spec["post"]["word"] = "一期一会"
+    said = kai.choose(spec, program, date(2027, 1, 12))
+    assert spec["ending"]["publish_date"] == "2027-01-24"  # 7日後（火）の次の日曜
+    assert spec["post"]["title"] == "院長・山田太郎先生が大切にしている言葉「一期一会」" and len(said) == 2
+    spec["post"]["title"] = "人が書いた題"
+    assert kai.choose(spec, program, date(2027, 5, 1)) == []
+    assert spec["ending"]["publish_date"] == "2027-01-24" and spec["post"]["title"] == "人が書いた題"
+
+
+def test_公開前の点検は公開日とタイトルとサムネの食い違いを見つける(tmp_path):
+    from datetime import datetime
+
+    from PIL import Image
+
+    from backend.program_package import compare, kai
+    program = json.loads((kai.ROOT / kai.PROGRAM).read_text(encoding="utf-8"))
+    spec = kai.init("20270110_山田太郎", "第3回", "山田太郎", ["市立病院 院長"], "院長")
+    spec["ending"]["publish_date"] = "2027-01-24"
+    good, small = tmp_path / "a.png", tmp_path / "b.png"
+    Image.new("RGB", (1280, 720)).save(good)
+    Image.new("RGB", (640, 360)).save(small)
+
+    def ng(title, at, thumb, others=None):
+        return {x["id"] for x in compare.failed(
+            compare.release(title, datetime.fromisoformat(at), thumb, spec, program, others))}
+
+    title = "山田 太郎先生と語る【美麗の書道対談 #3】"
+    assert ng(title, "2027-01-24T20:00", good) == set()
+    assert ng("山田次郎先生と語る【美麗の書道対談 #2】", "2027-01-24T20:00", good) == {"title_guest", "title_number"}
+    assert ng(title, "2027-01-25T21:00", small, {"第2回": title}) == {"date", "date_rule", "thumb_size", "title_new"}
+    assert ng(title, "2027-01-24T20:00", None) == {"thumb"}
+
+
+def test_聞き違いと揮毫のカットは書き出す前に止める(tmp_path, monkeypatch, rules):
+    """第2回 v1 は「揮毫を」が「手帳を」のまま、書いている途中に 5 秒のカットがあるまま 1080p で書き出した。"""
+    from backend.program_package import compare, kai, qc_rules
+    f = _kai_folder(tmp_path)
+    (f / "body.mp4").write_bytes(b"b")
+    monkeypatch.setattr(compare, "pcm", lambda *a, **k: None)
+    monkeypatch.setattr(qc_rules, "CHECKS", {})
+    monkeypatch.setattr(kai, "script_of", lambda folder: {"terms": ["揮毫"]})
+    lock = {"ranges": [[0.0, 130.0], [135.0, 300.0]], "segments": [
+        {"start": 100.0, "end": 104.0, "text": "手帳を書いていただきたいと思います"},
+        {"start": 160.0, "end": 163.0, "text": "恥ずかしいですけども　書きました"}]}
+    (f / "lock.json").write_text(json.dumps(lock, ensure_ascii=False), encoding="utf-8")
+    spec = kai.resolve(json.loads((f / "episode.json").read_text(encoding="utf-8")), f)
+    found, left = rules(f, spec, lock)
+    assert {x["check"] for x in found} == {"揮毫", "台本の言葉"} and len(left) == len(found)
+
+
+def test_字幕のずれを測れなければ合格にしない(tmp_path, monkeypatch):
+    """第2回は話しっぱなしで一か所も測れないまま、ずれの門が合格になっていた（2026-12-23）。"""
+    from backend.program_package import compare, qc_rules, sync
+    lock = tmp_path / "lock.json"
+    lock.write_text(json.dumps({"ranges": [[0, 100]], "segments": []}), encoding="utf-8")
+    spec = {"source": "body.mp4", "lock": str(lock)}
+    monkeypatch.setattr(sync, "check", lambda *a: {"ok": True, "detail": "", "rows": [{"measured": False}]})
+    monkeypatch.setattr(compare, "pcm", lambda *a, **k: None)
+    monkeypatch.setattr(qc_rules, "caption_sync", lambda m: [])
+    monkeypatch.setattr(qc_rules, "onset_lags", lambda m: [(0.0, None)])
+    assert not fin.sync_check(spec)["ok"]
+    monkeypatch.setattr(qc_rules, "onset_lags", lambda m: [(0.0, 0.02), (50.0, None)])
+    assert fin.sync_check(spec)["ok"]

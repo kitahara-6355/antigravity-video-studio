@@ -433,69 +433,50 @@
       {
         "id": "D-36",
         "title": "ディスク空き不足で早期終了すると、失敗の原因が実行記録に残らない",
-        "status": "open",
+        "status": "resolved",
         "priority": "P2",
         "axis": "pipeline_e2e",
         "created": "2026-09-19",
         "detail": "_check_disk_space を 0.5GB にすると、記録は status: failed / stages: [] / failed_stages: [] / all_features_active: true になり、--resume は『失敗した工程はありません（status=failed）』と出して exit 0 を返す。原因は API の戻り値にしか渡らない（pipeline_coordinator.py 612-617 行・863-878 行）。成果物ゲートは status=failed で落とすので C1c は無事。HANDOVER_20260827 §5 の積み残しで、正典にも limits にも入っていなかった",
         "found_by": "R1.5 29周目の gate-verifier（2026-09-19）",
-        "note": "うっかり型（verification_policy の分類）",
-        "triage_2026_11": {
-          "lane": "Opus",
-          "when": "2026-11-17 以降",
-          "note": "うっかり型の穴（原因と行番号が特定済み）",
-          "date": "2026-11-10"
-        }
+        "note": "うっかり型（verification_policy の分類） ／ 2026-12-23 解消（PR #159）: 空き容量不足（disk_check）と提案の書き込み失敗（proposal）を落ちた工程として記録し、--resume は落ちた工程が無くても状態が失敗なら exit 1 を返す",
+        "resolved_date": "2026-12-23"
       },
       {
         "id": "D-37",
         "title": "最終レンダリングだけ事前フック（ガバナンス）を通らない",
-        "status": "open",
+        "status": "resolved",
         "priority": "P2",
         "axis": "pipeline_e2e",
         "created": "2026-09-19",
         "detail": "render_final を禁じるガバナンスが無視される（pipeline_coordinator.py 1011-1042 行）。工程は実際に走るので C1b の『成功に数えない』には反しない。中間ゲートからの積み残し",
         "found_by": "R1.5 29周目の gate-verifier（2026-09-19）",
-        "note": "うっかり型",
-        "triage_2026_11": {
-          "lane": "Opus",
-          "when": "2026-11-17 以降",
-          "note": "うっかり型の穴（原因と行番号が特定済み）",
-          "date": "2026-11-10"
-        }
+        "note": "うっかり型 ／ 2026-12-23 解消（PR #159）: 書き出しも _init_harness と事前フックを通す。断られたら書き出さず、落ちた工程として残す",
+        "resolved_date": "2026-12-23"
       },
       {
         "id": "D-38",
         "title": "成果物ゲート（--gate）が、model 欄に入った段の名前を検出しない",
-        "status": "open",
+        "status": "resolved",
         "priority": "P3",
         "axis": "pipeline_e2e",
         "created": "2026-09-19",
         "detail": "最新の記録の写しで proofread の model を 'standard' に書き換えても findings は 0。いま記録に実モデル ID が残るのは、記録器が model_policy.resolve() を通るから（C2 のテストが間接的に守っている）",
         "found_by": "R1.5 29周目の gate-verifier（2026-09-19）",
-        "note": "うっかり型",
-        "triage_2026_11": {
-          "lane": "Opus",
-          "when": "2026-11-17 以降",
-          "note": "うっかり型の穴（原因と行番号が特定済み）",
-          "date": "2026-11-10"
-        }
+        "note": "うっかり型 ／ 2026-12-23 解消（PR #159）: artifact_gate の model_is_tier が、段の名前のままの model を落とす",
+        "resolved_date": "2026-12-23"
       },
       {
         "id": "D-40",
         "title": "Evaluator-Optimizer が毎回 TypeError で落ち、ログを出さずに握りつぶされている",
-        "status": "open",
+        "status": "resolved",
         "priority": "P2",
         "axis": "quality_auto_improve",
         "created": "2026-09-19",
         "detail": "accessibility の点数が None（quality_gate_plugins.py 1370 行）のため、evaluator_optimizer.py 228 行の score < 70 が TypeError になり、pipeline_coordinator.py 1075 行が握りつぶす。output/runs の4件すべての traceback に出ている。初回コミットからで、退行ではない",
         "found_by": "R1.5 29周目の gate-verifier（2026-09-19）・範囲外",
-        "triage_2026_11": {
-          "lane": "Opus",
-          "when": "2026-11-17 以降",
-          "note": "うっかり型の穴（原因と行番号が特定済み）",
-          "date": "2026-11-10"
-        }
+        "resolved_date": "2026-12-23",
+        "note": "2026-12-23 解消（PR #159）: 未計測（None）の点を比べない。本線で使う直しは字幕の当て直し（MAINLINE_IMPROVEMENTS）だけに絞り、落ちたときは記録に出す。残りの操作（無地のサムネ・短い字幕を消す・音の正規化・題の作り直し）は、それぞれ直してから本線に入れる"
       },
       {
         "id": "D-41",
@@ -616,19 +597,14 @@
       {
         "id": "D-49",
         "title": "model_governance.call() が raw client を使い、cost_guard の guard_before/after と台帳を通らない",
-        "status": "open",
+        "status": "resolved",
         "priority": "P2",
         "axis": "pipeline_e2e",
         "created": "2026-09-26",
         "detail": "`quality_gate_ai`（品質ゲートの AIRuleCheck）が使う `model_governance.call()` は `GovernedModelsProxy` ではなく raw client で呼ぶため、cost_guard の予算チェックと台帳の行（課金・降格）が出ない。いま品質ゲートは `local:rule-based` 宣言なので R2-C5 には効かないが、AI を効かせた時点で (1) 課金の絞り口の外になる（憲法第3条・CLAUDE.md『本番の全モジュールは gemini_client_factory を通る』に反する）、(2) 実行記録が「未検証」と誤表示する。塞ぎ方: `call()` の呼び出しを proxy 経由にするか、`guard_before/after` を `call()` にも入れる",
         "found_by": "R2-C5 gate-verifier 2周目（2026-09-26）",
-        "note": "うっかり型。R2 の後（M2 の品質ゲート整備）で塞ぐ",
-        "triage_2026_11": {
-          "lane": "Opus",
-          "when": "2026-11-17 以降",
-          "note": "うっかり型の穴（原因と行番号が特定済み）",
-          "date": "2026-11-10"
-        }
+        "note": "うっかり型。R2 の後（M2 の品質ゲート整備）で塞ぐ ／ 2026-12-23 解消（PR #159）: call() も guard_before / guard_after を通す",
+        "resolved_date": "2026-12-23"
       }
     ],
     "structural": [
@@ -880,61 +856,101 @@
         "id": "R2.5-C1",
         "met": true,
         "verify": "python -m backend.revenue.approval_gate --gate",
-        "condition": "raw 4本を結合した素材（約18分）から、**承認済みの完成品**が置き場に出る（`--gate` exit 0）。人が見て『見せられる』と言える",
+        "condition": "raw 4本を結合した素材（約43分）から、**承認済みの完成品**が置き場に出る（`--gate` exit 0）。人が見て『見せられる』と言える",
         "rejudged_2026_11": {
           "date": "2026-11-10",
           "judgement": "達成（北原さんの目視）",
           "evidence": "v61（2026-10-20）と v62 ロゴなし（2026-10-23）の確認用360pが Drive の 40_完成 に置かれ、北原さんが目視OK（qc_ledger.json・md5 つき）。承認した編集は edit_lock で固定済み",
           "remaining": "`approval_gate --gate` は今回のクラウドでは走らせていない（実行記録 output/runs は git の外）。番組化の道具（仕上げ・Shorts・サムネ）の出力は承認の門を通っていない → V2（D-16・D-48）で門に通す ／ 2026-11-12 の V2 で番組化の承認の門（program_gate.py）ができ、D-16・D-48 は resolved。門を通した実物での確認は次の監査で"
-        }
+        },
+        "rejudged_2026_12": {
+          "date": "2026-12-23",
+          "judgement": "達成（変わらず）",
+          "evidence": "第1回を公開した（2026-11-28・v72・https://youtu.be/ewgmcL0LtdI）。1080p、門と人の目視を通った版",
+          "remaining": "無し",
+          "condition_changed": "条件文を改めた（2026-12-23 北原さん承認・決定 0027）"
+        },
+        "condition_before_2026_12_23": "raw 4本を結合した素材（約18分）から、**承認済みの完成品**が置き場に出る（`--gate` exit 0）。人が見て『見せられる』と言える"
       },
       {
         "id": "R2.5-C2",
         "met": false,
-        "verify": "python -m backend.revenue.approval_gate --trace <run_id>",
-        "condition": "品質ゲートが **90 以上で合格**して production で書き出される（safe ではない）。未実装機能の固定減点は `feature_gaps` の `gate_checks` で除外し、**除外した事実を品質サイドカーに残す**",
+        "verify": "python -m backend.program_package.repro <作った版> <公開版> --spec <episode.json>",
+        "condition": "**`kai run` の門を全部通った版が 1080p で書き出され、第1回の公開版と照らした「要確認」が 0 件になる**（`repro` が exit 0）。見本の後に決めて変えた所は、理由つきで `repro_known` に書いた物だけを除く",
         "rejudged_2026_11": {
           "date": "2026-11-10",
           "judgement": "一部（点は届いた。書き出しモードとサイドカーは未確認）",
           "evidence": "61回目とその作り直しの品質は 91 点（スキル interview-edit 手順6）",
           "remaining": "production で書き出されたか（safe でないか）と、除外した固定減点が品質サイドカーに残るかは確かめていない。ループが最終書き出しの後に回る件（D-41）と書き出しモード（D-47）が残る → V2 ／ 2026-11-12 の V2 で D-41（9月に修正済みと確認）・D-47（render_mode を読む）は resolved。production の実走記録での確認は次の監査で"
-        }
+        },
+        "rejudged_2026_12": {
+          "date": "2026-12-23",
+          "judgement": "条件に届いた記録あり（別の目の判定はまだ）",
+          "evidence": "第1回を raw から kai run で通し、公開版 v72 と全編 43.6 分を照らして 要確認 0（repro が exit 0・幅の中 25・決めた変更 3＝ED のひな形・お知らせ・字幕の書体）。1080p・品質ゲート合格（2026-12-23）",
+          "remaining": "門のうち「頭と縁」は、公開版と同じ置き方の2か所に理由を書いて通した。作った側とは別の目（gate-verifier）での判定",
+          "condition_changed": "条件文を改めた（2026-12-23 北原さん承認・決定 0027）"
+        },
+        "condition_before_2026_12_23": "品質ゲートが **90 以上で合格**して production で書き出される（safe ではない）。未実装機能の固定減点は `feature_gaps` の `gate_checks` で除外し、**除外した事実を品質サイドカーに残す**"
       },
       {
         "id": "R2.5-C3",
         "met": false,
-        "verify": "python -m backend.revenue.artifact_gate --ai-effect",
-        "condition": "AI が編集に効いている（AI あり／なしの完成品の指紋が違い、差分が字幕とカットに出る）",
+        "verify": "未実装（回ごとの違いの数を数える道具を作る）",
+        "condition": "**AI の字幕の案と、人が承認した字幕の違いの数が回ごとに記録され、前の回より減る**",
         "rejudged_2026_11": {
           "date": "2026-11-10",
           "judgement": "一部（字幕とカットに AI の出力が入っている。AI あり／なしの指紋の比較は未実行）",
           "evidence": "Gemini の文字起こし・校閲の控え（_gemini_*・_proofread_*）から字幕が作られ、台帳の有無で版を比べた（job の zero／ledger）",
           "remaining": "`artifact_gate --ai-effect` で AI あり／なしの完成品を比べた記録が無い → 11/17 以降 Opus"
-        }
+        },
+        "rejudged_2026_12": {
+          "date": "2026-12-23",
+          "judgement": "一部（変わらず）",
+          "evidence": "第1回・第2回とも字幕の文字起こしと校閲は Gemini の控えから作った",
+          "remaining": "artifact_gate --ai-effect で AI あり／なしを比べた記録はまだ無い",
+          "condition_changed": "条件文を改めた（2026-12-23 北原さん承認・決定 0027）"
+        },
+        "condition_before_2026_12_23": "AI が編集に効いている（AI あり／なしの完成品の指紋が違い、差分が字幕とカットに出る）"
       },
       {
         "id": "R2.5-C4",
         "met": false,
         "verify": "python -m backend.revenue.transcribe_check --gate",
-        "condition": "文字起こしが **Gemini 音声入力**で通り、Whisper との一致率（WER）が記録に残る。基準を下回ったら Whisper に切り替わる（切り替えの事実が記録に残る）",
+        "condition": "文字起こしが **Gemini 音声入力**で通り、**2つ目の聞き取り（手元の音声認識）と食い違う字幕に印が付き、印の数が記録に残る。Gemini が使えないときは2つ目で起こせる**",
         "rejudged_2026_11": {
           "date": "2026-11-10",
           "judgement": "一部（主は Gemini 音声入力で通った。WER の記録と切り替えは未実装）",
           "evidence": "本線を `--transcriber gemini` で走らせて完成（interview-edit）。ほかの聞き取りと食い違う字幕に印を付ける（review_flags の flag_with_readings）",
           "remaining": "判定コマンド `backend.revenue.transcribe_check` がまだ無い。Whisper との一致率の記録と、基準割れでの切り替えも無い → 11/17 以降 Opus"
-        }
+        },
+        "rejudged_2026_12": {
+          "date": "2026-12-23",
+          "judgement": "一部（変わらず）",
+          "evidence": "第2回の字幕の確かめに、手元の音声認識（sherpa-onnx・ReazonSpeech）を2つ目の聞き取りとして使い、食い違う字幕に印を付けた",
+          "remaining": "判定コマンド transcribe_check はまだ無い。2つ目の聞き取りが Whisper でなくなったので、条件文の案を出した",
+          "condition_changed": "条件文を改めた（2026-12-23 北原さん承認・決定 0027）"
+        },
+        "condition_before_2026_12_23": "文字起こしが **Gemini 音声入力**で通り、Whisper との一致率（WER）が記録に残る。基準を下回ったら Whisper に切り替わる（切り替えの事実が記録に残る）"
       },
       {
         "id": "R2.5-C5",
         "met": false,
         "verify": "python -m backend.verify_account --projects",
-        "condition": "**クラウドのセッションだけで** C1〜C4 が再現する（素材は GCS 等の読み口、実キーは環境シークレット。raw は読み取り専用）",
+        "condition": "**クラウドのセッションだけで** C1〜C4 が再現する（素材は法人の Google Drive の読み取り専用、実キーは環境シークレット）",
         "rejudged_2026_11": {
           "date": "2026-11-10",
           "judgement": "一部（C1 の道はクラウドだけで再現した。C2〜C4 が未達なので全体は未達）",
           "evidence": "raw を Drive から読み取り専用で取り（backend/raw_source.py）、クラウドの作業場で書き出して確認用ファイルを置いた（interview-edit・out は /mnt/project-files）",
           "remaining": "C2〜C4 が満ちた後に、同じくクラウドだけで通ることを確かめる"
-        }
+        },
+        "rejudged_2026_12": {
+          "date": "2026-12-23",
+          "judgement": "一部（C1 は達成・全体は未達）",
+          "evidence": "2026-12-17 に第2回の本編 1080p を、PC を使わずクラウドだけで書き出した（raw 6本 → 品質ゲート合格・約40分）",
+          "remaining": "C2〜C4 が満ちていない。第1回を raw から通して作り、公開版と照らす確かめを進めている（backend/program_package/repro.py）",
+          "condition_changed": "条件文を改めた（2026-12-23 北原さん承認・決定 0027）"
+        },
+        "condition_before_2026_12_23": "**クラウドのセッションだけで** C1〜C4 が再現する（素材は GCS 等の読み口、実キーは環境シークレット。raw は読み取り専用）"
       }
     ],
     "condition_notes": [
@@ -1742,7 +1758,7 @@
         "why": "収益化は外部の実績で決まる。**測っていない状態で走り続けない。** 期限（2027-02-01）に対する必要ペースが出れば、以降の判断が数字でできる",
         "budget_jpy": 0,
         "budget_note": "YouTube Data API / Analytics API は無料枠。Gemini は使わない想定",
-        "status": "blocked_by_R2.5",
+        "status": "in_parallel_with_R2.5",
         "exit_criteria": [
           {
             "id": "R3-C1",
@@ -1781,7 +1797,7 @@
         "gates": [
           "G3"
         ],
-        "note": "**投稿の自動化は R5 に移した**（2026-08-26 ユーザー決定）。収益化に必要なのは『動画が投稿されること』であって『システムが投稿すること』ではないので、当面は手動で投稿する。R3 に残るのは YouTube Data API の**読み取りだけ**（チャンネル統計）。OAuth + resumable upload の塊が丸ごと後ろに回る ／ 2026-09-26: 計画書の M3（C1〜C4）と M4（C5・D-48・見出し）に対応。G4 の到達確率を初回の pace で実数にする（見直し点 V2）",
+        "note": "**投稿の自動化は R5 に移した**（2026-08-26 ユーザー決定）。収益化に必要なのは『動画が投稿されること』であって『システムが投稿すること』ではないので、当面は手動で投稿する。R3 に残るのは YouTube Data API の**読み取りだけ**（チャンネル統計）。OAuth + resumable upload の塊が丸ごと後ろに回る ／ 2026-09-26: 計画書の M3（C1〜C4）と M4（C5・D-48・見出し）に対応。G4 の到達確率を初回の pace で実数にする（見直し点 V2） ／ 2026-12-23: R2.5 と並べて進めてよい（北原さん承認・決定 0027）",
         "assumptions": [
           "YouTube Data API の読み取りだけで G3 が満たせる（投稿は手動）",
           "`admin_channel_router` の現在の実装は**固定値を返す偽物**なので、土台にならない（確認済み）"
@@ -1866,61 +1882,101 @@
             "id": "R2.5-C1",
             "met": true,
             "verify": "python -m backend.revenue.approval_gate --gate",
-            "condition": "raw 4本を結合した素材（約18分）から、**承認済みの完成品**が置き場に出る（`--gate` exit 0）。人が見て『見せられる』と言える",
+            "condition": "raw 4本を結合した素材（約43分）から、**承認済みの完成品**が置き場に出る（`--gate` exit 0）。人が見て『見せられる』と言える",
             "rejudged_2026_11": {
               "date": "2026-11-10",
               "judgement": "達成（北原さんの目視）",
               "evidence": "v61（2026-10-20）と v62 ロゴなし（2026-10-23）の確認用360pが Drive の 40_完成 に置かれ、北原さんが目視OK（qc_ledger.json・md5 つき）。承認した編集は edit_lock で固定済み",
               "remaining": "`approval_gate --gate` は今回のクラウドでは走らせていない（実行記録 output/runs は git の外）。番組化の道具（仕上げ・Shorts・サムネ）の出力は承認の門を通っていない → V2（D-16・D-48）で門に通す ／ 2026-11-12 の V2 で番組化の承認の門（program_gate.py）ができ、D-16・D-48 は resolved。門を通した実物での確認は次の監査で"
-            }
+            },
+            "rejudged_2026_12": {
+              "date": "2026-12-23",
+              "judgement": "達成（変わらず）",
+              "evidence": "第1回を公開した（2026-11-28・v72・https://youtu.be/ewgmcL0LtdI）。1080p、門と人の目視を通った版",
+              "remaining": "無し",
+              "condition_changed": "条件文を改めた（2026-12-23 北原さん承認・決定 0027）"
+            },
+            "condition_before_2026_12_23": "raw 4本を結合した素材（約18分）から、**承認済みの完成品**が置き場に出る（`--gate` exit 0）。人が見て『見せられる』と言える"
           },
           {
             "id": "R2.5-C2",
             "met": false,
-            "verify": "python -m backend.revenue.approval_gate --trace <run_id>",
-            "condition": "品質ゲートが **90 以上で合格**して production で書き出される（safe ではない）。未実装機能の固定減点は `feature_gaps` の `gate_checks` で除外し、**除外した事実を品質サイドカーに残す**",
+            "verify": "python -m backend.program_package.repro <作った版> <公開版> --spec <episode.json>",
+            "condition": "**`kai run` の門を全部通った版が 1080p で書き出され、第1回の公開版と照らした「要確認」が 0 件になる**（`repro` が exit 0）。見本の後に決めて変えた所は、理由つきで `repro_known` に書いた物だけを除く",
             "rejudged_2026_11": {
               "date": "2026-11-10",
               "judgement": "一部（点は届いた。書き出しモードとサイドカーは未確認）",
               "evidence": "61回目とその作り直しの品質は 91 点（スキル interview-edit 手順6）",
               "remaining": "production で書き出されたか（safe でないか）と、除外した固定減点が品質サイドカーに残るかは確かめていない。ループが最終書き出しの後に回る件（D-41）と書き出しモード（D-47）が残る → V2 ／ 2026-11-12 の V2 で D-41（9月に修正済みと確認）・D-47（render_mode を読む）は resolved。production の実走記録での確認は次の監査で"
-            }
+            },
+            "rejudged_2026_12": {
+              "date": "2026-12-23",
+              "judgement": "条件に届いた記録あり（別の目の判定はまだ）",
+              "evidence": "第1回を raw から kai run で通し、公開版 v72 と全編 43.6 分を照らして 要確認 0（repro が exit 0・幅の中 25・決めた変更 3＝ED のひな形・お知らせ・字幕の書体）。1080p・品質ゲート合格（2026-12-23）",
+              "remaining": "門のうち「頭と縁」は、公開版と同じ置き方の2か所に理由を書いて通した。作った側とは別の目（gate-verifier）での判定",
+              "condition_changed": "条件文を改めた（2026-12-23 北原さん承認・決定 0027）"
+            },
+            "condition_before_2026_12_23": "品質ゲートが **90 以上で合格**して production で書き出される（safe ではない）。未実装機能の固定減点は `feature_gaps` の `gate_checks` で除外し、**除外した事実を品質サイドカーに残す**"
           },
           {
             "id": "R2.5-C3",
             "met": false,
-            "verify": "python -m backend.revenue.artifact_gate --ai-effect",
-            "condition": "AI が編集に効いている（AI あり／なしの完成品の指紋が違い、差分が字幕とカットに出る）",
+            "verify": "未実装（回ごとの違いの数を数える道具を作る）",
+            "condition": "**AI の字幕の案と、人が承認した字幕の違いの数が回ごとに記録され、前の回より減る**",
             "rejudged_2026_11": {
               "date": "2026-11-10",
               "judgement": "一部（字幕とカットに AI の出力が入っている。AI あり／なしの指紋の比較は未実行）",
               "evidence": "Gemini の文字起こし・校閲の控え（_gemini_*・_proofread_*）から字幕が作られ、台帳の有無で版を比べた（job の zero／ledger）",
               "remaining": "`artifact_gate --ai-effect` で AI あり／なしの完成品を比べた記録が無い → 11/17 以降 Opus"
-            }
+            },
+            "rejudged_2026_12": {
+              "date": "2026-12-23",
+              "judgement": "一部（変わらず）",
+              "evidence": "第1回・第2回とも字幕の文字起こしと校閲は Gemini の控えから作った",
+              "remaining": "artifact_gate --ai-effect で AI あり／なしを比べた記録はまだ無い",
+              "condition_changed": "条件文を改めた（2026-12-23 北原さん承認・決定 0027）"
+            },
+            "condition_before_2026_12_23": "AI が編集に効いている（AI あり／なしの完成品の指紋が違い、差分が字幕とカットに出る）"
           },
           {
             "id": "R2.5-C4",
             "met": false,
             "verify": "python -m backend.revenue.transcribe_check --gate",
-            "condition": "文字起こしが **Gemini 音声入力**で通り、Whisper との一致率（WER）が記録に残る。基準を下回ったら Whisper に切り替わる（切り替えの事実が記録に残る）",
+            "condition": "文字起こしが **Gemini 音声入力**で通り、**2つ目の聞き取り（手元の音声認識）と食い違う字幕に印が付き、印の数が記録に残る。Gemini が使えないときは2つ目で起こせる**",
             "rejudged_2026_11": {
               "date": "2026-11-10",
               "judgement": "一部（主は Gemini 音声入力で通った。WER の記録と切り替えは未実装）",
               "evidence": "本線を `--transcriber gemini` で走らせて完成（interview-edit）。ほかの聞き取りと食い違う字幕に印を付ける（review_flags の flag_with_readings）",
               "remaining": "判定コマンド `backend.revenue.transcribe_check` がまだ無い。Whisper との一致率の記録と、基準割れでの切り替えも無い → 11/17 以降 Opus"
-            }
+            },
+            "rejudged_2026_12": {
+              "date": "2026-12-23",
+              "judgement": "一部（変わらず）",
+              "evidence": "第2回の字幕の確かめに、手元の音声認識（sherpa-onnx・ReazonSpeech）を2つ目の聞き取りとして使い、食い違う字幕に印を付けた",
+              "remaining": "判定コマンド transcribe_check はまだ無い。2つ目の聞き取りが Whisper でなくなったので、条件文の案を出した",
+              "condition_changed": "条件文を改めた（2026-12-23 北原さん承認・決定 0027）"
+            },
+            "condition_before_2026_12_23": "文字起こしが **Gemini 音声入力**で通り、Whisper との一致率（WER）が記録に残る。基準を下回ったら Whisper に切り替わる（切り替えの事実が記録に残る）"
           },
           {
             "id": "R2.5-C5",
             "met": false,
             "verify": "python -m backend.verify_account --projects",
-            "condition": "**クラウドのセッションだけで** C1〜C4 が再現する（素材は GCS 等の読み口、実キーは環境シークレット。raw は読み取り専用）",
+            "condition": "**クラウドのセッションだけで** C1〜C4 が再現する（素材は法人の Google Drive の読み取り専用、実キーは環境シークレット）",
             "rejudged_2026_11": {
               "date": "2026-11-10",
               "judgement": "一部（C1 の道はクラウドだけで再現した。C2〜C4 が未達なので全体は未達）",
               "evidence": "raw を Drive から読み取り専用で取り（backend/raw_source.py）、クラウドの作業場で書き出して確認用ファイルを置いた（interview-edit・out は /mnt/project-files）",
               "remaining": "C2〜C4 が満ちた後に、同じくクラウドだけで通ることを確かめる"
-            }
+            },
+            "rejudged_2026_12": {
+              "date": "2026-12-23",
+              "judgement": "一部（C1 は達成・全体は未達）",
+              "evidence": "2026-12-17 に第2回の本編 1080p を、PC を使わずクラウドだけで書き出した（raw 6本 → 品質ゲート合格・約40分）",
+              "remaining": "C2〜C4 が満ちていない。第1回を raw から通して作り、公開版と照らす確かめを進めている（backend/program_package/repro.py）",
+              "condition_changed": "条件文を改めた（2026-12-23 北原さん承認・決定 0027）"
+            },
+            "condition_before_2026_12_23": "**クラウドのセッションだけで** C1〜C4 が再現する（素材は GCS 等の読み口、実キーは環境シークレット。raw は読み取り専用）"
           }
         ],
         "limits": [
@@ -2072,5 +2128,23 @@
       "backlog": "2026-11-10 時点の未解決36件（open 34・tested 2）= Fable 7（V2）/ Opus 19 / 後送 10。Fable の7件は V2（2026-11-12〜14）で resolved になったので、triage_2026_11 は残り29件に付いている"
     },
     "next": "V1〜V5（Fable・2026-11-11〜15）→ 11/16 予備日に Soul と評議会の解凍設計 → 11/17 以降 Opus"
+  },
+  "canon_repair_2026_12": {
+    "_comment": "**2026-12-23 の正典の更新。** 2026-11-15 から後の実績が入っていなかった。実現度スコアは再計算していない（次の /vision-audit で測る）。**条件文は1つも変えていない。** 変える案は docs/plans/2026-12-23-canon-proposals.md にあり、北原さんの承認の後に別に入れる",
+    "date": "2026-12-23",
+    "approved_by": "北原さん（PR のマージで承認。未マージの間は案）",
+    "results_since_2026_11_15": [
+      "第1回を 2026-11-28 に公開（v72）。Shorts 8本を 2026-11-29〜12-13 に予約投稿",
+      "投稿の道具（youtube_publish・予約投稿、PR #122・#153）。2026-12-10 に試し投稿で確かめた",
+      "番組化の道具を1本の流れ（kai: raw → 固定 → 仕上げ → 門 → 投稿の表）にまとめ、第1回と照らす門・揮毫の門などを付けた（PR #154）",
+      "第2回の本編を 2026-12-17 にクラウドだけで 1080p で書き出した。同じ日に北原さんが10件の不具合を見つけた（機械の点検が見つけられなかった）",
+      "生の声の台帳・好みカルテ・評議会・月1の報告・運用の画面・1人で仕上げる流れ（PR #125〜#135・#119・#155）",
+      "本線の不具合5件（D-36・D-37・D-38・D-40・D-49）を解消（PR #159）"
+    ],
+    "direction": [
+      "公開済みの第1回を正解にして、raw から同じ物が作れるかを機械で確かめながら道具を直す（2026-12-23 北原さん）",
+      "点検は AI と機械が何度でも回し、北原さんの判断は1本につき公開の OK 1回に近づける（2026-12-23 北原さん・dev-records 決定0025）"
+    ],
+    "gap_found": "R2.5 の条件文は本線（pipeline_coordinator）の採点を見ているが、公開した版は番組化の道具（kai・finish）で作っている。条件を満たしても公開する版の質は測れない"
   }
 }

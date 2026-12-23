@@ -246,17 +246,21 @@ def board_box(bgr: np.ndarray) -> list[int] | None:
     best = None
     for c in contours:
         x, y, bw, bh = cv2.boundingRect(c)
-        if bw * bh < 0.04 * w * h or bw < 0.12 * w or bh < 0.2 * h:
-            continue
-        if cv2.contourArea(c) / (bw * bh) < 0.85 or not (0.45 <= bw / bh <= 2.2):
+        area = bw * bh
+        fill, hull = cv2.contourArea(c) / area, cv2.contourArea(cv2.convexHull(c)) / area
+        large = area >= 0.04 * w * h and bw >= 0.12 * w and bh >= 0.2 * h and fill >= 0.85 and 0.45 <= bw / bh <= 2.2
+        # 胸の前に小さく持った色紙。指と墨で輪郭が欠けるので、包む形で四角さを見る（第2回は面積 3.5%・欠け 0.80 で
+        # 見落とした）。白い上着は墨が少なく、机の紙は横長なので外れる
+        held = area >= 0.025 * w * h and fill >= 0.72 and hull >= 0.88 and 0.7 <= bw / bh <= 1.4
+        if not (large or held):
             continue
         gray = cv2.cvtColor(bgr[y:y + bh, x:x + bw], cv2.COLOR_BGR2GRAY)
         ink = float((gray < 90).mean())
-        if not (0.015 <= ink <= 0.45):
+        if not ((0.015 if large else 0.09) <= ink <= 0.45):
             continue
-        if best is None or bw * bh > best[0]:
+        if best is None or area > best[0]:
             k = W / w
-            best = (bw * bh, [round(x * k), round(y * k), round((x + bw) * k), round((y + bh) * k)])
+            best = (area, [round(x * k), round(y * k), round((x + bw) * k), round((y + bh) * k)])
     return best[1] if best else None
 
 
@@ -438,6 +442,7 @@ def people(m: dict, at: float, seconds: float) -> dict[str, list[int]]:
 STOP_LEVELS = ("掛かる", "縁に掛かる", "早い", "分からない")  # 確認用にしない（「近い」は知らせるだけ）
 TWO_SHOT_HOLD = 2.0   # 二人の画がこの秒続いたら二人の画とみなす
 TWO_SHOT_WITHIN = 15.0
+SAME_SHOT = 1.4       # 続くコマで顔の高さがこの倍より変われば、画の切り替わりの途中
 
 
 def segments_of(spec: dict) -> list[dict]:
@@ -467,17 +472,24 @@ def naming_end(segments: list[dict], name: str) -> float | None:
 
 
 def two_shot_from(m: dict, t0: float, within: float = TWO_SHOT_WITHIN, hold: float = TWO_SHOT_HOLD) -> float | None:
-    """t0 から within 秒の中で、左右に一人ずつ顔のある画が hold 秒続き始める秒。"""
+    """t0 から within 秒の中で、左右に一人ずつ顔のある画が hold 秒続き始める秒。
+
+    画がゆっくり切り替わる間は、前の画の大きい顔が残る。顔の大きさが続きのコマとそろうまでは数えない
+    （第2回は 1 秒早く、ゲストが薄いうちに名前が出ていた）。"""
     rows = [r for r in m["frames"] if t0 <= r["t"] <= t0 + within + hold]
     need = max(1, round(hold * m["fps"]))
-    run = 0
-    for k, r in enumerate(rows):
-        sides = {"left" if (f["box"][0] + f["box"][2]) / 2 < W / 2 else "right"
-                 for f in r["faces"] if f["score"] >= MIN_SCORE}
-        run = run + 1 if sides == {"left", "right"} else 0
-        if run >= need:
-            t = rows[k - need + 1]["t"]
-            return t if t <= t0 + within else None
+    pairs = []
+    for r in rows:
+        tall = {"left": [], "right": []}
+        for f in r["faces"]:
+            if f["score"] >= MIN_SCORE:
+                tall["left" if (f["box"][0] + f["box"][2]) / 2 < W / 2 else "right"].append(f["box"][3] - f["box"][1])
+        pairs.append((tall["left"][0], tall["right"][0]) if len(tall["left"]) == len(tall["right"]) == 1 else None)
+    for k in range(len(rows) - need + 1):
+        part = pairs[k:k + need]
+        if None in part or any(max(col) > SAME_SHOT * min(col) for col in zip(*part, strict=True)):
+            continue
+        return rows[k]["t"] if rows[k]["t"] <= t0 + within else None
     return None
 
 
@@ -1116,6 +1128,68 @@ def shikishi_trim(img, crop: list[int]) -> list[int] | None:
         if again["problems"]:
             return None
     return out
+
+
+BOARD_PAD = 0.12      # 掃除した色紙の、字の周りに残す紙（thumbnail.shikishi が下端 10% を消しても字に掛からない）
+BOARD_COVERED = 0.1   # 指などで隠れた所がこの割合を超えたら、字が欠けている見込みなので使わない
+
+
+def board_clean(img, box: list[int]) -> np.ndarray | None:
+    """傾きを直し、持っている指と紙の縁を紙の色で埋めた色紙（RGB）。隠れた所が大きいか、紙が見つからなければ None。
+
+    img は収録のコマ、box は色紙のおおよその四角。第2回は、両手で持った色紙の字が端まであり、切り出しを詰めると
+    字が切れ、詰めないと指が残るので、指の場所を手で書いていた（2026-12-23）。墨は塗りつぶさない。"""
+    import cv2
+    rgb = np.asarray(img.convert("RGB") if hasattr(img, "convert") else img)[..., :3]
+    x0, y0, x1, y1 = box
+    p = round(0.08 * max(x1 - x0, y1 - y0))
+    ox, oy = max(0, x0 - p), max(0, y0 - p)
+    near = rgb[oy:y1 + p, ox:x1 + p]
+    hsv = cv2.cvtColor(near, cv2.COLOR_RGB2HSV)
+    white = cv2.morphologyEx(((hsv[..., 2] > 190) & (hsv[..., 1] < 40)).astype(np.uint8), cv2.MORPH_OPEN,
+                             np.ones((3, 3), np.uint8))
+    n, label, stats, _ = cv2.connectedComponentsWithStats(white)
+    if n < 2:
+        return None
+    paper_part = label == 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
+    (cx, cy), (w, h), tilt = cv2.minAreaRect(cv2.findNonZero(paper_part.astype(np.uint8)))
+    if tilt > 45:
+        tilt, w, h = tilt - 90, h, w
+    if min(w, h) < 40:
+        return None
+    turn = cv2.getRotationMatrix2D((cx, cy), tilt, 1)
+    w, h = round(w * 0.98), round(h * 0.98)
+    turn[:, 2] += (w / 2 - cx, h / 2 - cy)
+    a = cv2.warpAffine(near, turn, (w, h), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
+
+    off = np.abs(a.astype(float) - _paper(a)).max(axis=2) > EDGE_OFF / 2
+    ink = (a.max(axis=2) < 115) & (a.max(axis=2).astype(int) - a.min(axis=2) < 35)
+    odd = off & ~ink
+    skin = _skin(a) & odd
+    n, label, _, _ = cv2.connectedComponentsWithStats(
+        cv2.morphologyEx(odd.astype(np.uint8), cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8)), connectivity=4)
+    yy, xx = np.mgrid[:h, :w]
+    depth = np.minimum.reduce([yy, xx, h - 1 - yy, w - 1 - xx])
+    cover = np.zeros((h, w), bool)
+    for k in range(1, n):  # 端につながった、指か、紙の縁の細い線
+        part = label == k
+        if depth[part].min() < 2 and (skin[part].mean() > 0.3 or depth[part].max() <= 5):
+            cover |= part
+    if cover.mean() > BOARD_COVERED:
+        return None
+    grow = np.ones((5, 5), np.uint8)
+    cover = cv2.dilate(cover.astype(np.uint8), grow).astype(bool) & ~ink
+    keep = cv2.dilate(((off & ~cover) | ink).astype(np.uint8), grow).astype(bool) & ~cover   # 墨と、かすれと、そのふち
+    plain = (~off & ~cover).astype(np.float32)
+    shade = cv2.GaussianBlur(a.astype(np.float32) * plain[..., None], (0, 0), 14) + _paper(a).astype(np.float32) * 1e-3
+    out = np.where(keep[..., None], a, shade / (cv2.GaussianBlur(plain, (0, 0), 14)[..., None] + 1e-3))
+    if not ink.any():
+        return None
+    x, y, w, h = cv2.boundingRect(ink.astype(np.uint8))
+    p = round(BOARD_PAD * max(w, h))
+    wide = cv2.copyMakeBorder(np.clip(out, 0, 255).astype(np.uint8), p, p, p, p, cv2.BORDER_CONSTANT,
+                              value=[int(v) for v in _paper(a)])
+    return wide[y:y + h + 2 * p, x:x + w + 2 * p]   # 字の周りに同じ幅の紙
 
 
 SIDE_WIDE = 0.9   # 切り抜き枠を、頭の幅のこの倍だけ左右に広げる（肩とメガネのつるまで）

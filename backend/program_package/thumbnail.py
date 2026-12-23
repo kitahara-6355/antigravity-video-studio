@@ -177,11 +177,18 @@ def place(canvas: Image.Image, person: Image.Image, head_x: float, head_y: float
 
 def board_cut(im: Image.Image, s: dict) -> Image.Image:
     """収録のコマから色紙を切り出す。s は {"at", "crop"} と、要れば "erase"・"pad_bottom"。
+    "clean" があれば、傾きを直して指と縁を消す（``vision.board_clean``・crop はおおよその場所でよい）。
 
     erase はコマの画素の四角の一覧で、紙の色で塗る（紙の端を持つ指を消す。字に掛けない）。指を避けて crop を内へ
     詰めると字の右端が切れる（第2回 v2・v3 は「一」「生」のはねが切れていた・2026-12-23）。
     pad_bottom は下に足す紙の割合。``shikishi`` は下端 10% を消すので、紙の下いっぱいまで字がある回で要る。
     """
+    if s.get("clean"):
+        from backend.program_package import vision
+        board = vision.board_clean(im, s["crop"])
+        if board is None:
+            raise ValueError("色紙が指などで隠れていて、きれいに切り出せない")
+        return Image.fromarray(board)
     x0, y0, x1, y1 = s["crop"]
     out = im.convert("RGB").crop((x0, y0, x1, y1))
     if not s.get("erase") and not s.get("pad_bottom"):
