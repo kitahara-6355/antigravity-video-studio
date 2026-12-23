@@ -1561,3 +1561,18 @@ def test_聞き違いと揮毫のカットは書き出す前に止める(tmp_pat
     spec = kai.resolve(json.loads((f / "episode.json").read_text(encoding="utf-8")), f)
     found, left = rules(f, spec, lock)
     assert {x["check"] for x in found} == {"揮毫", "台本の言葉"} and len(left) == len(found)
+
+
+def test_字幕のずれを測れなければ合格にしない(tmp_path, monkeypatch):
+    """第2回は話しっぱなしで一か所も測れないまま、ずれの門が合格になっていた（2026-12-23）。"""
+    from backend.program_package import compare, qc_rules, sync
+    lock = tmp_path / "lock.json"
+    lock.write_text(json.dumps({"ranges": [[0, 100]], "segments": []}), encoding="utf-8")
+    spec = {"source": "body.mp4", "lock": str(lock)}
+    monkeypatch.setattr(sync, "check", lambda *a: {"ok": True, "detail": "", "rows": [{"measured": False}]})
+    monkeypatch.setattr(compare, "pcm", lambda *a, **k: None)
+    monkeypatch.setattr(qc_rules, "caption_sync", lambda m: [])
+    monkeypatch.setattr(qc_rules, "onset_lags", lambda m: [(0.0, None)])
+    assert not fin.sync_check(spec)["ok"]
+    monkeypatch.setattr(qc_rules, "onset_lags", lambda m: [(0.0, 0.02), (50.0, None)])
+    assert fin.sync_check(spec)["ok"]

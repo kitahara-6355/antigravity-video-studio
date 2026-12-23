@@ -192,8 +192,21 @@ def sync_check(spec: dict) -> dict:
     except (subprocess.CalledProcessError, FileNotFoundError) as e:
         return {"id": "sync", "label": label, "ok": False, "detail": f"本編の音を読めない（{e}）"}
     measured = [x for x in r["rows"] if x["measured"]]
+    if not measured:  # 話しっぱなしの対談は声の有無では測れない（第1回・第2回とも）。字幕の出だしと声の立ち上がりで測る
+        return {"id": "sync", "label": label, **_sync_by_onset(spec["source"], json.loads(lock.read_text(encoding="utf-8")))}
     return {"id": "sync", "label": label, "ok": r["ok"],
-            "detail": r["detail"] or (f"{len(measured)} か所で 0.4 秒以内" if measured else "測れる所が無かった（静か・字幕が少ない）")}
+            "detail": r["detail"] or f"{len(measured)} か所で 0.4 秒以内"}
+
+
+def _sync_by_onset(source: str | Path, lock: dict) -> dict:
+    """字幕の出だしと声の立ち上がりで測ったずれ。測れなければ合格にしない（確かめていない版を通さない）。"""
+    from backend.program_package import compare, qc_rules
+    m = qc_rules.Material(lock=lock, audio=compare.pcm(source))
+    lags = [g for _, g in qc_rules.onset_lags(m) if g is not None]
+    bad = qc_rules.caption_sync(m)
+    if not lags:
+        return {"ok": False, "detail": "字幕と声のずれを測れる所が無い（人が頭・真ん中・終わりを聞いて確かめる）"}
+    return {"ok": not bad, "detail": bad or f"字幕の出だしで {len(lags)} か所を測り、最大 {max(map(abs, lags)):.1f} 秒"}
 
 
 def shikishi_place(spec: dict) -> tuple[dict, dict] | None:
