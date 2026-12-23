@@ -76,6 +76,15 @@ def music_lines(program_name: str, ledger: dict) -> tuple[list[str], list[str]]:
     return [f"{'・'.join(labels)}：{c}" for c, labels in by_credit.items()], missing
 
 
+def default_title(spec: dict, template: dict) -> str:
+    """タイトルが空の回に入れておく1つ。材料（見出し・ゲスト・書いた言葉）がそろわなければ空。"""
+    guest_pop = next((p for p in (spec.get("name_pops") or [])[1:]), {})
+    got = {"tag": (spec.get("title") or {}).get("tag"), "guest": guest_pop.get("name"),
+           "word": (spec.get("post") or {}).get("word")}
+    form = template.get("title_default")
+    return form.format(**got) if form and all(got.values()) else ""
+
+
 def build(spec: dict, template: dict, program_name: str, ledger: dict, op_len: float,
           body_chapters: list[tuple[int, str]], duration: float | None = None) -> dict:
     """{text, title, problems}。"""

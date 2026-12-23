@@ -246,17 +246,21 @@ def board_box(bgr: np.ndarray) -> list[int] | None:
     best = None
     for c in contours:
         x, y, bw, bh = cv2.boundingRect(c)
-        if bw * bh < 0.04 * w * h or bw < 0.12 * w or bh < 0.2 * h:
-            continue
-        if cv2.contourArea(c) / (bw * bh) < 0.85 or not (0.45 <= bw / bh <= 2.2):
+        area = bw * bh
+        fill, hull = cv2.contourArea(c) / area, cv2.contourArea(cv2.convexHull(c)) / area
+        large = area >= 0.04 * w * h and bw >= 0.12 * w and bh >= 0.2 * h and fill >= 0.85 and 0.45 <= bw / bh <= 2.2
+        # 胸の前に小さく持った色紙。指と墨で輪郭が欠けるので、包む形で四角さを見る（第2回は面積 3.5%・欠け 0.80 で
+        # 見落とした）。白い上着は墨が少なく、机の紙は横長なので外れる
+        held = area >= 0.025 * w * h and fill >= 0.72 and hull >= 0.88 and 0.7 <= bw / bh <= 1.4
+        if not (large or held):
             continue
         gray = cv2.cvtColor(bgr[y:y + bh, x:x + bw], cv2.COLOR_BGR2GRAY)
         ink = float((gray < 90).mean())
-        if not (0.015 <= ink <= 0.45):
+        if not ((0.015 if large else 0.09) <= ink <= 0.45):
             continue
-        if best is None or bw * bh > best[0]:
+        if best is None or area > best[0]:
             k = W / w
-            best = (bw * bh, [round(x * k), round(y * k), round((x + bw) * k), round((y + bh) * k)])
+            best = (area, [round(x * k), round(y * k), round((x + bw) * k), round((y + bh) * k)])
     return best[1] if best else None
 
 

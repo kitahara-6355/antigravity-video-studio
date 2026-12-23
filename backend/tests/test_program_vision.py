@@ -381,6 +381,28 @@ def test_board_is_found_only_when_white_square_with_ink():
     assert v.board_box(blob) is None
 
 
+def test_胸の前に小さく持った色紙を見つけ_白い上着と机の紙は拾わない():
+    """第2回の色紙は画面の 3.5% で、指に隠れて輪郭が欠け、見つからず人に戻していた。"""
+    cv2 = pytest.importorskip("cv2")
+
+    def scene(x0, y0, x1, y1, ink):
+        im = np.full((720, 1280, 3), (110, 80, 120), np.uint8)
+        cv2.rectangle(im, (x0, y0), (x1, y1), (245, 245, 245), -1)
+        for k in range(ink):
+            cv2.line(im, (x0 + 25, y0 + 30 + 45 * k), (x1 - 25, y0 + 40 + 45 * k), (20, 20, 20), 12)
+        return im
+
+    held = scene(750, 280, 922, 470, 3)
+    cv2.rectangle(held, (740, 440), (775, 475), (150, 170, 220), -1)   # 左下の指
+    cv2.rectangle(held, (900, 420), (930, 475), (150, 170, 220), -1)   # 右下の指
+    box = v.board_box(held)
+    assert box and abs(box[0] - 750) < 12 and abs(box[3] - 470) < 12
+    assert v.board_box(scene(787, 540, 1057, 671, 1)) is None   # 机の上の横長の紙
+    jacket = scene(750, 280, 922, 470, 0)
+    cv2.line(jacket, (830, 300), (850, 400), (20, 20, 20), 12)   # 上着とえりの影
+    assert v.board_box(jacket) is None
+
+
 @pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg が要る")
 def test_scan_writes_one_row_per_sample_with_cuts(tmp_path):
     pytest.importorskip("cv2")
