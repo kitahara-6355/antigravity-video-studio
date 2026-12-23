@@ -1122,6 +1122,68 @@ def shikishi_trim(img, crop: list[int]) -> list[int] | None:
     return out
 
 
+BOARD_PAD = 0.12      # 掃除した色紙の、字の周りに残す紙（thumbnail.shikishi が下端 10% を消しても字に掛からない）
+BOARD_COVERED = 0.1   # 指などで隠れた所がこの割合を超えたら、字が欠けている見込みなので使わない
+
+
+def board_clean(img, box: list[int]) -> np.ndarray | None:
+    """傾きを直し、持っている指と紙の縁を紙の色で埋めた色紙（RGB）。隠れた所が大きいか、紙が見つからなければ None。
+
+    img は収録のコマ、box は色紙のおおよその四角。第2回は、両手で持った色紙の字が端まであり、切り出しを詰めると
+    字が切れ、詰めないと指が残るので、指の場所を手で書いていた（2026-12-23）。墨は塗りつぶさない。"""
+    import cv2
+    rgb = np.asarray(img.convert("RGB") if hasattr(img, "convert") else img)[..., :3]
+    x0, y0, x1, y1 = box
+    p = round(0.08 * max(x1 - x0, y1 - y0))
+    ox, oy = max(0, x0 - p), max(0, y0 - p)
+    near = rgb[oy:y1 + p, ox:x1 + p]
+    hsv = cv2.cvtColor(near, cv2.COLOR_RGB2HSV)
+    white = cv2.morphologyEx(((hsv[..., 2] > 190) & (hsv[..., 1] < 40)).astype(np.uint8), cv2.MORPH_OPEN,
+                             np.ones((3, 3), np.uint8))
+    n, label, stats, _ = cv2.connectedComponentsWithStats(white)
+    if n < 2:
+        return None
+    paper_part = label == 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
+    (cx, cy), (w, h), tilt = cv2.minAreaRect(cv2.findNonZero(paper_part.astype(np.uint8)))
+    if tilt > 45:
+        tilt, w, h = tilt - 90, h, w
+    if min(w, h) < 40:
+        return None
+    turn = cv2.getRotationMatrix2D((cx, cy), tilt, 1)
+    w, h = round(w * 0.98), round(h * 0.98)
+    turn[:, 2] += (w / 2 - cx, h / 2 - cy)
+    a = cv2.warpAffine(near, turn, (w, h), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
+
+    off = np.abs(a.astype(float) - _paper(a)).max(axis=2) > EDGE_OFF / 2
+    ink = (a.max(axis=2) < 115) & (a.max(axis=2).astype(int) - a.min(axis=2) < 35)
+    odd = off & ~ink
+    skin = _skin(a) & odd
+    n, label, _, _ = cv2.connectedComponentsWithStats(
+        cv2.morphologyEx(odd.astype(np.uint8), cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8)), connectivity=4)
+    yy, xx = np.mgrid[:h, :w]
+    depth = np.minimum.reduce([yy, xx, h - 1 - yy, w - 1 - xx])
+    cover = np.zeros((h, w), bool)
+    for k in range(1, n):  # 端につながった、指か、紙の縁の細い線
+        part = label == k
+        if depth[part].min() < 2 and (skin[part].mean() > 0.3 or depth[part].max() <= 5):
+            cover |= part
+    if cover.mean() > BOARD_COVERED:
+        return None
+    grow = np.ones((5, 5), np.uint8)
+    cover = cv2.dilate(cover.astype(np.uint8), grow).astype(bool) & ~ink
+    keep = cv2.dilate(((off & ~cover) | ink).astype(np.uint8), grow).astype(bool) & ~cover   # 墨と、かすれと、そのふち
+    plain = (~off & ~cover).astype(np.float32)
+    shade = cv2.GaussianBlur(a.astype(np.float32) * plain[..., None], (0, 0), 14) + _paper(a).astype(np.float32) * 1e-3
+    out = np.where(keep[..., None], a, shade / (cv2.GaussianBlur(plain, (0, 0), 14)[..., None] + 1e-3))
+    if not ink.any():
+        return None
+    x, y, w, h = cv2.boundingRect(ink.astype(np.uint8))
+    p = round(BOARD_PAD * max(w, h))
+    wide = cv2.copyMakeBorder(np.clip(out, 0, 255).astype(np.uint8), p, p, p, p, cv2.BORDER_CONSTANT,
+                              value=[int(v) for v in _paper(a)])
+    return wide[y:y + h + 2 * p, x:x + w + 2 * p]   # 字の周りに同じ幅の紙
+
+
 SIDE_WIDE = 0.9   # 切り抜き枠を、頭の幅のこの倍だけ左右に広げる（肩とメガネのつるまで）
 SIDE_UP = 0.5     # 頭の高さのこの倍だけ上に広げる
 SIDE_DOWN = 2.2   # 頭の下から、頭の高さのこの倍まで（胸まで）

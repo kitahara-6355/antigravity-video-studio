@@ -381,6 +381,25 @@ def test_board_is_found_only_when_white_square_with_ink():
     assert v.board_box(blob) is None
 
 
+def test_傾いた色紙を起こし_持っている指を消し_墨は残す():
+    cv2 = pytest.importorskip("cv2")
+    im = np.full((720, 1280, 3), (120, 80, 110), np.uint8)   # RGB の壁
+    cv2.rectangle(im, (740, 280), (920, 480), (240, 243, 250), -1)
+    cv2.line(im, (770, 320), (890, 330), (30, 30, 32), 12)
+    cv2.line(im, (830, 330), (830, 455), (30, 30, 32), 12)
+    im = cv2.warpAffine(im, cv2.getRotationMatrix2D((830, 380), 5, 1), (1280, 720), borderMode=cv2.BORDER_REPLICATE)
+    cv2.circle(im, (925, 455), 26, (220, 170, 150), -1)      # 右下の指
+    box = [745, 285, 915, 475]
+    assert v.shikishi_edges(im[box[1]:box[3], box[0]:box[2]])["problems"]
+    out = v.board_clean(im, box)
+    assert v.shikishi_edges(out)["problems"] == []
+    ys, xs = np.nonzero(out.max(axis=2) < 115)
+    assert 110 < np.ptp(xs) < 145 and 125 < np.ptp(ys) < 155    # 字の大きさは変わらない
+    assert v._skin(out).sum() == 0
+    cv2.circle(im, (870, 420), 60, (220, 170, 150), -1)      # 字まで手で隠れたら使わない
+    assert v.board_clean(im, box) is None
+
+
 def test_胸の前に小さく持った色紙を見つけ_白い上着と机の紙は拾わない():
     """第2回の色紙は画面の 3.5% で、指に隠れて輪郭が欠け、見つからず人に戻していた。"""
     cv2 = pytest.importorskip("cv2")

@@ -461,16 +461,18 @@ def _rules(folder: Path, spec: dict, lock: dict) -> tuple[list[dict], list[str]]
     kept = folder / PICTURE_NAME
     size = source.stat().st_size
     was = json.loads(kept.read_text(encoding="utf-8")) if kept.is_file() else {}
+    if was.get("bytes") != size:
+        was = {"bytes": size}
     # 固定と台本だけで分かる物も、書き出す前に見る（第2回 v1 は揮毫のカットと聞き違いのまま書き出した）
     plan = script_of(folder)
     more = {"揮毫": lambda _: _kigou(spec), "台本の言葉": lambda _: _unsaid(lock, plan) if plan else []}
     found = []
     for name, check in {**qc_rules.CHECKS, **more}.items():
-        if name == "映像":
-            if was.get("bytes") != size:
-                was = {"bytes": size, "found": check(m)}
+        if qc_rules.NEEDS.get(name) == "clip":
+            if name not in was:
+                was[name] = check(m)
                 kept.write_text(json.dumps(was, ensure_ascii=False) + "\n", encoding="utf-8")
-            texts = was["found"]
+            texts = was[name]
         else:
             texts = check(m)
         for t in texts:
@@ -1001,7 +1003,7 @@ def thumbs(folder: Path, n: int = 8, *, size=None) -> dict:
     tspec = {"recording": spec["recording"], "lock": r["lock"], "layout": "P1",
              "note": "kai thumbs が地図から作った（コマ・切り抜き枠・色紙）。字は episode.json の thumb_text",
              "text": text, "theme": {k: v for k, v in spec["theme"].items() if k != "note"},
-             "shikishi": {k: spec["shikishi"][k] for k in ("at", "crop")},
+             "shikishi": {k: spec["shikishi"][k] for k in ("at", "crop", "clean") if k in spec["shikishi"]},
              "sides": vision.thumb_sides(left, right, (w, h), vision.frame_of(m)),
              "left": {lkey[c["t"]]: c["t"] for c in left}, "right": {rkey[c["t"]]: c["t"] for c in right},
              "chosen": [[lkey[a["t"]], rkey[b["t"]]] for a, b in pairs]}
@@ -1054,8 +1056,8 @@ def patches_in(folder: Path) -> list[dict]:
 def _shikishi(m: dict, lock: dict, raw: str, lock_path: str = "", grab=None) -> dict | None:
     """書いた色紙のコマと切り出し（raw の画素）。揮毫の門の「書きました」の後を選ぶ。
 
-    切り出しの端に背景や縁の線が入れば内へ詰める。詰めても直らない・指が入るときは problems を付けて返す
-    （人が別のコマか切り出しを決める）。"""
+    切り出しの端に背景や縁の線が入れば内へ詰める。詰めても直らない・指が入るときは、傾きを直して指と縁を消す。
+    それでもだめなら problems を付けて返す（人が別のコマか切り出しを決める）。"""
     from backend.program_package import kigou, vision
     spans, _ = kigou.find_spans(lock.get("segments") or [])
     reveal = spans[-1]["body"][1] if spans else None
@@ -1068,11 +1070,15 @@ def _shikishi(m: dict, lock: dict, raw: str, lock_path: str = "", grab=None) -> 
         return None
     from backend.program_package import thumbnail as th
     try:
-        board = (grab or th.frame)({"lock": lock_path}, Path(raw), pick["at"]).crop(tuple(pick["crop"]))
+        shot = (grab or th.frame)({"lock": lock_path}, Path(raw), pick["at"])
+        board = shot.crop(tuple(pick["crop"]))
     except (subprocess.CalledProcessError, OSError):
         return pick  # コマを取れないときは仕上げの色紙の門に任せる
     crop = vision.shikishi_trim(board, pick["crop"])
     if crop is None:
+        cleaned = vision.board_clean(shot, pick["crop"])
+        if cleaned is not None and not vision.shikishi_edges(cleaned)["problems"]:
+            return {**pick, "clean": True, "note": pick["note"] + "・傾きを直して指と縁を消した"}
         return {**pick, "problems": vision.shikishi_edges(board)["problems"]}
     if crop != pick["crop"]:
         pick = {**pick, "crop": crop, "note": pick["note"] + "・端の線を避けて内へ詰めた"}
