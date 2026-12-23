@@ -3,28 +3,23 @@
 <head>
 <meta charset="utf-8">
 <base target="_top">
+<?!= include_('Style') ?>
 <style>
-  :root { --ink: #222; --sub: #666; --line: #e4e4e7; --pale: #f6f7f9; }
-  * { box-sizing: border-box; }
-  body { margin: 0; background: #fff; color: var(--ink); font: 16px/1.6 -apple-system, "Hiragino Sans", "BIZ UDPGothic", sans-serif; }
-  main { max-width: 640px; margin: 0 auto; padding: 16px 14px 32px; }
-  h1 { font-size: 20px; margin: 4px 0 8px; }
-  select { font: inherit; border: 1px solid #c7c7cc; border-radius: 8px; padding: 6px 8px; margin-bottom: 10px; }
-  .nums { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin: 0 0 12px; }
-  .num { background: var(--pale); border-radius: 10px; padding: 8px 10px; font-size: 13px; color: var(--sub); }
-  .num b { display: block; font-size: 20px; color: var(--ink); }
-  iframe { width: 100%; height: 75vh; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
-  .err { background: #fff1f1; border: 1px solid #f5c2c2; padding: 10px; border-radius: 8px; }
-  .note { font-size: 13px; color: var(--sub); }
+  main { padding-bottom: 40px; } select { margin: 12px 0; }
+  .nums { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin: 0 0 14px; }
+  .num { background: #fff; border-radius: 18px; padding: 12px 14px; font-size: 14px; color: var(--sub); }
+  .num b { display: block; font: 900 26px/1.3 var(--round); color: var(--deep); }
+  iframe { width: 100%; height: 75vh; border: 0; border-radius: 22px; background: #fff; }
 </style>
 </head>
 <body>
 <main>
-  <h1>月1の報告</h1>
-  <select id="month"></select>
+  <a class="back" id="back" href="#">‹ 今日やることへ</a>
+  <h1>月のふりかえり</h1>
+  <select id="month" aria-label="見る月"></select>
   <div id="nums"></div>
-  <div id="view"><p class="note">読み込み中…</p></div>
-  <p class="note">変えたほうがよさそうな所は、北原さんが決めるまで何も変えません。</p>
+  <div id="view"><p class="sub">読み込んでいます…</p></div>
+  <p class="sub" style="margin-top:12px">変えたほうがよさそうな所は、克洋さんが決めるまで何も変えません。</p>
 </main>
 <script>
 function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
@@ -48,10 +43,11 @@ function show(res) {
 }
 
 function load(month) {
-  document.getElementById('view').innerHTML = '<p class="note">読み込み中…</p>';
+  document.getElementById('view').innerHTML = '<p class="sub">読み込んでいます…</p>';
   google.script.run.withSuccessHandler(show).withFailureHandler(fail).getMonthly(month);
 }
 
+google.script.run.withSuccessHandler(function (u) { document.getElementById('back').href = u; }).homeUrl();
 google.script.run.withSuccessHandler(function (months) {
   var sel = document.getElementById('month');
   if (!months.length) { fail('まだ報告がありません'); return; }
