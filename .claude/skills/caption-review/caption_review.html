@@ -354,12 +354,20 @@ body.readui .read { display: block; padding-bottom: 40vh; }
   <button type="button" class="voice-btn" id="voiceBtn" aria-haspopup="dialog">ひとこと</button>
   <div class="together" id="together" hidden>
     <span class="prefetch" id="prefetch" hidden aria-live="polite"></span>
-    <select id="who" aria-label="見ている人"><option value="北原">北原</option><option value="美麗">美麗</option></select>
+    <select id="who" aria-label="見ている人"><option value="" disabled selected>名前を選ぶ</option><option value="北原">北原</option><option value="美麗">美麗</option></select>
     <select id="togetherMode" aria-label="一緒に見る"><option value="off">ひとりで見る</option><option value="lead">一緒に（進める）</option><option value="follow">一緒に（ついていく）</option></select>
   </div>
 </header>
 
 <div class="quickstart" id="quickStart" hidden><button type="button" id="quickStartBtn">▶ 要確認を1か所ずつ片付ける</button></div>
+
+<!-- 名前を選ぶ（2026-12-16 点検: 既定が「北原」で、美麗さんの直しが北原さんの物として残っていた）。
+     この端末で前に選んだ名前を覚える。まだ無いときは、最初の直しを保存する前にここで選んでもらう -->
+<dialog class="voice-dlg" id="whoDlg" aria-labelledby="whoTitle">
+  <h2 id="whoTitle">どなたが見ていますか</h2>
+  <p>直しは、ここで選んだ名前で残ります。この端末では次から同じ名前になります。右上でいつでも変えられます。</p>
+  <div class="row"><button type="button" class="send" data-who="美麗">美麗</button><button type="button" class="send" data-who="北原">北原</button></div>
+</dialog>
 
 <dialog class="voice-dlg" id="voiceDlg" aria-labelledby="voiceTitle">
   <h2 id="voiceTitle">ひとこと</h2>
@@ -506,9 +514,37 @@ body.readui .read { display: block; padding-bottom: 40vh; }
   const G = { pack: "", ver: -1, hls: null, mode: "off", lastLive: 0, liveSeen: "" };
   const gas = (fn, ...args) => new Promise((ok, ng) =>
     google.script.run.withSuccessHandler(ok).withFailureHandler((e) => ng({ code: "gas", message: String(e && e.message || e) }))[fn](...args));
-  function who() { try { return localStorage.getItem("avs.who") || "北原"; } catch (_) { return "北原"; } }
+  // 見ている人の名前。この端末で前に選んだ名前（localStorage）を使い、無ければ空のまま（黙って誰かの名前にしない）
+  const W = { name: "", wait: null, done: null };
+  function who() { let v = ""; try { v = localStorage.getItem("avs.who") || ""; } catch (_) { v = ""; } return v || W.name; }
+  function showWho(v) {
+    const sel = $("who");
+    if (v && !Array.from(sel.options).some((o) => o.value === v)) { const o = document.createElement("option"); o.value = v; o.textContent = v; sel.appendChild(o); }
+    sel.value = v || "";
+  }
+  function openWho() {
+    const d = $("whoDlg"); if (!d || d.open) return;
+    if (typeof d.showModal === "function") d.showModal(); else d.setAttribute("open", "");
+  }
+  function closeWho() { const d = $("whoDlg"); if (d && d.open) { if (typeof d.close === "function") d.close(); else d.removeAttribute("open"); } }
+  function setWho(v) {
+    v = String(v || "").trim(); if (!v) return;
+    W.name = v; try { localStorage.setItem("avs.who", v); } catch (_) {}
+    S.uid = v; showWho(v); closeWho();
+    if (W.done) { const ok = W.done; W.done = null; W.wait = null; setSave("名前を「" + v + "」にしました。保存します", "ok"); ok(v); }
+  }
+  // 保存の前に呼ぶ。名前がまだ無ければ選ぶまで待つ（ウェブアプリのときだけ。Artifact は開いた人の id で残る）
+  function needWho() {
+    const v = who();
+    if (!GAS || v) return Promise.resolve(v);
+    if (!W.wait) W.wait = new Promise((ok) => { W.done = ok; });
+    setSave("名前を選ぶと保存します（右上の名前）", "warn");
+    openWho();
+    return W.wait;
+  }
   async function gasStart() {
-    $("together").hidden = false; $("who").value = who();
+    $("together").hidden = false; showWho(who());
+    if (!who()) openWho();
     document.body.classList.add("gas");
     $("pickBtn").hidden = true;
     try {
@@ -661,8 +697,11 @@ body.readui .read { display: block; padding-bottom: 40vh; }
       } catch (e) { if (++fails >= 5 && onErr) onErr(e); }
       timer = setTimeout(pull, G.mode === "follow" ? LIVE_MS : POLL_MS);
     }
-    const op = (id, kind, body) => gas("saveMark", G.pack, id, kind, body ? JSON.stringify(body) : "", who())
-      .then((ver) => { G.ver = Math.max(G.ver, ver); });
+    const op = (id, kind, body) => {
+      if (kind === "set" && body && !body.by) body.by = who();  // 名前を選ぶ前に作った印にも、選んだ名前を付ける
+      return gas("saveMark", G.pack, id, kind, body ? JSON.stringify(body) : "", who())
+        .then((ver) => { G.ver = Math.max(G.ver, ver); });
+    };
     return {
       doc: (id) => ({ set: (b) => op(id, "set", b), update: (p) => op(id, "update", p), delete: () => op(id, "delete", null) }),
       onSnapshot: (fn, err) => { listener = fn; onErr = err; clearTimeout(timer); pull(); },
@@ -692,7 +731,7 @@ body.readui .read { display: block; padding-bottom: 40vh; }
     ["play", "pause", "seeked"].forEach((ev) => video.addEventListener(ev, () => sendLive(true)));
     video.addEventListener("timeupdate", () => sendLive(false));
     document.addEventListener("change", (ev) => {
-      if (ev.target.id === "who") { try { localStorage.setItem("avs.who", ev.target.value); } catch (_) {} S.uid = ev.target.value; }
+      if (ev.target.id === "who") setWho(ev.target.value);
       if (ev.target.id === "togetherMode") { G.mode = ev.target.value; $("together").classList.toggle("on", G.mode !== "off");
         toast(G.mode === "lead" ? "あなたの再生にもう片方の画面がついてきます" : G.mode === "follow" ? "進める人の再生についていきます" : "ひとりで見ます"); sendLive(true); }
     });
@@ -820,7 +859,7 @@ body.readui .read { display: block; padding-bottom: 40vh; }
   function write(id, op) {
     if (!S.col || !S.writable) return Promise.resolve();
     const prev = queues.get(id) || Promise.resolve();
-    const next = prev.then(() => op(S.col.doc(id))).then(
+    const next = prev.then(needWho).then(() => op(S.col.doc(id))).then(
       () => setSave("保存しました（" + new Date().toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit" }) + "）", "ok"),
       (e) => { if (e && e.code === "invalid_argument") readOnly();
                else setSave("保存できませんでした（" + (e && e.code) + "）。もう一度やってみてください。", "warn"); });
@@ -1329,7 +1368,7 @@ body.readui .read { display: block; padding-bottom: 40vh; }
     if (!text) { $("voiceText").focus(); return; }
     const btn = $("voiceSend"); btn.disabled = true;
     try {
-      if (GAS && G.pack) await gas("saveVoice", G.pack, text, who(), V.about);
+      if (GAS && G.pack) await gas("saveVoice", G.pack, text, await needWho(), V.about);
       else if (S.voiceCol && S.writable) {
         const id = "v" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
         await S.voiceCol.doc(id).set({ type: "comment", id, text, about: V.about, by: S.uid || who(),
@@ -1350,6 +1389,9 @@ body.readui .read { display: block; padding-bottom: 40vh; }
       $("voiceAbout").querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", "false"));
       b.setAttribute("aria-pressed", on ? "true" : "false"); V.about = on ? b.dataset.about : "";
     });
+  }
+  if ($("whoDlg")) {
+    $("whoDlg").addEventListener("click", (ev) => { const b = ev.target.closest("button[data-who]"); if (b) setWho(b.dataset.who); });
   }
 
   // ── 読んで直す画面（2026-12-09 北原さん）──

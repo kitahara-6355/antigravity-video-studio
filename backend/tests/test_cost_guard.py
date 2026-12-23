@@ -272,8 +272,8 @@ def test_the_governance_proxy_calls_the_guard():
     source = (Path(__file__).resolve().parents[1]
               / "model_governance.py").read_text(encoding="utf-8")
 
-    assert source.count("guard_before(") == 3   # sync / async / embed
-    assert source.count("guard_after(") == 3
+    assert source.count("guard_before(") == 4   # sync / async / embed / call()
+    assert source.count("guard_after(") == 4
 
 
 def test_no_production_module_bypasses_the_factory():

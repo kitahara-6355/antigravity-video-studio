@@ -3,58 +3,48 @@
 <head>
 <meta charset="utf-8">
 <base target="_top">
+<?!= include_('Style') ?>
 <style>
-  :root { --ink: #222; --sub: #666; --line: #e4e4e7; --pale: #f6f7f9; }
-  * { box-sizing: border-box; }
-  body { margin: 0; background: #fff; color: var(--ink); font: 16px/1.6 -apple-system, "Hiragino Sans", "BIZ UDPGothic", sans-serif; }
-  main { max-width: 640px; margin: 0 auto; padding: 16px 14px 120px; }
-  h1 { font-size: 20px; margin: 4px 0 2px; }
-  .sub { color: var(--sub); font-size: 13px; margin: 0 0 12px; }
-  .item { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin: 0 0 10px; }
-  .item .k { font-size: 13px; color: var(--sub); }
-  .item .t { font-weight: 600; margin: 2px 0; }
-  .item details { font-size: 14px; color: var(--sub); }
-  .item pre { white-space: pre-wrap; font: inherit; margin: 6px 0 0; }
-  .warn { background: #fff4e0; border: 1px solid #f3d9a4; border-radius: 8px; padding: 10px; margin: 0 0 12px; }
-  .done { background: #edf8ef; border: 1px solid #bfe3c6; border-radius: 8px; padding: 10px; margin: 0 0 12px; }
-  .err { background: #fff1f1; border: 1px solid #f5c2c2; padding: 10px; border-radius: 8px; }
-  .bar { position: fixed; left: 0; right: 0; bottom: 0; background: #fff; border-top: 1px solid var(--line); padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); }
-  .bar .in { max-width: 640px; margin: 0 auto; display: flex; flex-direction: column; gap: 8px; }
-  .row { display: flex; gap: 8px; }
-  select, textarea { font: inherit; border: 1px solid #c7c7cc; border-radius: 8px; padding: 6px 8px; }
-  textarea { width: 100%; min-height: 2.6em; }
-  button { flex: 1; font: inherit; font-weight: 600; padding: 12px; border-radius: 10px; border: 1px solid #c7c7cc; background: #fff; color: var(--ink); }
-  button.ok { background: #e8f5ec; border-color: #9fd3ad; }
-  button:disabled { opacity: .5; }
-  .note { font-size: 13px; color: var(--sub); }
+  main { padding-bottom: 250px; }
+  .day { font: 700 16px/1.4 var(--round); color: var(--deep); margin: 22px 0 8px; }
+  .item + .item { margin-top: 10px; } .item .t { font: 700 18px/1.5 var(--round); margin: 8px 0 0; }
+  .item details { margin-top: 8px; font-size: 16px; } summary { min-height: 48px; display: flex; align-items: center; color: var(--deep); font-weight: 700; cursor: pointer; }
+  .item pre { white-space: pre-wrap; font: inherit; margin: 0 0 8px; } ul { margin: 6px 0 0; padding-left: 20px; }
+  .bar { position: fixed; z-index: 5; left: 0; right: 0; bottom: 0; background: #fff; border-top: 1px solid var(--line); padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); }
+  .bar .in { width: 100%; max-width: 568px; margin: 0 auto; display: grid; gap: 10px; } #state > * { margin: 12px 0 0; }
+  [hidden] { display: none !important; }
 </style>
 </head>
 <body>
 <main>
-  <h1>投稿の表の確認</h1>
+  <a class="back" id="back" href="#">‹ 今日やることへ</a>
+  <h1>投稿の確認</h1>
   <p class="sub" id="name">読み込み中…</p>
   <div id="state"></div>
   <div id="items"></div>
-  <p class="note">ここで押すのは記録だけです。投稿や予約はしません（OK の後に Claude が予約します）。</p>
+  <p class="sub" style="margin-top:18px">OK を押しても、まだ投稿されません。OK の後に Claude が予約します。</p>
 </main>
 <div class="bar"><div class="in">
-  <div class="row"><select id="by"></select><textarea id="note" placeholder="直してほしい所（直しのときは必ず）"></textarea></div>
-  <div class="row"><button id="fix">直してほしい</button><button id="ok" class="ok">この表で OK</button></div>
+  <select id="by" aria-label="押す人"></select>
+  <div class="in" id="fixbox" hidden><textarea id="note" rows="3" aria-label="直してほしい所" placeholder="どこを直しますか（マイクで話しても大丈夫）"></textarea>
+    <div class="row"><button class="btn" id="cancel">やめる</button><button class="btn main" id="fixsend">送る</button></div></div>
+  <div class="in" id="mainbox"><button class="btn main" id="ok">これで OK</button><button class="btn" id="fix">直してほしい</button></div>
 </div></div>
 <script>
 var EP = '', PLAN = null;
 function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
 function when(iso) {
-  var d = new Date(iso), w = '日月火水木金土'.charAt(d.getDay());
-  return (d.getMonth() + 1) + '/' + d.getDate() + '(' + w + ') ' + ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+  var d = new Date(Date.parse(iso) + 9 * 3600000), w = '日月火水木金土'.charAt(d.getUTCDay());  // 端末の時計に関係なく日本時間
+  return (d.getUTCMonth() + 1) + '/' + d.getUTCDate() + '（' + w + '） ' + ('0' + d.getUTCHours()).slice(-2) + ':' + ('0' + d.getUTCMinutes()).slice(-2);
 }
 function fail(e) { document.getElementById('state').innerHTML = '<p class="err">' + esc(e.message || e) + '</p>'; setBusy(false); }
-function setBusy(b) { document.getElementById('ok').disabled = b || !!(PLAN && PLAN.errors && PLAN.errors.length); document.getElementById('fix').disabled = b; }
+function setBusy(b) { document.getElementById('ok').disabled = b || !!(PLAN && PLAN.errors && PLAN.errors.length); document.getElementById('fix').disabled = document.getElementById('fixsend').disabled = b; }
+function writing(on) { document.getElementById('fixbox').hidden = !on; document.getElementById('mainbox').hidden = on; if (on) document.getElementById('note').focus(); }
 
 function showState(ok) {
   var el = document.getElementById('state'), html = '';
-  if (PLAN.errors && PLAN.errors.length) html += '<div class="warn">直す所があります（Claude が直します）<ul>' + PLAN.errors.map(function (e) { return '<li>' + esc(e) + '</li>'; }).join('') + '</ul></div>';
-  if (ok && ok.plan_id === PLAN.plan_id) html += '<div class="done">' + esc(ok.by) + 'さんが「' + (ok.decision === 'ok' ? 'OK' : '直してほしい') + '」を押しました（' + esc(when(ok.at)) + '）' + (ok.note ? '<br>' + esc(ok.note) : '') + '</div>';
+  if (PLAN.errors && PLAN.errors.length) html += '<div class="note">直す所があります（Claude が直します）<ul>' + PLAN.errors.map(function (e) { return '<li>' + esc(e) + '</li>'; }).join('') + '</ul></div>';
+  if (ok && ok.plan_id === PLAN.plan_id) html += '<div class="good">' + esc(ok.by) + 'さんが「' + (ok.decision === 'ok' ? 'OK' : '直してほしい') + '」を押しました（' + esc(when(ok.at)) + '）' + (ok.note ? '<br>' + esc(ok.note) : '') + '</div>';
   el.innerHTML = html;
 }
 
@@ -63,10 +53,14 @@ function show(text) {
   PLAN = res.plan;
   document.getElementById('name').textContent = res.name + '・' + (PLAN.items || []).length + ' 本';
   document.getElementById('by').innerHTML = res.approvers.map(function (a) { return '<option>' + esc(a) + '</option>'; }).join('');
-  document.getElementById('items').innerHTML = (PLAN.items || []).map(function (it, i) {
-    return '<div class="item"><div class="k">' + (i + 1) + '. ' + (it.kind === 'main' ? '本編' : 'ショート') + '・' + esc(when(it.publish_at)) + '</div>' +
+  document.getElementById('by').hidden = res.approvers.length < 2;  // 1人なら選ばせない
+  var last = '';
+  document.getElementById('items').innerHTML = (PLAN.items || []).map(function (it) {
+    var w = when(it.publish_at), day = w.split(' ')[0], head = day === last ? '' : '<h2 class="day">' + esc(day) + '</h2>';
+    last = day;
+    return head + '<div class="card item"><span class="tag">' + (it.kind === 'main' ? '本編' : 'ショート') + '</span> <span class="tag calm">' + esc(w.split(' ')[1]) + '</span>' +
       '<div class="t">' + esc(it.title) + '</div>' +
-      '<details><summary>説明とタグ</summary><pre>' + esc(it.description) + '</pre><div>タグ ' + (it.tags || []).length + ' 個' +
+      '<details><summary>説明文を見る</summary><pre>' + esc(it.description) + '</pre><div class="sub">タグ ' + (it.tags || []).length + ' 個' +
       (it.playlist ? '・再生リスト ' + esc(it.playlist) : '') + (it.thumbnail ? '・サムネ ' + esc(it.thumbnail) : '') + '</div></details></div>';
   }).join('');
   showState(res.ok);
@@ -74,15 +68,18 @@ function show(text) {
 }
 
 function send(decision) {
-  var note = document.getElementById('note').value;
+  var note = decision === 'fix' ? document.getElementById('note').value : '';  // やめた文を OK に付けない
   if (decision === 'fix' && !note.trim()) { fail('どこを直すかを書いてください'); return; }
   setBusy(true);
-  google.script.run.withSuccessHandler(function (rec) { showState(rec); setBusy(false); })
+  google.script.run.withSuccessHandler(function (rec) { showState(rec); setBusy(false); document.getElementById('note').value = ''; writing(false); window.scrollTo(0, 0); })
     .withFailureHandler(fail).savePublishDecision(EP, PLAN.plan_id, decision, note, document.getElementById('by').value);
 }
 
 document.getElementById('ok').onclick = function () { send('ok'); };
-document.getElementById('fix').onclick = function () { send('fix'); };
+document.getElementById('fix').onclick = function () { writing(true); };
+document.getElementById('cancel').onclick = function () { writing(false); };
+document.getElementById('fixsend').onclick = function () { send('fix'); };
+google.script.run.withSuccessHandler(function (u) { document.getElementById('back').href = u; }).homeUrl();
 setBusy(true);
 google.script.url.getLocation(function (loc) {
   EP = (loc.parameter && loc.parameter.ep) || '';

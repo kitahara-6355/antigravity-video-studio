@@ -143,7 +143,7 @@
     "vite.config.js"
   ],
   "unscanned_assets": {
-    "package-lock.json": "d5c4fb6092aa1f23e7b67188371fb3c8a9948a9354748eb0476d884b12eb60e5",
+    "package-lock.json": "2953c711c008a93171e9652a85cf55a7c8736afeb53a76a192383374692e93f0",
     "public/assets/samples/sample_ending.png": "15e2166150adfd75ced2b7485c324adacd0b6d1da4e2447e29ff2da7383da4d0",
     "public/assets/samples/sample_talk.png": "457afd59f1906a9d38f5377732d875a302c6d7a31722b8357b129eb3e70cde76",
     "public/assets/samples/sample_thumbnail.png": "004f454761eb996ba360777a359d92943bdcbb79b8cca6b841f9b39fff109097"
@@ -440,6 +440,12 @@
       "was": "a501c3e406a172bcbe1ab92512e3ad79d392bfe37dcb9a19a55f693f62c3f24f",
       "now": "d5c4fb6092aa1f23e7b67188371fb3c8a9948a9354748eb0476d884b12eb60e5",
       "reason": "依存の更新 @humanfs/node 0.16.7→0.16.8（dependabot #82）。北原さんが 2026-12-17 にマージを承認"
+    },
+    {
+      "file": "package-lock.json",
+      "was": "d5c4fb6092aa1f23e7b67188371fb3c8a9948a9354748eb0476d884b12eb60e5",
+      "now": "2953c711c008a93171e9652a85cf55a7c8736afeb53a76a192383374692e93f0",
+      "reason": "依存の更新 cross-spawn 7.0.6→7.1.2・react-router 7.18.8・vite 7.3.7→7.3.8・es-toolkit 1.43.0→1.54.0（dependabot #148・#149・#151・#157）。北原さんの承認を得て本 PR のマージで確定する"
     }
   ]
 }
