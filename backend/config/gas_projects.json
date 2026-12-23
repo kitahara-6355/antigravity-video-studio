@@ -1,5 +1,5 @@
 {
-  "_doc": "Apps Script の台帳（dev-records 0012・2026-11-13）。python -m backend.gas_deploy が読む。鍵は入れない。source はこのリポジトリからの相対パスか絶対パス（クラウドではリポジトリは /home/user/<名前>、共有フォルダは /mnt/project-files）。account が info@ 以外は法人の鍵では送らない。",
+  "_doc": "Apps Script の台帳（dev-records 0012・2026-11-13）。python -m backend.gas_deploy が読む。鍵は入れない。source はこのリポジトリからの相対パスか絶対パス（クラウドではリポジトリは /home/user/<名前>）。account が info@ 以外は法人の鍵では送らない。",
   "projects": [
     {
       "name": "caption-review",
@@ -29,7 +29,7 @@
       "kind": "webapp",
       "scriptId": "1cEExnndW7-VWa0sdCliIeMJBmrnizxWKYWbyFVIb1glMQ3Vh-RN4pUoE",
       "deploymentId": "AKfycbzsBz9q_em2PRvOvhQh-rHkA8zWVzWRwCpjA-9sVF_wqm_zsR8S21W9Lvj5hMfDEtA",
-      "source": "/mnt/project-files/manabi/dream-interview/apps-script",
+      "source": "/home/user/gws-apps/dream-interview/apps-script",
       "include": ["Code.gs", "Index.html", "appsscript.json"]
     },
     {
@@ -39,8 +39,8 @@
       "kind": "standalone",
       "scriptId": "1u8QAvUKB1_aAaddW4sqlSY1WYy1TSQd8VTr-2ImurdenO6trljXdmvS2",
       "deploymentId": "AKfycby5LXo4yD9Siep7XQNWyy4AsP4LYq2XtLMZt_lZ6A7RBer2fXHchX1fIPeBzw4sizHy",
-      "source": "/mnt/project-files/office-automation/gas",
-      "note": "PC の clasp フォルダに Backfill.js など project-files に無いファイルがある。最初の push は --dry-run で消えるファイルを確かめ、PC から写してから送る"
+      "source": "/home/user/gws-apps/office-automation/gas",
+      "note": "正本は kitahara-birei/gws-apps（2026-12-23 に共有フォルダから移した）。送るのは main の中身だけ"
     },
     {
       "name": "sns-dashboard-corporate",
