@@ -71,7 +71,7 @@ FOUND_BY_RULES = ["filler", "connective", "stage_voice", "mojibake", "tag_left",
                   "mixed_spelling", "blank", "too_fast", "too_long", "overlap", "swapped", "shift_early", "shift_late",
                   "late_half", "lost_one", "lost_run", "stub", "repeat", "cut_word", "mute_1", "mute_4", "half_quiet",
                   "distorted", "hum", "click", "dead_air", "overlay_same_time", "overlay_after_end", "date_none", "post_blank", "post_typo", "telop_flash", "telop_long",
-                  "thump", "opening_long", "thumb_many", "thumb_other", "thumb_late"]
+                  "thump", "opening_long", "opening_still", "opening_wordless", "opening_quiet", "thumb_many", "thumb_other", "thumb_late"]
 
 
 @pytest.mark.parametrize("defect", FOUND_BY_RULES)
@@ -80,6 +80,24 @@ def test_each_planted_mistake_is_found(normal, defect):
     r = qc_bench.run(normal, qc_rules.CHECKS, seeds=2, defects=chosen)
     row = r["rows"][0]
     assert row["tried"] and row["found"] == row["tried"], row
+
+
+def test_a_harsh_s_sound_is_found_in_the_film_sound(tmp_path):
+    """声の高さの音に、短い高い音（サ行）を小さく混ぜた物は通し、強く混ぜた物は止める。"""
+    import wave
+    rate, rng = qc_rules.HISS_RATE, np.random.default_rng(3)
+    t = np.arange(20 * rate) / rate
+    s_sound = rng.normal(0, 1, len(t)) * (t % 0.5 < 0.06)
+    found = {}
+    for loud in (0.02, 0.5):
+        path = tmp_path / f"{loud}.wav"
+        with wave.open(str(path), "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(rate)
+            w.writeframes((np.clip(0.1 * np.sin(2 * np.pi * 400 * t) + loud * s_sound, -1, 1) * 32767).astype("<i2").tobytes())
+        found[loud] = qc_rules.hiss(qc_rules.Material(lock={}, clip=path))
+    assert found[0.02] == [] and "サ行" in found[0.5][0]
 
 
 def test_joins_without_a_breath_are_reported(normal):

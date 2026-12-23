@@ -87,7 +87,7 @@ OLD: dict[str, Callable[[Material], list[str]]] = {
     "決まりの台帳": _standards, "字幕のずれ": _sync, "テロップ": _telops, "名前のポップ": _pops,
     "チャプター": _chapters, "品質ゲート": _quality,
 }
-FILM = {_quality, qc_rules.picture, qc_rules.faces}
+FILM = {_quality, qc_rules.picture, qc_rules.faces, qc_rules.hiss}
 
 
 # ---- 失敗 ----
@@ -405,6 +405,25 @@ def _said_late(m: Material) -> str:
     return rows[0]
 
 
+def _first_scene(spec: dict) -> tuple[float, float]:
+    a, b = spec["opening"]["cuts"][0]
+    return float(a), float(b)
+
+
+def _opening_wordless(m: Material, rng: random.Random) -> Material:
+    """最初の場面の字幕を入れ忘れる。"""
+    a, b = _first_scene(m.spec)
+    return replace(m, lock={**m.lock, "segments": [s for s in m.segments if s["end"] <= a or s["start"] >= b]})
+
+
+def _opening_quiet(m: Material, rng: random.Random) -> Material:
+    """最初の場面だけ声が小さい（-10dB）。"""
+    a, b = _first_scene(m.spec)
+    x = m.audio.copy()
+    x[int(a * RATE):int(b * RATE)] *= 10 ** (-10 / 20)
+    return replace(m, audio=x)
+
+
 def _guest_pop(spec: dict) -> dict:
     return next(p for p in spec["name_pops"] if p["name"] == spec["title"]["guest"])
 
@@ -487,6 +506,7 @@ DEFECTS = [
     Defect("tight", "継ぎ目の間を全部詰める", _tight, "audio"),
     Defect("thump", "マイクに息が当たる「ボフッ」", _sound(_thump), "audio"),
     Defect("quiet", "全体の音が小さい", _film(audio="volume=-16dB"), "clip"),
+    Defect("hiss", "サ行が耳に刺さる", _film(audio="highshelf=f=5000:g=12"), "clip"),
     Defect("black_1", "1秒黒くなる", _film("drawbox=c=black:t=fill:enable='between(t,20,21)'"), "clip"),
     Defect("black_4", "4秒黒くなる", _film("drawbox=c=black:t=fill:enable='between(t,20,24)'"), "clip"),
     Defect("freeze", "映像が5秒止まる", _film("loop=loop=150:size=1:start=600,setpts=N/FRAME_RATE/TB,trim=duration=40"), "clip"),
@@ -517,6 +537,10 @@ DEFECTS = [
     Defect("telop_not_said", "話していない所にテロップ",
            _spec(lambda s, m, r: s["telops"][0].update(at=s["telops"][0]["at"] + 300)), "spec"),
     Defect("opening_long", "オープニングが長い", _spec(lambda s, m, r: s["opening"]["cuts"].append([100.0, 140.0])), "spec"),
+    Defect("opening_still", "冒頭の画が動かない",
+           _spec(lambda s, m, r: s["opening"].update(cuts=[[_first_scene(s)[0], _first_scene(s)[0] + 20.0]])), "spec"),
+    Defect("opening_wordless", "冒頭に字幕が無い", _opening_wordless, "spec"),
+    Defect("opening_quiet", "冒頭だけ声が小さい（-10dB）", _opening_quiet, "audio"),
     Defect("telops_few", "画に変化が無いまま続く", _spec(lambda s, m, r: s.update(telops=s["telops"][:2])), "spec"),
     Defect("thumb_many", "サムネの文字が多すぎる", _thumb_text("日本を代表するデザイン書道の先生が", "筆文字の本当の魅力を語ります"), "spec"),
     Defect("thumb_other", "サムネの言葉が本編に無い", _thumb_text("宇宙飛行士の", "サッカー教室"), "spec"),
