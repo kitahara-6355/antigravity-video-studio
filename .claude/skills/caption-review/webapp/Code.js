@@ -30,7 +30,7 @@ function doGet(e) {
   // ?ui=pick は選ぶ画面（サムネ・曲・直したい場面）。それ以外は字幕の画面
   var pick = e && e.parameter && e.parameter.ui === 'pick';
   return HtmlService.createHtmlOutputFromFile(pick ? 'Pick' : 'Index')
-    .setTitle(pick ? '選んでください' : '字幕の朱入れ')
+    .setTitle(pick ? '選んでください' : '字幕を直す')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1, viewport-fit=cover');
 }
 
