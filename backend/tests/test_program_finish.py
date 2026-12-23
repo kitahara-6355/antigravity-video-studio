@@ -880,9 +880,16 @@ def test_kaiは地図から選んだ色紙の端を見て詰めるか人に返�
         im = _paper_board()
         ImageDraw.Draw(im).ellipse((150, 520, 260, 600), fill=(222, 170, 140))
         return im
+
+    def hand(s, raw, at):
+        im = _paper_board()
+        ImageDraw.Draw(im).ellipse((60, 330, 340, 640), fill=(222, 170, 140))   # 字まで隠れている
+        return im
     got = kai._shikishi({}, {"segments": []}, "raw.mp4", "lock.json", band)
     assert got["crop"] == [0, 0, 382, 560] and "詰めた" in got["note"] and "problems" not in got
-    ng = kai._shikishi({}, {"segments": []}, "raw.mp4", "lock.json", finger)
+    ok = kai._shikishi({}, {"segments": []}, "raw.mp4", "lock.json", finger)
+    assert ok["clean"] and "指" in ok["note"] and "problems" not in ok   # 端の指だけなら消して使う
+    ng = kai._shikishi({}, {"segments": []}, "raw.mp4", "lock.json", hand)
     assert any("指" in x for x in ng["problems"])
 
 
