@@ -1515,6 +1515,20 @@ def test_本編の点検の警告は直すか理由を書くまで先へ進め�
         rules(f, spec, lock)
 
 
+def test_撮影で決まる映りは止めずに次の撮影へ残す(tmp_path, monkeypatch, rules):
+    """編集で直せない構図は理由を書かせない。明るさのように編集で直せる映りは、これまでどおり止める。"""
+    from backend.program_package import compare, kai, qc_rules
+    f = _kai_folder(tmp_path)
+    (f / "body.mp4").write_bytes(b"b")
+    monkeypatch.setattr(compare, "pcm", lambda *a, **k: None)
+    monkeypatch.setattr(qc_rules, "CHECKS", {"顔の映り": lambda m: ["0:15〜1:00 左の人: 頭の上が空きすぎている",
+                                                                "0:15〜1:00 左の人: 顔が背景より暗い（逆光）"]})
+    spec = kai.resolve(json.loads((f / "episode.json").read_text(encoding="utf-8")), f)
+    found, left = rules(f, spec, json.loads((f / "lock.json").read_text(encoding="utf-8")))
+    assert [x["why"] for x in found] == [kai.SHOT_WHY, ""]
+    assert len(left) == 1 and "逆光" in left[0]
+
+
 def test_点検の警告が残れば仕上げに進まない(tmp_path, monkeypatch):
     from backend.program_package import kai
     f = _kai_folder(tmp_path)

@@ -444,6 +444,12 @@ def _unsaid(lock: dict, plan: dict) -> list[str]:
             + (f"。似た並び {'・'.join(m['near'])}" if m["near"] else "") for m in script.check(lock, plan)["missing"]]
 
 
+# 撮った時に決まり、編集では直せない映り。1つずつ理由を書かせず、次の撮影の注意として残す（第2回は 13 件で止まった）
+SHOT = ("頭の上が詰まっている", "頭の上が空きすぎている", "顔が小さすぎる", "顔に寄りすぎている", "顔のピントが甘い",
+        "顔の片側だけ暗い", "相手と逆の外側を向いている", "肌の色や明るさがほかの場面と違う")
+SHOT_WHY = "撮影で決まる（編集では直せない）。次の撮影の注意に回す"
+
+
 def _rules(folder: Path, spec: dict, lock: dict) -> tuple[list[dict], list[str]]:
     """飾りを付ける前の本編を点検（qc_rules）にかける。返り値は（全部の警告、片付いていない警告の文）。
 
@@ -477,6 +483,8 @@ def _rules(folder: Path, spec: dict, lock: dict) -> tuple[list[dict], list[str]]
             texts = check(m)
         for t in texts:
             why = next((e["why"] for e in excused if e["check"] == name and e["has"] in t), "")
+            if not why and name == "顔の映り" and any(x in t for x in SHOT):
+                why = SHOT_WHY
             found.append({"check": name, "text": t, "why": why})
     out = folder / "out" / RULES_NAME
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -581,6 +589,9 @@ def run(folder: Path, version: str, music_dir: str | None, *, burn=None, scan=No
             placed["changes"].append(made["note"])
     found, left = _rules(folder, rs, lock)
     hard += left
+    shot = sorted({x for f in found if f["why"] == SHOT_WHY for x in SHOT if x in f["text"]})
+    if shot:
+        notices.append(f"次の撮影の注意: {'・'.join(shot)}（秒は out/{RULES_NAME}）")
     if hard:
         raise KaiError("書き出す前に人が決めること: " + " / ".join(hard))
     note = (finish or fin.finish)(rs, folder / "out", version, music_dir=music_dir,
