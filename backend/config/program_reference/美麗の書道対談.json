@@ -1,0 +1,24 @@
+{
+ "note": "第1回の公開版 v72（1080p の投稿用）を compare measure で測った数（2026-12-23）。映像・音は入れない。声は OP・ED を除いた1分ごとの大きさの中央値",
+ "version": "v72",
+ "format": {
+  "width": 1920,
+  "height": 1080
+ },
+ "duration": 2619.07,
+ "voice_db": -14.91,
+ "op": {
+  "corr": 0.996,
+  "song_at": 8.49,
+  "level_db": -17.9,
+  "track": "bgmer_271_colorful_na_seikatsu_long.mp3",
+  "minus_voice_db": -2.99
+ },
+ "ed": {
+  "corr": 0.999,
+  "song_at": 25.015,
+  "level_db": -19.56,
+  "track": "bgmer_128_saikai_no_chikai.mp3",
+  "minus_voice_db": -4.65
+ }
+}

@@ -53,14 +53,14 @@ def board_of(spec: dict) -> tuple[Image.Image, dict]:
     手で書いた指定（第1回）はサムネの指定の shikishi と theme を使う。"""
     if spec.get("shikishi") and spec.get("theme"):
         s = spec["shikishi"]
-        board = th.frame({"lock": spec["lock"]}, Path(spec["raw"]), s["at"]).crop(tuple(s["crop"]))
+        board = th.board_cut(th.frame({"lock": spec["lock"]}, Path(spec["raw"]), s["at"]), s)
         return th.shikishi(board, 340), {k: v for k, v in spec["theme"].items() if k != "note"}
     if not spec.get("thumbnail"):
         raise ValueError("色紙が決まっていません（shikishi の at と crop、またはサムネの指定 thumbnail）")
     tspec = json.loads(Path(spec["thumbnail"]).read_text(encoding="utf-8"))
     tspec["lock"] = spec.get("lock", tspec["lock"])
     s = tspec["shikishi"]
-    return th.shikishi(th.frame(tspec, Path(spec["raw"]), s["at"]).crop(tuple(s["crop"])), 340), tspec["theme"]
+    return th.shikishi(th.board_cut(th.frame(tspec, Path(spec["raw"]), s["at"]), s), 340), tspec["theme"]
 
 
 def outlined(d: ImageDraw.ImageDraw, xy, s: str, size: int, fill="white", anchor="ls") -> None:
