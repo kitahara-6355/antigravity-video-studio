@@ -18,8 +18,8 @@ raw4 の結合テスト（2026-10-05〜19・1〜61回目）で、北原さんは
 | 一覧 | `python -m backend.edit_standards --show` | 人が読む形で全部出す |
 | 守る所の門 | `python -m backend.edit_standards --gate` | 守る所（関数・設定）とテストが今もあり、CI で流れるか。名前を変えて決まりが黙って消えるのを止める（テスト `test_edit_standards.py` が CI で流す） |
 | 書き出しの点検 | `python -m backend.edit_standards --check <字幕>.subtitles.json` | 字幕から確かめられる決まり（句読点・2行18字・一瞬の字幕・カットまたぎ・欠落・用語の割れ）を見る。守れていなければ終了コード 1 |
-| 見せる前の点検 | `python -m backend.program_package.qc_rules --lock 固定.json --audio 本編 --clip 本編 --spec 回の指定.json --post 投稿文.txt` | 字幕の字・時刻・抜け、声とのずれ、カット、音の途切れ、黒い所、顔の明るさ・位置・ピント、飾りの重なり、決め忘れ。飾り（OP・ED）を付ける前の本編に流す |
-| 点検の試験台 | `python -m backend.program_package.qc_bench`（同じ引数） | 正常な回に失敗を68種類、1つずつ入れて、点検が見つける率と、正常な回に出る警告を測る |
+| 見せる前の点検 | `python -m backend.program_package.qc_rules --lock 固定.json --audio 本編 --clip 本編 --spec 回の指定.json --post 投稿文.txt` | 字幕の字・時刻・抜け、声とのずれ、カット、音の途切れ、黒い所、顔の明るさ・位置・ピント、飾りの重なり、間の詰めすぎ、オープニングの長さ、サムネの言葉、決め忘れ。飾り（OP・ED）を付ける前の本編に流す |
+| 点検の試験台 | `python -m backend.program_package.qc_bench`（同じ引数） | 正常な回に失敗を77種類、1つずつ入れて、点検が見つける率と、正常な回に出る警告を測る |
 | 失敗100件の対応表 | `backend/config/qc_failures_100.json` | 対談番組で素人っぽく見える失敗100件を、機械が点検・次に足す・目で見る・撮影で防ぐ、に分けた表。点検を足したら `status` を直す |
 
 どれも `PYTHONPATH=./backend` をつけてリポジトリの根で動かす。AI を呼ばない（課金なし）。

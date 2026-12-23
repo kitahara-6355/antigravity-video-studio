@@ -53,7 +53,8 @@ def episode(seconds=600.0):
     lock = {"segments": segments, "cut_points": cuts, "gone": [], "estimated": [dict(s) for s in segments],
             "ranges": [[a + 10 * i, b + 10 * i] for i, (a, b) in enumerate(pairwise(edges))]}
     spec = {"title": {"guest": "山川ミドリ"}, "ending": {"publish_date": "2027-01-01"},
-            "name_pops": [{"name": "山川ミドリ", "at": 10.0}], "telops": [{"head": "太鼓", "at": 20.0}]}
+            "name_pops": [{"name": "山川ミドリ", "at": 10.0}], "telops": [{"head": "太鼓", "at": 20.0}],
+            "opening": {"cuts": [[1.0, 12.0]], "title_seconds": 3.5}, "thumbnail": {"text": {"line1": "毎朝六時の散歩", "line2": ""}}}
     return qc_rules.Material(lock=lock, audio=x.astype(np.float32), spec=spec, post="山川ミドリさんと話しました。\n\n▼ゲスト\n山川ミドリ\n\n▼チャプター")
 
 
@@ -69,7 +70,8 @@ def test_a_normal_episode_gets_no_warning(normal):
 FOUND_BY_RULES = ["filler", "connective", "stage_voice", "mojibake", "tag_left", "half_kana", "bad_break", "same_twice",
                   "mixed_spelling", "blank", "too_fast", "too_long", "overlap", "swapped", "shift_early", "shift_late",
                   "late_half", "lost_one", "lost_run", "stub", "repeat", "cut_word", "mute_1", "mute_4", "half_quiet",
-                  "distorted", "hum", "click", "dead_air", "overlay_same_time", "overlay_after_end", "date_none", "post_blank", "post_typo", "telop_flash", "telop_long"]
+                  "distorted", "hum", "click", "dead_air", "overlay_same_time", "overlay_after_end", "date_none", "post_blank", "post_typo", "telop_flash", "telop_long",
+                  "thump", "opening_long", "thumb_many", "thumb_other", "thumb_late"]
 
 
 @pytest.mark.parametrize("defect", FOUND_BY_RULES)
@@ -80,10 +82,26 @@ def test_each_planted_mistake_is_found(normal, defect):
     assert row["tried"] and row["found"] == row["tried"], row
 
 
+def test_joins_without_a_breath_are_reported(normal):
+    """継ぎ目が多い回で、間を残した物は通し、全部詰めた物は止める。"""
+    rows = normal.lock["segments"]
+    cuts = [round((a["end"] + b["start"]) / 2, 3) for a, b in pairwise(rows)][10:30]
+    many = qc_rules.Material(lock={**normal.lock, "cut_points": cuts}, audio=normal.audio)
+    assert qc_rules.tight_joins(many) == []
+    assert "詰めすぎ" in qc_rules.tight_joins(qc_bench._tight(many, None))[0]
+
+
+def test_a_long_stretch_without_any_change_is_reported(normal):
+    long = {**normal.lock, "ranges": [[0.0, 1500.0]]}
+    assert any("画が変わらない" in f for f in qc_rules.flow(qc_rules.Material(lock=long, spec=normal.spec)))
+
+
 def look_rows(**change):
     """2分ぶんの、ふつうに映っている2人。change は後ろ半分の右の人だけに効かせる。"""
-    ok = {"dark": 1.2, "burn": 0.0, "eye": 0.33, "size": 0.18, "sharp": 45.0, "skin": [55.0, 143.0, 136.0]}
-    return [{"t": t, "faces": [{"right": False, **ok}, {"right": True, **ok, **(change if t >= 60 else {})}]}
+    ok = {"dark": 1.2, "burn": 0.0, "eye": 0.33, "size": 0.18, "sharp": 45.0, "skin": [55.0, 143.0, 136.0],
+          "half": 1.0}
+    turn = {False: 0.1, True: -0.1}      # 左の人は右を、右の人は左を向く
+    return [{"t": t, "faces": [{"right": False, "turn": turn[False], **ok}, {"right": True, "turn": turn[True], **ok, **(change if t >= 60 else {})}]}
             for t in np.arange(0, 120, qc_picture.EVERY)]
 
 
@@ -93,7 +111,8 @@ def test_ordinary_faces_get_no_warning():
 
 @pytest.mark.parametrize(("change", "why"), [
     ({"dark": 0.6}, "逆光"), ({"burn": 0.05}, "白く飛んで"), ({"eye": 0.15}, "詰まって"), ({"eye": 0.5}, "空きすぎ"),
-    ({"size": 0.08}, "小さすぎる"), ({"size": 0.4}, "寄りすぎ"), ({"sharp": 5.0}, "ピント")])
+    ({"size": 0.08}, "小さすぎる"), ({"size": 0.4}, "寄りすぎ"), ({"sharp": 5.0}, "ピント"),
+    ({"half": 0.4}, "片側だけ暗い"), ({"turn": 0.1}, "外側を向いて")])
 def test_a_badly_shown_face_is_reported_once_with_the_side(change, why):
     found = qc_picture.judge(look_rows(**change))
     assert len(found) == 1 and why in found[0] and "右の人" in found[0]

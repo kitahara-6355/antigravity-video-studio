@@ -25,6 +25,8 @@ EYE_LEVEL = (0.22, 0.45)   # 目の高さ（画面の上から）。0.27〜0.38
 FACE_SIZE = (0.11, 0.30)   # 顔の高さ ÷ 画面の高さ。0.15〜0.23
 FACE_BLUR = 12.0      # 顔を 96x96 にそろえた細かさ。20〜96
 SKIN_SHIFT = 12.0     # 同じ人の肌の色の、全体の真ん中からの差（ΔE）。最大 8.8
+HALF_LIGHT = (0.55, 1.5)   # 顔の左半分 ÷ 右半分の明るさ。0.70〜1.19
+LOOK_AWAY = 0.05      # 鼻が外側（相手と逆）へ寄る量 ÷ 顔の幅。第1回は2人とも相手の側を向いている（最大 0.002）
 NO_FACE = 15.0        # 誰の顔も映らない秒数。第1回は 0 秒
 FLASH_FPS = 15.0
 FLASH_STEP = 25.0     # 1コマでこれ以上明るさ（0〜255）が跳ねたら1回と数える（WCAG の 10%）
@@ -53,7 +55,10 @@ def _look(job: tuple[Path, float, float]) -> list[dict]:
                 continue
             same = cv2.resize(face, (96, 96), interpolation=cv2.INTER_AREA)
             light, a, b = lab[y0:y1, x0:x1].reshape(-1, 3).mean(axis=0)
+            half, marks, width = face.shape[1] // 2, f["marks"], f["box"][2] - f["box"][0]
             row["faces"].append({
+                "half": float(face[:, :half].mean()) / max(1.0, float(face[:, half:].mean())),
+                "turn": (marks[4] - (marks[0] + marks[2]) / 2) / width,   # 正なら画面の右を向く
                 "right": (f["box"][0] + f["box"][2]) / 2 > vision.W / 2,
                 "dark": float(face.mean()) / behind, "burn": float((face >= 250).mean()),
                 "eye": (f["marks"][1] + f["marks"][3]) / 2 / vision.H, "size": (f["box"][3] - f["box"][1]) / vision.H,
@@ -83,7 +88,7 @@ def _windows(rows: list[dict], right: bool) -> list[tuple[float, dict[str, np.nd
         inside = [f for t, f in seen if a <= t < a + WINDOW]
         if len(inside) >= ENOUGH:
             out.append((float(a), {k: np.median([f[k] for f in inside], axis=0)
-                                   for k in ("dark", "burn", "eye", "size", "sharp", "skin")}))
+                                   for k in ("dark", "burn", "eye", "size", "sharp", "skin", "half", "turn")}))
     return out
 
 
@@ -115,6 +120,8 @@ def judge(rows: list[dict]) -> list[str]:
             "顔が小さすぎる": lambda w: w["size"] < FACE_SIZE[0],
             "顔に寄りすぎている": lambda w: w["size"] > FACE_SIZE[1],
             "顔のピントが甘い": lambda w: w["sharp"] < FACE_BLUR,
+            "顔の片側だけ暗い": lambda w: not HALF_LIGHT[0] <= w["half"] <= HALF_LIGHT[1],
+            "相手と逆の外側を向いている": lambda w, right=right: (w["turn"] if right else -w["turn"]) > LOOK_AWAY,
             "肌の色や明るさがほかの場面と違う": lambda w, usual=usual: np.linalg.norm(w["skin"] - usual) > SKIN_SHIFT,
         }
         for why, bad in rules.items():
