@@ -567,7 +567,6 @@ def test_audio_is_cut_at_quiet_places_without_gaps():
 
 
 def test_customer_mode_drops_the_key_and_blocks_other_hosts(customer):
-    import os
     import urllib.request
 
     import gemini_client_factory
