@@ -413,7 +413,7 @@ def test_select_option_force_available():
     mock_wait = {"available": True}
     mock_qm = MagicMock()
     mock_qm.get_model_with_wait_option.return_value = mock_wait
-    mock_qm.MODEL_TIERS = {"premium": {"model": "gemini-2.5-pro"}}
+    mock_qm.model_tiers = {"premium": {"model": "gemini-2.5-pro"}}
     with patch("usage_tracker.quota_manager", mock_qm):
         response = client.post("/api/usage/select-option?tier=premium&option=force")
         assert response.status_code == 200
@@ -438,8 +438,8 @@ def test_select_option_fallback():
     mock_wait = {}
     mock_qm = MagicMock()
     mock_qm.get_model_with_wait_option.return_value = mock_wait
-    mock_qm.MODEL_TIERS = {"premium": {"model": "gemini-2.5-pro"}}
-    mock_qm.FALLBACK_CHAIN = {"gemini-2.5-pro": "gemini-2.5-flash"}
+    mock_qm.model_tiers = {"premium": {"model": "gemini-2.5-pro"}}
+    mock_qm.fallback_chain = {"gemini-2.5-pro": "gemini-2.5-flash"}
     with patch("usage_tracker.quota_manager", mock_qm):
         response = client.post("/api/usage/select-option?tier=premium&option=fallback")
         assert response.status_code == 200

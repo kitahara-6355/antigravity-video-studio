@@ -372,6 +372,16 @@
       ]
     },
     {
+      "id": "backend/routers/preview.py::generate_preview",
+      "file": "backend/routers/preview.py",
+      "symbol": "generate_preview",
+      "status": "intermediate",
+      "reason": "プレビュー画面が見せる 480p の下見（`previews/<uuid>.mp4`）。完成品の置き場には書かない。前は無い関数を呼んでいて、いつもエラーを返していた（2026-12-24 に直した）",
+      "tools": [
+        "generate_preview"
+      ]
+    },
+    {
       "id": "backend/routers/shorts.py::_execute_ffmpeg_render",
       "file": "backend/routers/shorts.py",
       "symbol": "_execute_ffmpeg_render",
