@@ -595,3 +595,17 @@ def test_customer_mode_is_off_unless_the_episode_says_so(tmp_path, monkeypatch):
     spec.write_text('{"customer": true}', encoding="utf-8")
     customer_mode.enter_if(spec)
     assert entered == [1]
+
+
+def test_customer_run_record_names_no_outside_model(monkeypatch):
+    from agents.pipeline_coordinator import PipelineCoordinator
+    from agents.workers import ProofreadWorker
+
+    from backend import customer_mode
+    args = lambda w: PipelineCoordinator._stage_args(None, w, PipelineContext(video_path="x.mp4"))[1]  # noqa: E731
+    monkeypatch.delenv(customer_mode.ENV, raising=False)
+    assert args(ProofreadWorker())["task"] == "proofreader"
+    monkeypatch.setenv(customer_mode.ENV, "1")
+    for worker in (TranscribeWorker(), ProofreadWorker()):
+        got = args(worker)
+        assert "task" not in got and got["model"].startswith("local:")

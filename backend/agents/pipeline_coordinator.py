@@ -66,6 +66,7 @@ from agents.workers import (  # noqa: F401 — re-export
     YouTubeOptWorker,
 )
 
+from backend import customer_mode
 from backend.revenue.approval_gate import (
     APPROVAL,
     EXPORT,
@@ -223,6 +224,12 @@ class PipelineCoordinator:
             # **Gemini 音声入力の実走は段から引く**（R2.5-C4）。Whisper に切り替わったら
             # 台帳に Gemini の呼び出しが残らず、記録の実測との食い違いで見える
             source = {"task": "transcription"}
+        if customer_mode.on():
+            # お客さまの素材では AI を呼ばない。呼んでいないモデルの名前を記録に残すと、送ったように読める
+            if isinstance(worker, TranscribeWorker):
+                source = {"model": "local:five-listeners+reading"}
+            elif "task" in source:
+                source = {"model": "local:customer-no-ai"}
         return name, {
             **source,
             "stage_input": {
