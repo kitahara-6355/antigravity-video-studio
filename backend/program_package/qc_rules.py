@@ -425,6 +425,32 @@ def thumps(m: Material) -> list[str]:
     return [f"マイクに息が当たる「ボフッ」が {len(at)} 回（{'・'.join(_at(t) for t in at[:5])}）"] if len(at) >= THUMP_COUNT else []
 
 
+HISS_RATE = 24000     # サ行の高さは 8kHz の音では測れないので、映像から取り直す
+HISS_BAND = (5000, 10000)
+VOICE_BAND = (200, 4000)
+HISS_ABOVE = 4.0      # サ行の強い所（上から2%）が、ふだんの声より大きい（dB。第1回は -2.0、第2回は -2.8）
+
+
+def hiss(m: Material) -> list[str]:
+    """サ行が耳に刺さらないか。高い音の強い所を、ふだんの声の大きさと比べる。"""
+    if m.clip is None:
+        return []
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(m.clip), "-vn", "-ac", "1", "-ar", str(HISS_RATE), "-f", "s16le", "-"],
+                         capture_output=True, check=True).stdout
+    n = int(HISS_RATE * STEP)
+    x = np.frombuffer(raw, np.int16)
+    rows, freq, window = x[: len(x) // n * n].reshape(-1, n), np.fft.rfftfreq(n, 1 / HISS_RATE), np.hanning(n)
+    if len(rows) < 10 / STEP:
+        return []
+    levels = []
+    for i in range(0, len(rows), 5000):    # 全編でもメモリを食わないように分けて測る
+        power = np.abs(np.fft.rfft(rows[i:i + 5000] / 32768 * window, axis=1)) ** 2
+        levels.append([power[:, (freq >= a) & (freq < b)].sum(axis=1) for a, b in (HISS_BAND, VOICE_BAND)])
+    high, voice = (10 * np.log10(np.concatenate(part) + 1e-9) for part in zip(*levels, strict=True))
+    above = np.percentile(high, 98) - np.median(voice[voice > np.median(voice) - SPEECH_BELOW])
+    return [f"サ行が刺さる（高い音の強い所が、ふだんの声より {above:.0f} dB 大きい）"] if above > HISS_ABOVE else []
+
+
 def voiced_moments(m: Material) -> list[float]:
     """声が続いている所の真ん中（秒）。試験台が、声の途中で切る失敗を作るのに使う。"""
     e = _db(m.audio)
@@ -524,6 +550,33 @@ def flow(m: Material) -> list[str]:
     return out
 
 
+OPENING_STILL = 12.0  # オープニングの1場面の長さ（第1回は最長 7.9 秒、第2回は 6.7 秒）
+OPENING_WORDS = 0.5   # 最初の場面で字幕が出ている割合（第1回は 0.92。後の場面は揮毫など字の無い画もある）
+OPENING_LEVEL = 6.0   # 最初の場面と本編の声の大きさの差（dB。第1回は 2.1）
+
+
+def opening_scenes(m: Material) -> list[str]:
+    """オープニングに選んだ場面が、動くか・字があるか・本編と同じ大きさの声か。"""
+    cuts = [(float(a), float(b)) for a, b in (m.spec.get("opening") or {}).get("cuts") or [] if b > a]
+    if not cuts:
+        return []
+    out = [f"オープニングの {_at(a)} の場面が {b - a:.0f} 秒続く（冒頭の画が動かない）" for a, b in cuts if b - a > OPENING_STILL]
+    a, b = cuts[0]
+    if sum(max(0.0, min(b, s["end"]) - max(a, s["start"])) for s in _shown(m)) / (b - a) < OPENING_WORDS:
+        out.append(f"オープニングの最初の場面（{_at(a)}）に字幕がほとんど無い")
+    if m.audio is not None:
+        e = _db(m.audio)
+        floor = np.median(e) - SPEECH_BELOW
+        first = e[int(a / STEP):int(b / STEP)]
+        if (first > floor).any():
+            gap = np.median(first[first > floor]) - np.median(e[e > floor])
+            if abs(gap) > OPENING_LEVEL:
+                out.append(f"オープニングの最初の場面（{_at(a)}）の声が、本編より {abs(gap):.0f} dB {'大きい' if gap > 0 else '小さい'}")
+        else:
+            out.append(f"オープニングの最初の場面（{_at(a)}）に声が無い")
+    return out
+
+
 THUMB_CATCH = 20      # サムネの大きい文字の字数（第1回は 14）
 
 
@@ -563,6 +616,23 @@ def thumbnail_words(m: Material) -> list[str]:
     return out
 
 
+TITLE_LONG = 50       # 空白を除いた字。似た対談100本で、よく見られた回ほど短い（第1回・第2回は 43）
+TITLE_SHOWN = 40      # 一覧で切れずに見える字
+
+
+def video_title(m: Material) -> list[str]:
+    """動画の題名が長い・一覧で見える所にゲストの名前が無い。"""
+    lines = [line.strip() for line in m.post.splitlines()]
+    if "■ タイトル" not in lines[:-1]:
+        return []
+    title = "".join(lines[lines.index("■ タイトル") + 1].split())
+    out = [f"題名が長い（{len(title)} 字）"] if len(title) > TITLE_LONG else []
+    guest = "".join(((m.spec.get("title") or {}).get("guest") or "").split())
+    if guest and guest not in title[:TITLE_SHOWN]:
+        out.append(f"題名の最初の {TITLE_SHOWN} 字に、ゲストの名前が無い")
+    return out
+
+
 def left_blank(m: Material) -> list[str]:
     out = [f"投稿文に仮の文が残っている {line.strip()!r}" for line in m.post.splitlines() if PLACEHOLDER.search(line)]
     if m.spec and not (m.spec.get("ending") or {}).get("publish_date"):
@@ -575,12 +645,12 @@ CHECKS: dict[str, Callable[[Material], list[str]]] = {
     "字幕の時刻": caption_times, "声とのずれ": caption_sync, "字幕の抜け": lost_captions,
     "字幕の無い声": speech_without_caption, "残した区間": cut_list, "声の途中のカット": cut_in_voice,
     "音": sound, "電源の音": hum, "継ぎ目の音": clicks, "長い間": long_silence, "継ぎ目の間": tight_joins, "マイクの息": thumps,
-    "映像": picture, "顔の映り": faces, "テロップの読みやすさ": telop_reading, "飾りの時刻": overlays,
-    "話の運び": flow, "サムネの言葉": thumbnail_words, "決め忘れ": left_blank,
+    "映像": picture, "顔の映り": faces, "サ行": hiss, "テロップの読みやすさ": telop_reading, "飾りの時刻": overlays,
+    "話の運び": flow, "冒頭の場面": opening_scenes, "サムネの言葉": thumbnail_words, "題名": video_title, "決め忘れ": left_blank,
 }
 NEEDS = {"声とのずれ": "audio", "字幕の無い声": "audio", "声の途中のカット": "audio", "音": "audio", "電源の音": "audio", "継ぎ目の音": "audio",
-         "長い間": "audio", "継ぎ目の間": "audio", "マイクの息": "audio", "映像": "clip", "顔の映り": "clip", "テロップの読みやすさ": "spec",
-         "名前の誤字": "spec", "飾りの時刻": "spec", "話の運び": "spec", "サムネの言葉": "spec", "決め忘れ": "spec"}
+         "長い間": "audio", "継ぎ目の間": "audio", "マイクの息": "audio", "映像": "clip", "顔の映り": "clip", "サ行": "clip", "テロップの読みやすさ": "spec",
+         "名前の誤字": "spec", "飾りの時刻": "spec", "話の運び": "spec", "冒頭の場面": "spec", "サムネの言葉": "spec", "題名": "spec", "決め忘れ": "spec"}
 
 
 def main(argv: list[str] | None = None) -> int:
