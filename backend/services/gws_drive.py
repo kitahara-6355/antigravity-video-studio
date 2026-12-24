@@ -367,6 +367,7 @@ class CliDrive:
     """`build("drive", "v3")` の代わり。`files()` の list・get・create・update・listLabels だけを持つ。"""
 
     refuse_new_root = True
+    can_trash = False   # CLI は人に「1回だけ許す」を聞く。道具が代わりに答えない（2026-12-24 に実物で確認）
 
     def __init__(self, cli: Cli, *, read_only: bool = False, read_back: bool = True):
         self._cli = cli
@@ -464,9 +465,10 @@ class CliDrive:
 
     @staticmethod
     def _content(path: Path, media: Any) -> dict[str, Any]:
-        """送る中身。空のファイルは分割して送れないので、空の文字として渡す。"""
-        source = {"filePath": path} if path.stat().st_size else {"textContent": ""}
-        return {**source, "contentMimeType": media.mimetype()}
+        """送る中身。空のファイルは公式の窓口が受け取らない（2026-12-24 に実物で確認）ので、送る前に止める。"""
+        if not path.stat().st_size:
+            raise GwsCliError(f"{path.name}: 中身が空のファイルは、公式の CLI では Drive に置けません")
+        return {"filePath": path, "contentMimeType": media.mimetype()}
 
     def _update(self, file_id: str, body: dict[str, Any], media: Any, parent: str | None) -> dict[str, Any]:
         self._guard()
@@ -478,9 +480,7 @@ class CliDrive:
                       write=True, timeout=TRANSFER_TIMEOUT)
             return self._confirm(file_id, path)
         if body == {"trashed": True} and not parent:
-            self._cli("trash_file", {"fileId": file_id}, write=True, parse=False)
-            self._touched[file_id] = {**self._touched.get(file_id, {"id": file_id}), "trashed": True}
-            return {"id": file_id, "trashed": True}
+            raise GwsCliError("ゴミ箱へ入れる操作は、公式の CLI では毎回、人の答えが要ります。何もしていません")
         if set(body) - {"name"} or not (body or parent):
             raise GwsCliError(f"公式の CLI に直せない変え方です: {sorted(body)}")
         return self._keep(self._cli("update_file", {"fileId": file_id, "title": body.get("name"),
@@ -529,7 +529,10 @@ def status(env: Mapping[str, str] | None = None) -> list[str]:
 
 
 def selftest(service: Any, big_mb: int = 0, *, clock: Callable[[], float] = time.monotonic) -> list[str]:
-    """マイドライブに試しのフォルダを作り、道具が使う操作を1つずつ試す。終わったらゴミ箱へ入れる。"""
+    """マイドライブに試しのフォルダを作り、道具が使う操作を1つずつ試す。
+
+    CLI ではゴミ箱へ入れられないので、試しのフォルダは残る。名前を最後の行に出し、人が消す。
+    """
     from googleapiclient.http import MediaFileUpload
 
     files = service.files()
@@ -553,11 +556,6 @@ def selftest(service: Any, big_mb: int = 0, *, clock: Callable[[], float] = time
         b = files.update(fileId=a["id"], media_body=MediaFileUpload(str(path), mimetype="text/plain")).execute()
         expect("中身を差し替える", b.get("md5Checksum") == _md5(path) and b["id"] == a["id"])
         expect("印の md5 を読む", files.get(fileId=a["id"]).execute().get("md5Checksum") == _md5(path))
-        empty = Path(tmp) / "空.txt"
-        empty.touch()
-        e = files.create(body={"name": empty.name, "parents": [root]},
-                         media_body=MediaFileUpload(str(empty), mimetype="text/plain")).execute()
-        expect("空のファイルを送る", e.get("size") == "0")
         sub = files.create(body={"name": "中", "mimeType": FOLDER_MIME, "parents": [root]}).execute()["id"]
         files.update(fileId=a["id"], body={"name": "動かした.txt"}, addParents=sub, removeParents=root).execute()
         got = files.get(fileId=a["id"]).execute()
@@ -580,8 +578,7 @@ def selftest(service: Any, big_mb: int = 0, *, clock: Callable[[], float] = time
             c = files.create(body={"name": big.name, "parents": [root]},
                              media_body=MediaFileUpload(str(big), mimetype="application/octet-stream")).execute()
             expect(f"大きいファイル {big_mb} MB の往復（{clock() - start:.0f} 秒）", c.get("md5Checksum") == _md5(big))
-    files.update(fileId=root, body={"trashed": True}).execute()
-    expect("ゴミ箱へ入れる", bool(files.get(fileId=root).execute().get("trashed")))
+    done.append(f"終わり。マイドライブの「_CLIの試し_{stamp}」は手でゴミ箱へ入れてください")
     return done
 
 

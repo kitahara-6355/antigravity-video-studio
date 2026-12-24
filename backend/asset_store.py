@@ -421,7 +421,8 @@ def move(service: Any, src: str | Path, dest: str | Path, *,
     """置き場の中の `src` を `dest` へ動かす（名前も変える）。行き先が既にあれば動かさずに止まる。
 
     Returns:
-        {id, from, to, pruned}。pruned は空になってゴミ箱へ入れた元のフォルダ（下から順）。
+        {id, from, to, pruned}。pruned は空になってゴミ箱へ入れた元のフォルダ（下から順。
+        公式の CLI 越しでは人の答えが要るので、空のフォルダを残す）。
     """
     root_id = root_id or ensure_root(service)
     src_parts, dest_parts = _segments(src), _segments(dest)
@@ -445,7 +446,7 @@ def move(service: Any, src: str | Path, dest: str | Path, *,
     parts = src_parts[:-1]
     while parts:
         folder_id = find_path(service, root_id, "/".join(parts))
-        if folder_id is None or _find(service, parent=folder_id):
+        if folder_id is None or _find(service, parent=folder_id) or not getattr(service, "can_trash", True):
             break
         service.files().update(fileId=folder_id, body={"trashed": True}, fields="id",
                                supportsAllDrives=True).execute()

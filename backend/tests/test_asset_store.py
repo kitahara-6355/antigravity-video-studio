@@ -726,10 +726,6 @@ class FakeGws:
             f["appProperties"] = [p for p in f.get("appProperties", []) if p["name"] != new["name"]] + [new]
         return f
 
-    def _trash_file(self, flags):
-        self.files[flags["fileId"]]["trashed"] = True
-        return {}
-
     def _get_file_metadata(self, flags):
         return self.files[flags["fileId"]]
 
@@ -772,7 +768,7 @@ def test_the_store_works_the_same_through_the_official_cli(gws, tmp_path, lag):
     local = tmp_path / "job"
     (local / "sub").mkdir(parents=True)
     (local / "sub" / "a's.json").write_text("{}", encoding="utf-8")
-    (local / "空.txt").touch()
+    (local / "一.txt").write_text("1", encoding="utf-8")
 
     def put():
         got = asset_store.put_tree(service, local, "jobs/1", root_id=root, log=lambda _: None)
@@ -786,7 +782,23 @@ def test_the_store_works_the_same_through_the_official_cli(gws, tmp_path, lag):
 
     asset_store.move(service, "jobs/1", "収録/x", root_id=root)
     assert asset_store.find_path(service, root, "収録/x/sub")
-    assert asset_store.find_path(service, root, "jobs") is None
+    assert asset_store.find_path(service, root, "jobs")   # 空のフォルダは残す（ゴミ箱は人の答えが要る）
+
+
+def test_the_cli_never_answers_the_trash_question_and_refuses_empty_files(gws, tmp_path):
+    service = _cli_drive(gws)
+    root = _cli_root(service)
+    calls = len(gws.calls)
+    with pytest.raises(gws_drive.GwsCliError, match="人の答え"):
+        service.files().update(fileId=root, body={"trashed": True}).execute()
+    from googleapiclient.http import MediaFileUpload
+
+    empty = tmp_path / "空.txt"
+    empty.touch()
+    with pytest.raises((gws_drive.GwsCliError, asset_store.UploadError), match="中身が空"):
+        service.files().create(body={"name": "空.txt", "parents": [root]},
+                               media_body=MediaFileUpload(str(empty), mimetype="text/plain")).execute()
+    assert len(gws.calls) == calls
 
 
 def test_a_broken_upload_through_the_cli_is_not_a_success(gws, tmp_path):
@@ -922,10 +934,10 @@ def test_the_switch_routes_each_tool_to_its_own_scope(monkeypatch):
         raw_source._build_drive()
 
 
-def test_the_selftest_walks_every_operation_and_cleans_up(gws):
+def test_the_selftest_walks_every_operation_and_names_what_it_leaves(gws):
     done = gws_drive.selftest(_cli_drive(gws), big_mb=1)
-    assert len(done) == 9
-    assert gws.files["f0"]["trashed"]
+    assert len(done) == 8
+    assert gws.files["f0"]["title"] in done[-1]
 
 
 def test_labels_are_read_in_the_shape_the_layout_check_expects():

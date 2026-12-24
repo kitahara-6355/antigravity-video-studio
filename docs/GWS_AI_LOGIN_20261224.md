@@ -37,20 +37,20 @@ npm install -g @googleworkspace/gwscli
 python -m backend.services.gws_login url                          # ②の1で渡す URL
 python -m backend.services.gws_login finish --drive-folder <ID>   # 貼ってもらった URL を標準入力へ
 python -m backend.services.gws_drive status
-python -m backend.services.gws_drive selftest --big-mb 500        # 試しのフォルダだけを使い、最後にゴミ箱へ
+python -m backend.services.gws_drive selftest --big-mb 500        # 試しのフォルダだけを使う。フォルダは手でゴミ箱へ
 AVS_DRIVE_VIA=cli python -m backend.raw_source --list
 AVS_DRIVE_VIA=cli python -m backend.asset_store list ""
 ```
 
 全部通ったら、環境変数に `AVS_DRIVE_VIA=cli` を足して切り替える（北原さんの OK の後）。戻すときはその行を消す。
 
-### まだ確かめていないこと
+### 本物で確かめたこと（2026-12-24）
 
-- 本物の許可での動き。引数の形は、無効な鍵で本物の CLI に当てて「認証で断られる所」まで確かめた
-- AI が今までに置いた物（`drive.file`）と置き場の印が、同じプロジェクトの新しい許可から見えるか。
-  見えなければ `asset_store` は新しい置き場を作らずに止まる
-- 大きい動画の速さ。送った後に読み戻して確かめるので、送りだけの約2倍かかる
-- CLI が書く操作の前に人の確認を求めるか（求められたら、待たずに失敗で終わる）
+- ①と②は北原さんが済ませた（日本語の画面の項目名は「このクライアントを AI 搭載エージェントに使用する」）
+- 送る・差し替える・名前と場所を変える・検索・印は、全部通った。**500 MB の往復（送って読み戻して確かめる）は 38 秒**
+- AI が今までに置いた物と置き場の印は、同じプロジェクトの新しい許可からそのまま見える
+- **ゴミ箱へ入れる操作は、CLI が毎回、人の答えを求める。** 道具は代わりに答えない。`asset_store move` は空の元フォルダを残す
+- **中身が空のファイルは受け取られない。** 送る前に、ファイルの名前を出して止まる
 
 ### CLI に替えると変わること
 
