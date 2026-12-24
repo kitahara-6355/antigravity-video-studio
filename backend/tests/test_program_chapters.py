@@ -55,7 +55,7 @@ def episode(seconds=600.0):
     spec = {"title": {"guest": "山川ミドリ"}, "ending": {"publish_date": "2027-01-01"},
             "name_pops": [{"name": "山川ミドリ", "at": 10.0}], "telops": [{"head": "太鼓", "at": 20.0}],
             "opening": {"cuts": [[1.0, 12.0]], "title_seconds": 3.5}, "thumbnail": {"text": {"line1": "毎朝六時の散歩", "line2": ""}}}
-    return qc_rules.Material(lock=lock, audio=x.astype(np.float32), spec=spec, post="山川ミドリさんと話しました。\n\n▼ゲスト\n山川ミドリ\n\n▼チャプター")
+    return qc_rules.Material(lock=lock, audio=x.astype(np.float32), spec=spec, post="■ タイトル\n山で見つけた色 山川ミドリ\n\n■ 説明\n山川ミドリさんと話しました。\n\n▼ゲスト\n山川ミドリ\n\n▼チャプター")
 
 
 @pytest.fixture(scope="module")
@@ -71,7 +71,7 @@ FOUND_BY_RULES = ["filler", "connective", "stage_voice", "mojibake", "tag_left",
                   "mixed_spelling", "blank", "too_fast", "too_long", "overlap", "swapped", "shift_early", "shift_late",
                   "late_half", "lost_one", "lost_run", "stub", "repeat", "cut_word", "mute_1", "mute_4", "half_quiet",
                   "distorted", "hum", "click", "dead_air", "overlay_same_time", "overlay_after_end", "date_none", "post_blank", "post_typo", "telop_flash", "telop_long",
-                  "thump", "opening_long", "opening_still", "opening_wordless", "opening_quiet", "thumb_many", "thumb_other", "thumb_late"]
+                  "thump", "opening_long", "opening_still", "opening_wordless", "opening_quiet", "thumb_many", "thumb_other", "thumb_late", "title_long", "title_no_guest"]
 
 
 @pytest.mark.parametrize("defect", FOUND_BY_RULES)
