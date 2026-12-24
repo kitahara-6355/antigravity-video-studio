@@ -143,8 +143,8 @@ def merge_cuts(reading_cuts: list[dict], auto: list[dict]) -> list[dict]:
 
 def build(sidecar: dict, sheet: dict, reading: dict, answers: dict, tokens: list | None = None,
           people: list[tuple[str, str]] | None = None,
-          titles: list[str] | None = None) -> tuple[dict, dict, dict]:
-    """(新しい字幕の sidecar, 新しい確認の控え, 何をしたかの集計) を返す。people は台本の（名前, 名字）、titles は肩書き。"""
+          titles: list[str] | None = None, words: list[str] | None = None) -> tuple[dict, dict, dict]:
+    """(新しい字幕の sidecar, 新しい確認の控え, 何をしたかの集計) を返す。people は台本の（名前, 名字）、titles は肩書き、words は大切な言葉。"""
     from subtitle_engine import review_sheet, tidy
 
     segs = copy.deepcopy(sidecar["segments"])
@@ -216,6 +216,7 @@ def build(sidecar: dict, sheet: dict, reading: dict, answers: dict, tokens: list
     segs, where = split_long(segs, tokens)
     log["split"] = [k for k, v in where.items() if len(v) > 1]
     log["names"] = tidy.names(segs, people or [], titles)
+    log["words"] = tidy.spelling(segs, words or [], medical=any(re.search("病院|医", t) for t in titles or []))
     log["paced"] = tidy.pace(segs)
     out_sidecar = dict(sidecar, segments=segs)
     out_sheet = review_sheet.export(out_sidecar, sheet.get("run", ""), sheet.get("label", ""), sheet.get("video", ""))

@@ -1061,3 +1061,16 @@ def test_見せる前に_台本の名前と読めない速さと一瞬の映像�
     assert 20 / (segs[1]["end"] - segs[1]["start"]) < 18 and segs[0]["end"] <= segs[1]["start"] and segs[1]["end"] <= segs[2]["start"]
     late = [{"start": 1.0, "end": 9.0, "text": "a"}, {"start": 10.5, "end": 12.0, "text": "b"}]
     assert tidy.slivers([[0, 10], [20, 20.4], [30, 40]], late) == ([[0, 10], [30, 40]], 1) and late[1]["start"] == 10.1
+
+
+def test_番組で答えが決まっている同音の字を直し_違う意味の所は触らない():
+    from subtitle_engine import tidy
+
+    def fixed(*texts, medical=False):
+        segs = [{"start": float(i), "end": i + 1.0, "text": t} for i, t in enumerate(texts)]
+        tidy.spelling(segs, ["一生懸命"], medical)
+        return [s["text"] for s in segs]
+    assert fixed("筆で\n描いてって", "似顔絵を描いて", "一所懸命やった") == ["筆で\n書いてって", "似顔絵を描いて", "一生懸命やった"]
+    assert fixed("すぐに見てもらえる", "定期検診") == ["すぐに見てもらえる", "定期検診"]
+    assert fixed("すぐに見てもらえる", "皆さんに見てもらう", "健診の日", "健診は大事", "定期検診", "がん検診", medical=True) == \
+        ["すぐに診てもらえる", "皆さんに見てもらう", "健診の日", "健診は大事", "定期健診", "がん検診"]

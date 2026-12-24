@@ -281,7 +281,11 @@ def read_through(folder: Path, *, reader=None) -> dict:
     from backend.program_package import kigou
     new, log["mended"] = kigou.mend(new)
     old = json.loads(sub_path(folder, "zero_sheet").read_text(encoding="utf-8"))
-    sheet = review_sheet.export(new, old.get("run", ""), old.get("label", ""), old.get("video", ""), tokens or None)
+    segs, cut = side["segments"], side.get("ranges") or []
+    unread = [[review_sheet.source_time(segs[a]["start"], cut), review_sheet.source_time(segs[b]["end"], cut)]
+              for a, b in log.get("pending") or [] if b < len(segs)]
+    sheet = review_sheet.export(new, old.get("run", ""), old.get("label", ""), old.get("video", ""), tokens or None,
+                                ear=log.pop("ear", None), unread=unread)
     for key, data in (("read", new), ("read_sheet", sheet), ("read_log", log)):
         sub_path(folder, key).write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
     return log
@@ -336,7 +340,8 @@ def pre(folder: Path, *, reader=None) -> dict:
     tokens = aligner.to_output(aligner.cached_tokens(str(asr)), side.get("ranges") or []) if asr.is_file() else None
     plan = script_of(folder) or {}
     people = [(plan["guest"], plan.get("call") or "")] if plan.get("guest") else []
-    sc, sh, log = prereview.build(side, sheet, reading, answers, tokens, people, plan.get("titles"))
+    sc, sh, log = prereview.build(side, sheet, reading, answers, tokens, people, plan.get("titles"),
+                                  [w for w in (plan.get("word"), plan.get("motto")) if w])
     sh["overlay"] = True
     sub_path(folder, "pre").write_text(json.dumps(sc, ensure_ascii=False), encoding="utf-8")
     sub_path(folder, "pre_sheet").write_text(json.dumps(sh, ensure_ascii=False, separators=(",", ":")),

@@ -1972,3 +1972,19 @@ def test_頭から無音の素材でも_無音の始まりと終わりの組が�
            "silence_start: 4.0\nsilence_end: 6.0 | silence_duration: 2.0\n")
     monkeypatch.setattr(silence_trimmer.subprocess, "run", lambda *a, **k: type("R", (), {"stderr": out})())
     assert [(x["start"], x["end"]) for x in silence_trimmer.detect_silence(str(v))] == [(0.0, 1.5), (4.0, 6.0)]
+
+
+def test_auto_は字幕の読み残しがあれば書き出す前に止まり_次は残りだけ読んで進む(tmp_path, monkeypatch):
+    from backend.program_package import auto, kai
+    (tmp_path / "字幕").mkdir()
+    left = [[[0, 5]], []]
+
+    def read(folder):
+        log = {"edits": {"1": "あ"}, "pending": left.pop(0)}
+        kai.sub_path(folder, "read_log").write_text(json.dumps(log), encoding="utf-8")
+    monkeypatch.setattr(kai, "read_through", read)
+    with pytest.raises(auto.Stop, match="17:00"):
+        auto.advance(tmp_path, "reading", out="", version="v1", music=None)
+    assert not kai.sub_path(tmp_path, "reading").is_file()
+    auto.advance(tmp_path, "reading", out="", version="v1", music=None)
+    assert kai.sub_path(tmp_path, "reading").is_file() and not left

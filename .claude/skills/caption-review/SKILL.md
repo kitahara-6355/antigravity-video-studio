@@ -40,6 +40,8 @@ raw4 のゼロからの版での実測（2026-10-19）: 要確認 229枚（2つ�
    その前に、`kai pre` が **仕上げの読み手**（`backend/subtitle_engine/final_reader.py`・無料枠の Gemini）を回す。
    音と、下書き・ほかの聞き取り2つ・前の回で人が直した例を渡し、直す字幕だけを返させる。第2回での実測: 直しが要る字幕が
    100枚あたり 53.9 → 43.6 枚、聞き違いの字が 461 → 203 字（101 か所は良く、28 か所は悪くなった）。
+   読んだ後の要確認は、手元の音声認識と読み手の聞き取りの両方が食い違う所だけに付く（第2回で 72 → 30 枚）。残る間違いは
+   ほとんど書き方の違いで、書道の「書く」・医師の「診る」・大切な言葉の1字違いは `tidy.spelling` が先に直す。
    前の回の例は `/mnt/project-files/outputs/caption_examples/`（人の名前と字幕の文が入るので公開リポジトリに置かない）。
    **回を公開したら、その回の例を足す**: `python -m backend.subtitle_engine.final_reader examples --draft 回のフォルダ/字幕/ゼロ.subtitles.json --approved 回のフォルダ/lock.json --out .../caption_examples/<収録ID>.json`。
    同じ言葉のくり返しを機械で消す決まりは入れない（第1回では正しい字幕を壊した）

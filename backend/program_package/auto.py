@@ -11,6 +11,7 @@
   - カット: 決まり S32 の候補（撮り直す前・「オッケーです」の後）のうち「切る」がおすすめの物だけを切る
   - チャプター・要約・サムネの言葉: 字幕から案を書き、話していない言葉が入った案は落とす（``write_up``）
   - テロップ: 用語集にある言葉だけ
+- 字幕の読み手が無料枠切れなどで読めなかった所が残れば、書き出す前に止まる（枠が戻ってから同じ命令で続き）
 - 門を通らない・決まりの点検が残る・ED の言葉が無いときは、足りない物を1つずつ言って止まる。直して同じ命令を
   もう一度打つと、続きから進む
 - 予約も公開もしない。Drive にも上げない（投稿の表まで）
@@ -67,18 +68,24 @@ def _raw(folder: Path, runner=None) -> None:
     shutil.copy2(made, folder / kai.NAMES["raw"])
 
 
-def _reading(folder: Path) -> None:
-    """通し読みの控えを、直しなしで置く（読み手の直しは、もう字幕に入っている）。"""
+def _reading(folder: Path, unread_ok: bool = False) -> None:
+    """通し読みの控えを、直しなしで置く（読み手の直しは、もう字幕に入っている）。
+
+    読み手が読めなかった所が残れば、ここで止まる。機械の案のまま書き出すと、固定の後は読み直せず、聞き違いが
+    そのまま残る（2026-12-24、枠切れの日に通した第2回は、直しの要る字幕が 100枚あたり 44 ではなく 53 だった）。"""
     log_path = kai.sub_path(folder, "read_log")
     log = _json(log_path) if log_path.is_file() else {}
     if not log or log.get("pending"):
         kai.read_through(folder)
         log = _json(log_path)
+    left = len(log.get("pending") or [])
+    if left and not unread_ok:
+        raise Stop("reading", f"字幕の読み手が読めなかったまとまりが {left} つある（無料枠切れか、混雑か、鍵が無い）。枠は 17:00 に戻る。"
+                   "同じ命令をもう一度打つと、残りだけを読んで続きから進む。読まずに進めるなら --unread-ok")
     data = {"by": "auto", "items": [], "cuts": []}
     kai.sub_path(folder, "reading").write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
     if log.get("mended"):
         note(folder, "揮毫", " / ".join(log["mended"]))
-    left = len(log.get("pending") or [])
     note(folder, "通し読み", f"読み手が {len(log.get('edits') or {})} 枚を直した")
     if left:
         note(folder, "読み残し", f"モデルが混んでいて読めなかったまとまりが {left} つある（機械の案のまま）")
@@ -215,7 +222,7 @@ def from_script(folder: Path) -> bool:
     return bool(said)
 
 
-def advance(folder: Path, step: str, *, out: str, version: str, music: str | None) -> None:
+def advance(folder: Path, step: str, *, out: str, version: str, music: str | None, unread_ok: bool = False) -> None:
     """``kai next`` の1段を自分で進める。"""
     if step == "job":
         kai.job(folder, out)
@@ -224,7 +231,7 @@ def advance(folder: Path, step: str, *, out: str, version: str, music: str | Non
     elif step == "take":
         kai.pre(folder)
     elif step == "reading":
-        _reading(folder)
+        _reading(folder, unread_ok)
     elif step == "pre":
         kai.pre(folder)
     elif step in ("pack", "review"):
@@ -257,7 +264,7 @@ def advance(folder: Path, step: str, *, out: str, version: str, music: str | Non
 
 
 def go(folder: Path, *, out: str = "", version: str = "v1", music: str | None = None,
-       act: Callable | None = None, say: Callable[[str], None] = print) -> list[str]:
+       unread_ok: bool = False, act: Callable | None = None, say: Callable[[str], None] = print) -> list[str]:
     """進める所まで進む。進んだ段の名前を返す。"""
     done: list[str] = []
     for _ in range(MAX_STEPS):
@@ -277,7 +284,7 @@ def go(folder: Path, *, out: str = "", version: str = "v1", music: str | None = 
         if step == "job" and not out:
             raise Stop(step, "確認用の置き場（--out）が要る")
         say(f"▶ {at['why']}")
-        (act or advance)(folder, step, out=out, version=version, music=music)
+        (act or advance)(folder, step, out=out, version=version, music=music, unread_ok=unread_ok)
         done.append(step)
     raise Stop("loop", "段が多すぎる（進み具合の見分けが壊れている）", 1)
 
@@ -288,10 +295,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--out", default="", help="文字起こしの確認用ファイルの置き場（raw から始めるとき）")
     p.add_argument("--version", default="v1")
     p.add_argument("--music-dir", default=os.environ.get("AVS_MUSIC_DIR"))
+    p.add_argument("--unread-ok", action="store_true", help="字幕の読み手が読めなかった所を、機械の案のまま進める")
     a = p.parse_args(argv)
     code = 0
     try:
-        done = go(a.folder, out=a.out, version=a.version, music=a.music_dir)
+        done = go(a.folder, out=a.out, version=a.version, music=a.music_dir, unread_ok=a.unread_ok)
         print(f"投稿の表まで済みました（進めた段 {len(done)}）: {a.folder / kai.PUBLISH_DIR}")
     except Stop as e:
         print(f"止めました（{e.step}）: {e}", file=sys.stderr)

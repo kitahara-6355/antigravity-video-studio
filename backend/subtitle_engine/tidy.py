@@ -2,6 +2,7 @@
 
 - 名前: 台本にある名前の1字違いと、名字の後の下の名前だけが違う物（「さん」「先生」などが続くとき）。
   ゲストの勤め先（5字以上）の1字違いと、勤め先のすぐ後ろの役職の聞き違い（「〇〇病院委員長」）も
+- 音が同じで字が違う物のうち、番組で答えが決まっている物（``spelling``）
 - 読めない速さの字幕: 前後の字幕の余っている時間を、合わせて 0.5 秒ずつまで借りる
 - カットの後に残った、字幕の無い1秒に満たない映像: 落として、後ろの字幕の時刻を詰める
 
@@ -19,6 +20,7 @@ BORROW = 0.5
 FAST_MIN = 8          # これより短い字幕は速さを問わない
 AFTER_NAME = r"(?=先生|さん|さま|様|氏|です|でした|と申)"
 
+PLAIN_CHECK = r"(?<!がん)(?<!癌)(?<!ガン)(?<!科)(?<!歯)検診"   # がん検診・歯科検診などは「検診」が正しい
 SOUNDS = {"院長": ("委員長", "医院長", "因長"), "副学長": ("福学長", "副学生"), "学長": ("楽長", "学調"),
           "館長": ("艦長", "官長"), "会長": ("海長",), "社長": ("車長",)}   # 音が同じか近い、役職の聞き違い
 
@@ -62,6 +64,34 @@ def names(segments: list[dict], people: list[tuple[str, str]], titles: list[str]
             new = right_name(new, name, family)
         for title in titles or []:
             new = right_title(new, title)
+        if new != s["text"]:
+            said.append(f"{s['start']:.1f} 秒 {_flat(s['text'])} → {_flat(new)}")
+            s["text"] = new
+    return said
+
+
+def spelling(segments: list[dict], words: list[str], medical: bool = False) -> list[str]:
+    """音が同じで字が違う物のうち、この番組では答えが決まっている物を直す（2026-12-24、第1回・第2回の聞き違いの型分け）。
+
+    - 「描く」→「書く」（書道の番組。絵の話をしている字幕は触らない）
+    - 大切な言葉（色紙の字）の1字違い（一所懸命 → 一生懸命）
+    - ``medical``（医師の回）: 診てもらう・診てくれる。「皆さんに見てもらう」は触らない
+    - 健診と検診は、同じ回で多いほうが「健診」ならそろえる（がん検診などは触らない）
+    """
+    said = []
+    whole = "".join(s["text"] for s in segments)
+    checkup = medical and whole.count("健診") > len(re.findall(PLAIN_CHECK, whole))
+    for s in segments:
+        new = s["text"]
+        if not re.search("絵|画|イラスト|デッサン|似顔", new):
+            new = re.sub("描(?=[いきくけこか])", "書", new)
+        new = re.sub("第一回", "第1回", new)
+        for w in words:
+            new = right_name(new, w)
+        if medical:
+            new = re.sub(r"(?<!方に)(?<!さんに)(?<!みんなに)(?<!様に)見て(?=もら|くれ|くださ|あげ|いただ|頂)", "診て", new)
+        if checkup:
+            new = re.sub(PLAIN_CHECK, "健診", new)
         if new != s["text"]:
             said.append(f"{s['start']:.1f} 秒 {_flat(s['text'])} → {_flat(new)}")
             s["text"] = new

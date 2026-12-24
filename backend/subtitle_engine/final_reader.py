@@ -375,6 +375,7 @@ def run(sidecar: dict, material: str | Path, tokens: list, cache: Path, *, about
     got = read(sidecar, material, [a, b], cache, about=about,
                examples=pick_examples(load_examples(examples, skip)), client=client)
     got["ear_missing"] = sum(1 for x in ear if not x["text"])
+    got["ear"] = [x for x in ear if x["text"]]   # 要確認の印に使う（review_flags.flag_two_ears）
     return apply(sidecar, got["edits"]), got
 
 
