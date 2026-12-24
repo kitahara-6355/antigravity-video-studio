@@ -89,3 +89,26 @@ def test_filter_path_windows():
     from backend.program_package.shorts import _filter_path
     assert _filter_path(r"C:\Temp\x\subs.ass") == "C\\:/Temp/x/subs.ass"
     assert _filter_path("/tmp/a/subs.ass") == "/tmp/a/subs.ass"
+
+
+def test_parts_out_of_time_order_are_all_read(monkeypatch, tmp_path):
+    """後の場面を先に見せる区間の並びでも、前の場面を読み飛ばさない（trim が負にならない）。"""
+    import re
+
+    lock = tmp_path / "lock.json"
+    lock.write_text(json.dumps({"ranges": [[0, 100]]}), encoding="utf-8")
+    spec = {"recording": "r", "names": ["左", "右"], "lock": str(lock), "clips": []}
+    clip = {"key": "S1", "title": ["一", "二"], "parts": [[50, 51], [5, 6]]}
+    ran = []
+    monkeypatch.setattr(sh, "card", lambda *a, **k: ImageOf())
+    monkeypatch.setattr(sh.subprocess, "run", lambda cmd, **k: ran.append(cmd))
+    sh.render(spec, clip, tmp_path / "raw.mp4", [{"start": 0, "end": 1, "text": "あ"}], tmp_path)
+    cmd = ran[0]
+    assert float(cmd[cmd.index("-ss") + 1]) == 4.0
+    graph = cmd[cmd.index("-filter_complex") + 1]
+    assert re.findall(r"\]trim=([-\d.]+):([-\d.]+)", graph) == [("46.000", "47.000"), ("1.000", "2.000")]
+
+
+class ImageOf:
+    def save(self, path):
+        Path(path).write_bytes(b"")

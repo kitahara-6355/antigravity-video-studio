@@ -1,6 +1,6 @@
 {
   "version": "2.0",
-  "last_scan": "2026-06-28T16:23:30.154365",
+  "last_scan": "2026-12-24T09:42:26.805801",
   "assets": [
     {
       "id": "asset_0000",
@@ -61,6 +61,66 @@
       "usage_count": 0,
       "file_hash": "001640c012e42423589e32c1b03e2f7a",
       "indexed_at": "2026-01-17T20:09:37.089759"
+    },
+    {
+      "id": "asset_0004",
+      "path": "channel_owner/thumbnail_sample_01.png",
+      "filename": "thumbnail_sample_01.png",
+      "type": "photo",
+      "category": "channel_owner",
+      "labels": [],
+      "style_tags": [],
+      "colors": [],
+      "mood": "neutral",
+      "usage_for": [],
+      "usage_count": 0,
+      "file_hash": "dcf9e866a8b5272c5b7062d2ac86c03d",
+      "indexed_at": "2026-12-24T09:37:30.689416"
+    },
+    {
+      "id": "asset_0005",
+      "path": "channel_owner/host_photo_03.png",
+      "filename": "host_photo_03.png",
+      "type": "photo",
+      "category": "channel_owner",
+      "labels": [],
+      "style_tags": [],
+      "colors": [],
+      "mood": "neutral",
+      "usage_for": [],
+      "usage_count": 0,
+      "file_hash": "dcf9e866a8b5272c5b7062d2ac86c03d",
+      "indexed_at": "2026-12-24T09:37:30.689489"
+    },
+    {
+      "id": "asset_0006",
+      "path": "channel_owner/thumbnail_sample_02.png",
+      "filename": "thumbnail_sample_02.png",
+      "type": "photo",
+      "category": "channel_owner",
+      "labels": [],
+      "style_tags": [],
+      "colors": [],
+      "mood": "neutral",
+      "usage_for": [],
+      "usage_count": 0,
+      "file_hash": "dcf9e866a8b5272c5b7062d2ac86c03d",
+      "indexed_at": "2026-12-24T09:37:30.689555"
+    },
+    {
+      "id": "asset_0007",
+      "path": "guests/guest_placeholder.png",
+      "filename": "guest_placeholder.png",
+      "type": "photo",
+      "category": "guest",
+      "labels": [],
+      "style_tags": [],
+      "colors": [],
+      "mood": "neutral",
+      "usage_for": [],
+      "usage_count": 0,
+      "file_hash": "dcf9e866a8b5272c5b7062d2ac86c03d",
+      "indexed_at": "2026-12-24T09:37:30.689648"
     }
   ],
   "guests": {}

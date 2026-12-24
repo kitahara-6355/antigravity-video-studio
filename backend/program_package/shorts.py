@@ -219,7 +219,7 @@ def render(spec: dict, clip: dict, raw: Path, segments: list[dict], out: Path) -
         graph = (f"{trims}{joined}concat=n={len(pieces)}:v=1:a=1[cv][ca];{picture}"
                  f"[bg]ass='{_filter_path(tmp / 'subs.ass')}':fontsdir='{_filter_path(th.FONT_DIR)}'[out]")
         dst = out / f"{spec['recording']}_{clip['key']}.mp4"
-        start = max(0.0, pieces[0][0] - 1)
+        start = max(0.0, min(a for a, _ in pieces) - 1)  # 区間が時刻の順に並んでいるとは限らない
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", f"{start:.3f}", "-i", str(raw), "-loop", "1",
                         "-i", str(tmp / "card.png"),
                         "-filter_complex", _shift(graph, start),

@@ -260,3 +260,11 @@ def test_page_scripts_parse_and_slider_words(tmp_path):
     assert r["c"] == 60 and r["d"] == 100
     assert r["e"] == "切りません"
     assert [m["left"] for m in r["m"]] == [0, 35, 100]
+
+
+def test_a_kept_candidate_does_not_push_the_default_to_the_top():
+    """「残す」と決めた候補に「切る」の勧めがあっても、既定の目盛りを 100（全部切る）にしない。"""
+    cands = [{"id": "a", "rec": "cut", "s": 0, "e": 9}, {"id": "b", "rec": "cut", "s": 10, "e": 15},
+             {"id": "c", "rec": "keep", "s": 20, "e": 22}]
+    v = cut_plan.recommended_value(cands, decisions={"a": "keep"})
+    assert v < 100 and cut_plan.resolve_cuts(cands, v, {"a": "keep"}) == ["b"]

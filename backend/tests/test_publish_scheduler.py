@@ -766,6 +766,51 @@ def test_yp_plan_without_shorts_file_books_only_the_main(tmp_path):
     assert yp.validate(items, folder) == []
 
 
+def test_yp_a_rerun_finishes_what_the_first_run_left(tmp_path):
+    """本編を上げた後、再生リストで落ちたら、次の run で残り（再生リスト・サムネ）だけ入れる。"""
+    folder = _episode(tmp_path)
+    items = yp.build_plan(folder, main_at=_dt(2030, 1, 5, 20, tzinfo=yp.JST),
+                          deadline=_date(2030, 1, 19), thumb="thumb.png")
+
+    class Broken(_FakeYouTube):
+        def playlistItems(self):
+            raise RuntimeError("回線が切れた")
+
+    with pytest.raises(RuntimeError):
+        yp.execute(items, folder, Broken(), media=lambda p, m: str(p), say=lambda s: None)
+    yt = _FakeYouTube()
+    log = yp.execute(items, folder, yt, media=lambda p, m: str(p), say=lambda s: None)
+    assert [c[0] for c in yt.calls] == ["playlist", "thumb", "insert", "insert"]
+    assert log[items[0].file]["playlist_id"] == "PL1" and "todo" not in log[items[0].file]
+
+
+def test_yp_shorts_can_be_added_after_the_main_is_public(tmp_path):
+    """本編が公開された後にショートを足して run し直しても、本編の「過去」で止めない。"""
+    folder = _episode(tmp_path)
+    items = yp.build_plan(folder, main_at=_dt(2030, 1, 5, 20, tzinfo=yp.JST), deadline=_date(2030, 1, 19))
+    now = _dt(2030, 1, 6, 9, tzinfo=yp.JST)
+    log = {items[0].file: {"video_id": "v1"}}
+    assert yp.validate(items, folder, now=now, log=log) == []
+    assert any("過去" in e for e in yp.validate(items, folder, now=now))
+
+
+def test_yp_a_square_heading_inside_the_description_is_kept():
+    text = _MAIN_TXT.replace("▼チャプター", "■ お知らせ\nプレゼントがあります\n\n▼チャプター")
+    _, desc, tags = yp.parse_main_paste(text)
+    assert "■ お知らせ\nプレゼントがあります" in desc and "0:00 番組オープニング" in desc
+    assert tags == ["書道", "デザイン書道", "筆文字"]
+
+
+def test_yp_plan_says_when_a_thumbnail_is_left_out(tmp_path, capsys):
+    folder = _episode(tmp_path)
+    (folder / "サムネ.png").write_bytes(b"x")
+    args = ["plan", str(folder), "--main-at", "2099-01-05T20:00", "--deadline", "2099-01-19"]
+    assert yp.main(args) == 0
+    assert "--thumb サムネ.png" in capsys.readouterr().out
+    assert yp.main([*args, "--thumb", "サムネ.png"]) == 0
+    assert "注意" not in capsys.readouterr().out
+
+
 # ---- backend/youtube_comments（コメントを読んで朝の報告に出す・2026-12-17） ----------------
 # 新しいファイルを testpaths に足すと束がずれるので、ここに足す（CLAUDE.md）。
 
@@ -1071,3 +1116,13 @@ def test_yc_api_key_goes_in_header_not_url():
     assert yc.channel_of_video(yt) == "UC_test"
     assert seen["headers"].get("X-Goog-Api-Key") == "yt_dummy"
     assert "key=" not in seen["uri"]
+
+
+def test_yc_booked_videos_do_not_push_out_the_public_ones():
+    """予約のショートが 8 本並んでも、公開中の動画を頼まれた本数まで読む。"""
+    booked = [(f"s{i}", f"予約{i}", "", "private") for i in range(8)]
+    public = [(f"p{i}", f"公開{i}", "", "public") for i in range(4)]
+    yt = _FakeCommentsYT({}, videos=booked + public)
+    snap = yc.fetch_snapshot(yt, videos=3)
+    assert [v.video_id for v in snap.videos] == ["p0", "p1", "p2"]
+    assert next(kw for name, kw in yt.calls if name == "playlistItems")["maxResults"] == 50
