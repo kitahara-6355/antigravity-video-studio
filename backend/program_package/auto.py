@@ -249,8 +249,9 @@ def advance(folder: Path, step: str, *, out: str, version: str, music: str | Non
         if step != "package" and not (folder / kai.SOLO_CANDIDATES).is_file():
             _shorts(folder)
         got = kai.package(folder, version, kai.planned_at(folder))
-        if got["problems"]:
-            raise Stop("package", "投稿の表に足りない物: " + " / ".join(got["problems"]), 1)
+        left = [x for x in got["problems"] if not x.startswith("ショートがまだありません")]   # 場面を選んだ後に作る
+        if left:
+            raise Stop("package", "投稿の表に足りない物: " + " / ".join(left), 1)
     else:
         raise KeyError(step)
 
@@ -262,9 +263,11 @@ def go(folder: Path, *, out: str = "", version: str = "v1", music: str | None = 
     for _ in range(MAX_STEPS):
         at = kai.next_step(folder, version)
         step = at["step"]
-        packed = (folder / kai.PUBLISH_DIR / "投稿の表.md").is_file()
-        if step == "done" or (step in SHORTS and packed):
+        if any(x in done for x in ("package", *SHORTS)):
             return done
+        if step == "done" or (step in SHORTS and kai.table_of(folder, version)):
+            # 前に作った表は、足りない物があって止まった時の物かもしれない。毎回作り直して確かめる（写すだけなので数秒）
+            step, at = "package", {"why": "投稿の表を作り直して、足りない物を確かめる"}
         if step == "ending" and from_script(folder):
             continue
         if step in ("init", "ending", "thumb_pick", "pre_fix"):

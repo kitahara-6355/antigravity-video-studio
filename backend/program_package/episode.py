@@ -172,7 +172,7 @@ def deadline_text(e: dict) -> str:
 
 
 def gift_lines(e: dict) -> list[str]:
-    return [s.replace("{deadline}", deadline_text(e)) for s in e["gift_lines"]]
+    return [s.replace("{deadline}", deadline_text(e)) for s in e.get("gift_lines") or []]
 
 
 def end_card(spec: dict, board: Image.Image, theme: dict) -> Image.Image:

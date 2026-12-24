@@ -242,17 +242,20 @@ def render(lock: dict, material: str | Path, out: str | Path, ffmpeg=None, parts
         except (rp.PartsError, OSError, subprocess.SubprocessError) as e:
             logger.warning(f"小分けで作れなかったので、全編を1本で作ります: {e}")
     cut = out.with_name(out.stem + ".cut.tmp.mp4")
+    burnt = out.with_name(out.stem + ".burn.tmp.mp4")   # 途中で止まった物を、焼き上がった本編と取り違えないように
     ranges = [(float(a), float(b)) for a, b in lock["ranges"]]
     try:
         if not sce._cut_kept_ranges_exact(ffmpeg, Path(material), ranges, cut):
             raise LockError("残す区間で切れませんでした（ffmpeg）")
         # 焼けなければ字幕なしでコピーして "fallback_no_subtitle" を返す作りなので、True だけを成功とみる
         extra = {"picture_vf": picture_filter(lock["picture"])} if lock.get("picture") else {}
-        if sce._burn_subtitles_ffmpeg(str(cut), [dict(s) for s in lock["segments"]], str(out), ffmpeg,
+        if sce._burn_subtitles_ffmpeg(str(cut), [dict(s) for s in lock["segments"]], str(burnt), ffmpeg,
                                       **extra) is not True:
             raise LockError("字幕を焼けませんでした（ffmpeg）")
+        burnt.replace(out)
     finally:
         cut.unlink(missing_ok=True)
+        burnt.unlink(missing_ok=True)
     side.write_text(json.dumps(sidecar_of(lock), ensure_ascii=False, indent=1), encoding="utf-8")
     return side
 

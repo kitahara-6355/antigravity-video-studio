@@ -749,7 +749,9 @@ def test_kai_next_はフォルダの進み具合から次の1行を出す(tmp_pa
     (f / "solo" / "render" / "投稿用").mkdir(parents=True)
     assert kai.next_step(f)["step"] == "package"
     (f / "公開用").mkdir()
-    (f / "公開用" / "投稿の表.md").write_text("表", encoding="utf-8")
+    (f / "公開用" / "投稿の表.md").write_text("# 投稿の表（下書き・v0）\n", encoding="utf-8")
+    assert kai.next_step(f)["step"] == "package"   # 別の版の表では、済んだことにしない
+    (f / "公開用" / "投稿の表.md").write_text("# 投稿の表（下書き・v1）\n", encoding="utf-8")
     assert kai.next_step(f)["step"] == "done"
 
 
@@ -1916,3 +1918,30 @@ def test_絵の枠の直しが変わったら_焼いた本編を作り直す(tmp
     kai._stamp(tmp_path, lock)
     assert kai._stale(tmp_path, lock) == ""
     assert kai._stale(tmp_path, {**lock, "picture": [{"from": 0, "to": 1}]}) == "ranges"
+
+
+def test_auto_は足りない物があって止まった投稿の表を_もう一度打つと確かめ直す(tmp_path, monkeypatch):
+    from backend.program_package import auto, kai
+    monkeypatch.setattr(kai, "next_step", lambda f, v: {"step": "done", "why": "済み", "command": ""})
+    monkeypatch.setattr(kai, "planned_at", lambda f: None)
+    lacks = ["post.title が書いていない", "ショートがまだありません（後で）"]
+    monkeypatch.setattr(kai, "package", lambda *a: {"problems": lacks})
+    with pytest.raises(auto.Stop, match="post.title"):
+        auto.go(tmp_path, say=lambda x: None)
+    lacks.pop(0)
+    assert auto.go(tmp_path, say=lambda x: None) == ["package"]
+
+
+def test_プレゼントの説明が無ければ_落ちずに書く所を言う():
+    from backend.program_package import kai
+    assert any("gift_lines" in x for x in kai.ending_spec({"ending": {"gift_title": "作品", "publish_date": "2027-01-01"}})[1])
+
+
+def test_頭から無音の素材でも_無音の始まりと終わりの組がずれない(monkeypatch, tmp_path):
+    import silence_trimmer
+    v = tmp_path / "v.mp4"
+    v.write_bytes(b"x")
+    out = ("silence_start: -0.00133\nsilence_end: 1.5 | silence_duration: 1.50133\n"
+           "silence_start: 4.0\nsilence_end: 6.0 | silence_duration: 2.0\n")
+    monkeypatch.setattr(silence_trimmer.subprocess, "run", lambda *a, **k: type("R", (), {"stderr": out})())
+    assert [(x["start"], x["end"]) for x in silence_trimmer.detect_silence(str(v))] == [(0.0, 1.5), (4.0, 6.0)]

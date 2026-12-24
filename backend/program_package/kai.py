@@ -58,6 +58,7 @@
 from __future__ import annotations
 
 import argparse
+import glob
 import json
 import os
 import re
@@ -389,8 +390,12 @@ def pack(folder: Path, parent: str = "", *, cut=None, upload=None) -> dict:
         raise KaiError("仕上げた字幕に残す区間（ranges）がありません")
     d = folder / SUB_DIR
     video = d / PACK_VIDEO
-    if not video.is_file():
-        (cut or _cut360)(raw, ranges, video)
+    kept = d / f"{video.stem}.区間.txt"   # 映像を作った時の、残す区間の鍵
+    if not video.is_file() or not kept.is_file() or kept.read_text(encoding="utf-8").strip() != _sha(ranges):
+        part = video.with_name(video.stem + ".part.mp4")   # 途中で止まった物を使い回さない
+        (cut or _cut360)(raw, ranges, part)
+        part.replace(video)
+        kept.write_text(_sha(ranges) + "\n", encoding="utf-8")
     sheet = json.loads(sub_path(folder, "pre_sheet").read_text(encoding="utf-8"))
     spec_path = folder / SPEC_NAME
     label = sheet.get("label") or ""
@@ -746,7 +751,9 @@ def ending_spec(spec: dict) -> tuple[dict, list[str]]:
     need = []
     if e.get("gift_title"):
         # 締切は下絵の別の欄に出る（gift_lines の「締切 {deadline}」は10月のひな形の分）
-        gift = {"title": e["gift_title"], "lines": [x for x in e["gift_lines"] if "{deadline}" not in x], "how": e.get("gift_how") or GIFT_HOW}
+        if not e.get("gift_lines"):
+            need.append("ED: プレゼントの説明 ending.gift_lines（2〜3 行）を書く")
+        gift = {"title": e["gift_title"], "lines": [x for x in e.get("gift_lines") or [] if "{deadline}" not in x], "how": e.get("gift_how") or GIFT_HOW}
         if not e.get("publish_date"):
             need.append("ED: プレゼントの締切を出すため ending.publish_date（公開日）を書く")
         else:
@@ -839,6 +846,9 @@ def package(folder: Path, version: str, main_at: datetime, deadline: date | None
     dst.mkdir(exist_ok=True)
     main_name = f"{rec}_{version}_投稿用.mp4"
     _place(final, dst / main_name)
+    for old in dst.glob(f"{glob.escape(rec)}_*_投稿用.mp4"):   # 前の版の本編が残ると、上げる物を取り違える（元は out/ にある）
+        if old.name != main_name:
+            old.unlink()
     for old in dst.glob("本編_貼り付け用_*.txt"):
         old.unlink()
     shutil.copy2(paste, dst / f"本編_貼り付け用_{rec}.txt")
@@ -885,7 +895,8 @@ def package(folder: Path, version: str, main_at: datetime, deadline: date | None
     text = (f"# 投稿の表（下書き・{version}）\n\n{table}\n\nショートは {deadline} までに出し切る。\n"
             + ("\n## AI が入れた物（変えたければ言ってください）\n" + "".join(f"- {k}: {v}\n" for k, v in auto.items()) if auto else "")
             + ("\n## 上げる前に直す所\n" + "".join(f"- {x}\n" for x in problems) if problems else "\n直す所はありません。\n")
-            + "\n北原さんの OK の後に `python -m backend.youtube_publish run 公開用 --main-at ... --deadline ... --yes`。\n")
+            + f"\n北原さんの OK の後に `python -m backend.youtube_publish run 公開用 --main-at {main_at.astimezone(yp.JST):%Y-%m-%dT%H:%M} "
+              f"--deadline {deadline} --main {main_name}{f' --thumb {thumb}' if thumb else ''} --yes`。\n")
     (dst / "投稿の表.md").write_text(text, encoding="utf-8")
     return {"folder": str(dst), "items": len(items), "steps": steps, "problems": problems, "table": table,
             "deadline": deadline.isoformat()}
@@ -919,6 +930,13 @@ def telops(folder: Path, take: list[str], none: str = "") -> list[dict]:
     spec.pop("telops_none", None)
     path.write_text(json.dumps(spec, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     return spec["telops"]
+
+
+def table_of(folder: Path, version: str) -> str:
+    """この版の投稿の表の文。まだ無い・別の版の表なら空。"""
+    path = folder / PUBLISH_DIR / "投稿の表.md"
+    text = path.read_text(encoding="utf-8") if path.is_file() else ""
+    return text if f"（下書き・{version}）" in text.split("\n", 1)[0] else ""
 
 
 def next_step(folder: Path, version: str = "v1") -> dict:
@@ -1014,7 +1032,7 @@ def next_step(folder: Path, version: str = "v1") -> dict:
         return {"step": "shorts_finish",
                 "why": "ショートは選ぶ画面 → 指示書 → 書き出し（solo_finish）。いまの段と次の1手を見る",
                 "command": f"python -m backend.solo_finish status {f}"}
-    if not (folder / PUBLISH_DIR / "投稿の表.md").is_file():
+    if not table_of(folder, version):
         return {"step": "package", "why": "公開用フォルダと投稿の表がまだ無い（何も上げない）",
                 "command": f"{kai} package {f} --version {version}"}
     return {"step": "done", "why": "投稿の表まで済んでいる。表を見て、予約は人が決める", "command": ""}
