@@ -130,22 +130,43 @@ def _create(token: str, meta: dict, data: bytes | None = None, mime: str = "appl
     raise RuntimeError("unreachable")
 
 
+def _creator():
+    """「作る」口を1つ返す: (名前・親などの控え, ファイルか None, 種類) → 作った物。
+
+    `AVS_DRIVE_VIA=cli` のときは公式の CLI を通す。小分けは数百個あるので、確かめるのは大きさだけにする。
+    """
+    from backend.services import gws_drive
+    from backend.services.google_oauth import DRIVE_FILE_SCOPES
+
+    if gws_drive.enabled():
+        from backend.asset_store import _media
+        files = gws_drive.build_drive(DRIVE_FILE_SCOPES, read_back=False).files()
+        return lambda meta, path=None, mime="": files.create(
+            body=meta, media_body=_media(path, True, mime) if path else None).execute()
+
+    held = {"token": access_token(), "n": 0}
+
+    def create(meta: dict, path: Path | None = None, mime: str = "application/octet-stream") -> dict:
+        held["n"] += 1
+        if held["n"] % 50 == 0:
+            held["token"] = access_token()
+        return _create(held["token"], meta, path.read_bytes() if path else None, mime)
+    return create
+
+
 def upload(outdir: str | Path, parent: str, name: str | None = None) -> str:
     """小分けと控えを Drive に置き、フォルダの id を返す（画面はこの id で開く）。"""
     outdir = Path(outdir)
     p = json.loads((outdir / PACK).read_text(encoding="utf-8"))
-    token = access_token()
-    folder = _create(token, {"name": name or f"_確認用_{p['label']}_小分け", "parents": [parent],
+    create = _creator()
+    folder = create({"name": name or f"_確認用_{p['label']}_小分け", "parents": [parent],
                              "mimeType": "application/vnd.google-apps.folder"})["id"]
     for n, s in enumerate(p["segments"], 1):
-        if n % 50 == 0:
-            token = access_token()
-        s["id"] = _create(token, {"name": s["name"], "parents": [folder]},
-                          (outdir / s["name"]).read_bytes(), "video/mp2t")["id"]
+        s["id"] = create({"name": s["name"], "parents": [folder]}, outdir / s["name"], "video/mp2t")["id"]
         print(f"\r置いています {n}/{len(p['segments'])}", end="", flush=True)
     print()
     (outdir / PACK).write_text(json.dumps(p, ensure_ascii=False), encoding="utf-8")
-    _create(token, {"name": PACK, "parents": [folder]}, (outdir / PACK).read_bytes(), "application/json")
+    create({"name": PACK, "parents": [folder]}, outdir / PACK, "application/json")
     print(f"フォルダ {folder}（画面の URL に ?pack={folder} を付けて開く）")
     return folder
 

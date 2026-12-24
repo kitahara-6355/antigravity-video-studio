@@ -43,6 +43,7 @@ from typing import Any
 
 from backend import drive_layout as dl
 from backend.drive_layout import Node
+from backend.services import gws_drive
 from backend.services.google_oauth import (
     DRIVE_SCOPES,
     ORGANIZER_TOKEN_JSON_ENV,
@@ -74,6 +75,8 @@ def check_scope(info: Mapping[str, Any]) -> None:
 
 
 def _build_drive() -> Any:
+    if gws_drive.enabled():
+        return gws_drive.build_drive(DRIVE_SCOPES)
     info, _, _ = read_token_info(ORGANIZER_TOKEN_JSON_ENV, organizer_token_path())
     check_scope(info)
     from googleapiclient.discovery import build

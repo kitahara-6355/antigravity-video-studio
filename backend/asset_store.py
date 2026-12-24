@@ -61,6 +61,7 @@ from pathlib import Path
 from typing import Any
 
 from backend.raw_source import _api_error_types, _human_size, _md5_of
+from backend.services import gws_drive
 from backend.services.google_oauth import (
     ASSETS_TOKEN_JSON_ENV,
     DRIVE_FILE_SCOPES,
@@ -134,6 +135,8 @@ def load_token_info() -> tuple[dict[str, Any], str]:
 
 def _build_drive() -> Any:
     """認証済みの Drive クライアント。**権限を確かめてから作る。** テストはここを差し替える。"""
+    if gws_drive.enabled():
+        return gws_drive.build_drive(DRIVE_FILE_SCOPES)
     load_token_info()
     from googleapiclient.discovery import build
 
@@ -202,6 +205,9 @@ def ensure_root(service: Any, name: str | None = None) -> str:
         raise PathError(f"置き場のルート「{name}」が {len(found)} つあります。1つにしてください")
     if found:
         return str(found[0]["id"])
+    if getattr(service, "refuse_new_root", False) is True:
+        raise PathError(f"公式の CLI から置き場のルート「{name}」が見えません。新しくは作りません"
+                        "（許可を作ったプロジェクトが今までと違うと、アプリの物が見えないことがある）")
     key, value = ROOT_MARK
     created = service.files().create(
         body={"name": name, "mimeType": FOLDER_MIME, "appProperties": {key: value}},
@@ -251,11 +257,11 @@ def find_path(service: Any, root_id: str, path: str | Path) -> str | None:
     return parent
 
 
-def _media(path: Path, resumable: bool) -> Any:
+def _media(path: Path, resumable: bool, mime: str | None = None) -> Any:
     """送る中身。テストはここを差し替える。"""
     from googleapiclient.http import MediaFileUpload
 
-    mime = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+    mime = mime or mimetypes.guess_type(path.name)[0] or "application/octet-stream"
     if resumable:
         return MediaFileUpload(str(path), mimetype=mime, resumable=True, chunksize=CHUNK_BYTES)
     return MediaFileUpload(str(path), mimetype=mime, resumable=False)

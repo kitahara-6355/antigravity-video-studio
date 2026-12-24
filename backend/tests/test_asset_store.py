@@ -12,14 +12,17 @@ Google には接続しない（Drive は下の偽物）。
 """
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import re
+import subprocess
+import urllib.parse
 
 import pytest
 
-from backend import asset_store, raw_source
-from backend.services import google_oauth
+from backend import asset_store, drive_organize, raw_source
+from backend.services import google_oauth, gws_drive, gws_login
 
 FILE = "https://www.googleapis.com/auth/drive.file"
 READONLY = "https://www.googleapis.com/auth/drive.readonly"
@@ -36,7 +39,7 @@ def _token(scopes) -> str:
 def _isolated_tokens(monkeypatch, tmp_path):
     """実行環境の本物のトークンを読まない。ローカルの保存先も tmp に向ける。"""
     for name in (google_oauth.TOKEN_JSON_ENV, google_oauth.ASSETS_TOKEN_JSON_ENV,
-                 asset_store.ROOT_NAME_ENV):
+                 asset_store.ROOT_NAME_ENV, gws_drive.VIA_ENV, gws_drive.AI_TOKEN_JSON_ENV):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("ANTIGRAVITY_GOOGLE_TOKEN", str(tmp_path / "google" / "token.json"))
 
@@ -654,3 +657,316 @@ def test_move_refuses_an_existing_destination_or_a_missing_source(drive, tmp_pat
     with pytest.raises(asset_store.PathError, match="自分の中"):
         asset_store.move(drive, "a", "a/inner", root_id=root)
     assert asset_store.find_path(drive, root, "a") is not None
+
+
+# --- 公式の CLI 越し（gws_drive・2027-02-01 の決まり） ----------------------------
+#
+# CLI の呼び出し（引数の列）をまねる偽物。返事の形は gwscli 1.0.0 の --schema に合わせる。
+
+
+class FakeGws:
+    """`gwscli drive …` の偽物。`lag` の間は、作った・変えた物が検索に載らない（古い内容を返す）。"""
+
+    def __init__(self):
+        self.files: dict[str, dict] = {}
+        self.data: dict[str, bytes] = {}
+        self.index: dict[str, dict] = {}
+        self.lag = False
+        self.corrupt = False
+        self.fail: list[tuple[int, str]] = []
+        self.calls: list[tuple[str, dict]] = []
+        self.envs: list[dict] = []
+
+    def run(self, cmd, env, timeout):
+        assert cmd[1] == "drive"
+        flags: dict = {}
+        for word in cmd[3:]:
+            key, eq, value = word[2:].partition("=")
+            flags[key] = value if eq else True
+        self.calls.append((cmd[2], flags))
+        self.envs.append(dict(env))
+        if self.fail:
+            code, text = self.fail.pop(0)
+            return subprocess.CompletedProcess(cmd, code, "", json.dumps(
+                {"content": [{"text": text, "type": "text"}], "isError": True}))
+        out = getattr(self, "_" + cmd[2])(flags)
+        if not self.lag:
+            self.index = json.loads(json.dumps(self.files))
+        return subprocess.CompletedProcess(cmd, 0, json.dumps(out) if out is not None else "saved", "")
+
+    def _bytes(self, flags):
+        body = (open(flags["filePath"], "rb").read() if "filePath" in flags
+                else flags["textContent"].encode())
+        return body[:-1] if self.corrupt else body
+
+    def _create_file(self, flags):
+        fid = f"f{len(self.files)}"
+        f = {"id": fid, "title": flags["title"], "mimeType": flags["contentMimeType"], "trashed": False,
+             "parentId": flags.get("parentId", "my-drive")}
+        if "addAppProperties" in flags:
+            f["appProperties"] = [json.loads(flags["addAppProperties"])]
+        if f["mimeType"] != FOLDER:
+            assert flags["disableConversionToGoogleType"] is True
+            self.data[fid] = self._bytes(flags)
+            f["fileSize"] = str(len(self.data[fid]))
+        self.files[fid] = f
+        return f
+
+    def _upload_file_revision(self, flags):
+        self.data[flags["fileId"]] = self._bytes(flags)
+        self.files[flags["fileId"]]["fileSize"] = str(len(self.data[flags["fileId"]]))
+        return {"id": "rev"}
+
+    def _update_file(self, flags):
+        f = self.files[flags["fileId"]]
+        f["title"] = flags.get("title", f["title"])
+        f["parentId"] = flags.get("parentId", f["parentId"])
+        if "upsertAppProperties" in flags:
+            new = json.loads(flags["upsertAppProperties"])
+            f["appProperties"] = [p for p in f.get("appProperties", []) if p["name"] != new["name"]] + [new]
+        return f
+
+    def _trash_file(self, flags):
+        self.files[flags["fileId"]]["trashed"] = True
+        return {}
+
+    def _get_file_metadata(self, flags):
+        return self.files[flags["fileId"]]
+
+    def _download_file_content(self, flags):
+        with open(flags["destinationPath"], "wb") as out:
+            out.write(self.data[flags["fileId"]])
+        return None
+
+    def _search_files(self, flags):
+        """ゆるい検索: ゴミ箱かどうかだけ見て、1件ずつのページで返す（絞り込みは受け手の仕事）。"""
+        hits = [f for f in self.index.values() if not f["trashed"]]
+        at = int(flags.get("pageToken") or 0)
+        more = {"nextPageToken": str(at + 1)} if at + 1 < len(hits) else {}
+        return {"files": hits[at:at + 1], **more}
+
+
+@pytest.fixture
+def gws():
+    return FakeGws()
+
+
+def _cli_drive(gws, **kw):
+    return gws_drive.CliDrive(gws_drive.Cli(lambda: "SHORT-TOKEN", path="gwscli", run=gws.run,
+                                            sleep=lambda _: None), **kw)
+
+
+def _cli_root(service):
+    key, value = asset_store.ROOT_MARK
+    return service.files().create(body={"name": "置き場", "mimeType": FOLDER,
+                                        "appProperties": {key: value}}).execute()["id"]
+
+
+@pytest.mark.parametrize("lag", [False, True])
+def test_the_store_works_the_same_through_the_official_cli(gws, tmp_path, lag):
+    """送る・送り直さない・新しい版・並べ直しが、検索に載るのが遅れても同じに動く。"""
+    gws.lag = lag
+    service = _cli_drive(gws)
+    root = _cli_root(service)
+    assert asset_store.ensure_root(service) == root
+    local = tmp_path / "job"
+    (local / "sub").mkdir(parents=True)
+    (local / "sub" / "a's.json").write_text("{}", encoding="utf-8")
+    (local / "空.txt").touch()
+
+    def put():
+        got = asset_store.put_tree(service, local, "jobs/1", root_id=root, log=lambda _: None)
+        return {f["path"]: (f["state"], f["new_version"]) for f in got}
+
+    assert set(put().values()) == {("uploaded", False)}
+    assert set(put().values()) == {("already", False)}
+    (local / "sub" / "a's.json").write_text("[]", encoding="utf-8")
+    assert sorted(put().values()) == [("already", False), ("uploaded", True)]
+    assert len([f for f in gws.files.values() if f["mimeType"] == FOLDER]) == 4  # 置き場・jobs・1・sub
+
+    asset_store.move(service, "jobs/1", "収録/x", root_id=root)
+    assert asset_store.find_path(service, root, "収録/x/sub")
+    assert asset_store.find_path(service, root, "jobs") is None
+
+
+def test_a_broken_upload_through_the_cli_is_not_a_success(gws, tmp_path):
+    service = _cli_drive(gws)
+    root = _cli_root(service)
+    path = tmp_path / "a.bin"
+    path.write_bytes(b"12345")
+    gws.corrupt = True
+    with pytest.raises(asset_store.UploadError, match="成功ではありません"):
+        asset_store.put(service, path, root)
+    assert "appProperties" not in gws.files["f1"]  # 確かめられていない物に印を付けない
+    with pytest.raises(gws_drive.GwsCliError, match="大きさ"):
+        light = _cli_drive(gws, read_back=False)
+        light.files().create(body={"name": "b", "parents": [root]},
+                             media_body=asset_store._media(path, True)).execute()
+
+
+def test_the_md5_mark_is_not_used_when_the_size_changed():
+    f = {"id": "x", "title": "a", "mimeType": "text/plain", "fileSize": "5",
+         "appProperties": [{"name": gws_drive.MD5_MARK, "value": "abc:5", "isPublic": True}]}
+    assert gws_drive.to_rest(f)["md5Checksum"] == "abc"
+    assert "md5Checksum" not in gws_drive.to_rest({**f, "fileSize": "6"})
+
+
+def test_the_cli_never_makes_a_second_root_or_writes_to_raw(gws, tmp_path):
+    with pytest.raises(asset_store.PathError, match="新しくは作りません"):
+        asset_store.ensure_root(_cli_drive(gws))
+    raw = _cli_drive(gws, read_only=True)
+    with pytest.raises(gws_drive.GwsCliError, match="読み取り専用"):
+        raw.files().update(fileId="x", body={"trashed": True}).execute()
+    with pytest.raises(gws_drive.GwsCliError, match="読み取り専用"):
+        raw.files().create(body={"name": "x", "mimeType": FOLDER}).execute()
+    assert gws.files == {}
+
+
+def test_raw_videos_are_listed_and_fetched_through_the_cli(gws, tmp_path):
+    folder = "RAWFOLDER"
+    for i, (name, mime, parent) in enumerate((("b.mp4", "video/mp4", folder), ("a.mov", "video/quicktime", folder),
+                                              ("memo.txt", "text/plain", folder), ("c.mp4", "video/mp4", "別"))):
+        gws.files[f"v{i}"] = {"id": f"v{i}", "title": name, "mimeType": mime, "parentId": parent,
+                              "trashed": False, "fileSize": "3"}
+        gws.data[f"v{i}"] = b"abc"
+    gws.index = gws.files
+    service = _cli_drive(gws, read_only=True)
+    videos = raw_source.list_videos(service, folder)
+    assert [v["name"] for v in videos] == ["a.mov", "b.mp4"]
+    got = raw_source.fetch_videos(service, videos, tmp_path / "raw", free_bytes=lambda _: 10 ** 12)
+    assert [p.read_bytes() for p in got] == [b"abc", b"abc"]
+
+
+@pytest.mark.parametrize("query", [
+    "name = 'a' or name = 'b'", "fullText contains 'x'", "trashed = false and size > 3", ""])
+def test_a_query_the_cli_cannot_express_stops(query):
+    with pytest.raises(gws_drive.GwsCliError, match="直せない"):
+        gws_drive.parse_query(query)
+
+
+def test_queries_are_rewritten_for_the_cli():
+    q = gws_drive.cli_query(gws_drive.parse_query(
+        r"trashed = false and name = 'it\'s' and 'P' in parents and mimeType contains 'video/' "
+        "and appProperties has { key='k' and value='1' }"))
+    assert q == (r"trashed = false and title = 'it\'s' and parentId = 'P' and mimeType contains 'video/' "
+                 "and appProperties has { key = 'k' and value = '1' }")
+
+
+def test_only_a_refused_write_is_retried(gws):
+    """混んでいて断られた書き込みはやり直す。書けたか分からない失敗はやり直さない（二重に作らない）。"""
+    body = {"name": "x", "mimeType": FOLDER}
+    gws.fail = [(1, "Rate limit exceeded")]
+    _cli_drive(gws).files().create(body=body).execute()
+    assert len(gws.files) == 1
+    gws.fail = [(1, "Service unavailable")]
+    with pytest.raises(gws_drive.GwsCliError, match="unavailable"):
+        _cli_drive(gws).files().create(body=body).execute()
+    assert len(gws.files) == 1
+    gws.fail = [(1, "Service unavailable")]
+    assert _cli_drive(gws).files().get(fileId="f0").execute()["name"] == "x"
+
+
+def test_the_reason_of_a_failed_transfer_is_read_without_the_help_text():
+    """送り・取り込みの失敗は、理由の後に使い方の全文が付いて来る（gwscli 1.0.0 の実物の形）。"""
+    err = ('Using the OAuth access token from the GWSCLI_OAUTH_TOKEN environment variable.\n'
+           'Error: drive:create_file Drive MCP upload failed (status 401): {\n  "error": {\n    "code": 401,\n'
+           '    "message": "Invalid Credentials"\n  }\n}\nUsage:\n  gwscli drive [command]\n')
+    got = gws_drive._message(subprocess.CompletedProcess([], 1, "", err))
+    assert got == "drive:create_file Drive MCP upload failed (status 401): Invalid Credentials"
+
+
+def test_the_token_goes_by_environment_and_other_secrets_do_not(gws, monkeypatch):
+    monkeypatch.setenv("AVS_SCRIPT_TOKEN_JSON", "別の鍵")
+    _cli_drive(gws).files().create(body={"name": "x", "mimeType": FOLDER}).execute()
+    assert gws.envs[0]["GWSCLI_OAUTH_TOKEN"] == "SHORT-TOKEN"
+    assert "AVS_SCRIPT_TOKEN_JSON" not in gws.envs[0]
+    assert "SHORT-TOKEN" not in str(gws.calls)
+
+
+def _ai_env():
+    return {gws_drive.AI_TOKEN_JSON_ENV: _token([READONLY, FILE, FULL])}
+
+
+def test_the_key_is_narrowed_and_a_wider_one_is_refused():
+    asked = []
+
+    def post(url, body):
+        asked.append(body["scope"])
+        return 200, {"access_token": "t", "expires_in": 3600, "scope": post.scope}
+
+    post.scope = READONLY
+    now = [0.0]
+    source = gws_drive.TokenSource([READONLY], env=_ai_env(), post=post, clock=lambda: now[0])
+    assert source() == source() == "t"
+    assert asked == [READONLY]
+    now[0] = 3400  # 切れる少し前に取り直す
+    source()
+    assert len(asked) == 2
+    post.scope = f"{READONLY} {FULL}"
+    with pytest.raises(google_oauth.GoogleAuthError, match="範囲"):
+        gws_drive.TokenSource([READONLY], env=_ai_env(), post=post)()
+    with pytest.raises(google_oauth.CredentialsNotFoundError):
+        gws_drive.TokenSource([READONLY], env={}, post=post)()
+
+
+def test_the_switch_routes_each_tool_to_its_own_scope(monkeypatch):
+    seen = []
+    monkeypatch.setattr(gws_drive, "build_drive", lambda scopes, **kw: seen.append((tuple(scopes), kw)))
+    monkeypatch.setenv(gws_drive.VIA_ENV, "cli")
+    raw_source._build_drive()
+    asset_store._build_drive()
+    drive_organize._build_drive()
+    assert seen == [((READONLY,), {}), ((FILE,), {}), ((FULL,), {})]
+    monkeypatch.setenv(gws_drive.VIA_ENV, "clii")
+    with pytest.raises(google_oauth.GoogleAuthError):
+        raw_source._build_drive()
+
+
+def test_the_selftest_walks_every_operation_and_cleans_up(gws):
+    done = gws_drive.selftest(_cli_drive(gws), big_mb=1)
+    assert len(done) == 9
+    assert gws.files["f0"]["trashed"]
+
+
+def test_labels_are_read_in_the_shape_the_layout_check_expects():
+    got = gws_drive.labels_to_rest({"labels": [{"id": "L", "fields": [
+        {"id": "s", "selectionValues": [{"id": "ok", "title": "目視OK"}]},
+        {"id": "d", "dateValue": "2026-12-24"}, {"id": "u", "userEmails": ["a@example.com"]}]}]})
+    fields = got["labels"][0]["fields"]
+    assert fields["s"]["selection"] == ["ok"] and fields["d"]["dateString"] == ["2026-12-24"]
+    assert fields["u"]["user"][0]["displayName"] == "a@example.com"
+
+
+# --- AI 用の許可をスマホで作る（gws_login） ---------------------------------------
+
+
+def test_the_login_url_and_the_pasted_url_make_one_key(tmp_path):
+    pending = tmp_path / "p.json"
+    url = gws_login.start("cid", "a@example.com", pending)
+    asked = {k: v[0] for k, v in urllib.parse.parse_qs(urllib.parse.urlsplit(url).query).items()}
+    assert set(asked["scope"].split()) == {READONLY, FILE, FULL}
+    assert "verifier" not in url and pending.stat().st_mode & 0o077 == 0
+    sent = {}
+
+    def post(_, body):
+        sent.update(body)
+        return 200, {"refresh_token": "RT", "scope": asked["scope"]}
+
+    back = f"{gws_login.REDIRECT}?state={asked['state']}&code=4/abc&scope=x"
+    with pytest.raises(google_oauth.GoogleAuthError, match="別の回"):
+        gws_login.finish(back.replace("state=", "state=z"), "cid", "cs", pending=pending, post=post)
+    key = json.loads(gws_login.finish(back + "\n", "cid", "cs", pending=pending, post=post))
+    assert sent["code"] == "4/abc" and key["refresh_token"] == "RT"
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(sent["code_verifier"].encode()).digest()).decode()
+    assert challenge.rstrip("=") == asked["code_challenge"]
+    with pytest.raises(google_oauth.GoogleAuthError, match="待っている許可"):
+        gws_login.finish(back, "cid", "cs", pending=pending, post=post)
+
+
+def test_a_login_with_an_unchecked_item_is_refused(tmp_path):
+    pending = tmp_path / "p.json"
+    url = gws_login.start("cid", "a@example.com", pending)
+    state = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)["state"][0]
+    with pytest.raises(google_oauth.GoogleAuthError, match="チェックが外れた"):
+        gws_login.finish(f"{gws_login.REDIRECT}?state={state}&code=c", "cid", "cs", pending=pending,
+                         post=lambda *_: (200, {"refresh_token": "RT", "scope": READONLY}))
