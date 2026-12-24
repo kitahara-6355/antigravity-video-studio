@@ -1856,12 +1856,14 @@ def test_揮毫の途中のカットを戻し_短い声の字幕を消す():
     from backend.program_package import kigou
     side = {"ranges": [[0.0, 30.0], [35.0, 80.0]], "segments": [
         {"start": 1.0, "end": 4.0, "text": "書いていただきたいと思います"}, {"start": 20.0, "end": 21.0, "text": "あっ"},
-        {"start": 28.0, "end": 32.0, "text": "この線は"}, {"start": 40.0, "end": 42.0, "text": "書きました"}]}
+        {"start": 28.0, "end": 32.0, "text": "この線は"}, {"start": 40.0, "end": 42.0, "text": "書きました"}],
+        "gone": [{"start": 41.0, "end": 41.2, "text": "書きました"}]}
     assert {x["kind"] for x in kigou.check(side)["ng"]} == {"cut", "voice"}
     new, said = kigou.mend(side)
     assert kigou.check(new)["ng"] == [] and new["ranges"] == [[0.0, 80.0]] and len(said) == 2
     assert [(s["start"], s["end"]) for s in new["segments"]] == [(1.0, 4.0), (28.0, 37.0), (45.0, 47.0)]
     assert side["segments"][3]["start"] == 40.0
+    assert new["gone"][0]["start"] == 46.0 and side["gone"][0]["start"] == 41.0   # 外した字幕の控えも同じだけずらす
 
 
 def test_章と要約の案は_話していない言葉と近すぎる章を落とす(tmp_path):
@@ -2001,13 +2003,13 @@ def test_声があるのに字幕が無い所に_書き出す前に聞き取っ�
     d = tmp_path / kai.SUB_DIR
     (d / kai.READ_CACHE).mkdir(parents=True)
     (d / "_align_rz_01234567.json").write_text("{}", encoding="utf-8")
-    monkeypatch.setattr(aligner, "cached_tokens", lambda p: [(c, 10.5 + k) for k, c in enumerate("手術をした")])
+    monkeypatch.setattr(aligner, "cached_tokens", lambda p: [(c, 10.5 + k / 2) for k, c in enumerate("手術もしていました")])
     lock = {"version": 1, "ranges": [[0.0, 30.0]], "approved": {"sha256": "x"}, "segments": [
         {"start": 0.1, "end": 10.0, "text": "毎朝早くから準備をして"}, {"start": 16.0, "end": 29.9, "text": "そのあと学校で教えました"}]}
     path = tmp_path / kai.NAMES["lock"]
     path.write_text(json.dumps(lock), encoding="utf-8")
     auto._voices(tmp_path)
-    assert [s["text"] for s in json.loads(path.read_text(encoding="utf-8"))["segments"]][1] == "手術をした"   # 耳の控えが無ければ音声認識
+    assert [s["text"] for s in json.loads(path.read_text(encoding="utf-8"))["segments"]][1] == "手術もしていました"   # 耳の控えが無ければ音声認識
     path.write_text(json.dumps(lock), encoding="utf-8")
     ear = "毎朝早くから準備をして、ずっと手術もしていました。そのあと学校で教えました"
     (d / kai.READ_CACHE / final_reader.EAR_CACHE).write_text(json.dumps({"0.00+30.00": ear}), encoding="utf-8")
@@ -2018,3 +2020,78 @@ def test_声があるのに字幕が無い所に_書き出す前に聞き取っ�
     auto._voices(tmp_path)   # もう字幕があれば足さない
     assert len(json.loads(path.read_text(encoding="utf-8"))["segments"]) == 3
     assert final_reader.between("前の話", "後の話", "関係の無い文") == ""
+
+
+def test_auto_は差し支えない決まりを見直す所に残して進み_壊れる決まりでは止まる(tmp_path, monkeypatch):
+    from backend.program_package import auto, kai
+    (tmp_path / kai.SUB_DIR).mkdir()
+    log, reading = kai.sub_path(tmp_path, "pre_log"), kai.sub_path(tmp_path, "reading")
+    reading.write_text('{"items": [], "cuts": []}', encoding="utf-8")
+    log.write_text('{"standards_failed": ["S08", "S15"]}', encoding="utf-8")
+    monkeypatch.setattr(kai, "pre", lambda f: log.write_text('{"standards_failed": []}', encoding="utf-8"))
+    monkeypatch.setattr(kai, "next_step", lambda f, v: {"step": "pre_fix" if json.loads(log.read_text())["standards_failed"] else "ending",
+                                                        "why": "残った", "command": ""})
+    with pytest.raises(auto.Stop) as e:
+        auto.go(tmp_path, say=lambda x: None)
+    assert e.value.step == "pre_fix"
+    log.write_text('{"standards_failed": ["S15"]}', encoding="utf-8")
+    with pytest.raises(auto.Stop) as e:
+        auto.go(tmp_path, say=lambda x: None)
+    assert e.value.step == "ending"
+    assert "見直す" in json.loads(reading.read_text(encoding="utf-8"))["standards_ok"]["S15"]
+    assert "S15" in json.loads((tmp_path / auto.DECIDED).read_text(encoding="utf-8"))["見直す決まり"]
+
+
+def test_プレゼントの回は_公開日が空でも番組の決まりで入るので止まらない(tmp_path):
+    from backend.program_package import kai
+    f = _kai_folder(tmp_path)
+    spec = json.loads((f / kai.SPEC_NAME).read_text(encoding="utf-8"))
+    spec["ending"].update(gift_title="「心」の作品をプレゼント", gift_lines=["山田先生が書いた"], publish_date=None)
+    (f / kai.SPEC_NAME).write_text(json.dumps(spec, ensure_ascii=False), encoding="utf-8")
+    assert kai.next_step(f, "v1")["step"] != "ending"
+    spec["ending"]["gift_lines"] = []
+    (f / kai.SPEC_NAME).write_text(json.dumps(spec, ensure_ascii=False), encoding="utf-8")
+    assert kai.next_step(f, "v1")["step"] == "ending"
+
+
+def test_字幕の抜けは_聞き取りの時刻が数秒ずれただけの文を数えない():
+    from backend.program_package import qc_rules
+    segs = [{"start": 0.0, "end": 3.0, "text": "はじめの話をします"}, {"start": 17.2, "end": 18.8, "text": "平気でしたね"},
+            {"start": 28.0, "end": 30.0, "text": "おわりの話でした"}]
+    heard = [{"start": 0.0, "end": 3.0, "text": "はじめの話をします"}, {"start": 11.3, "end": 11.6, "text": "平気でしたね"},
+             {"start": 20.0, "end": 22.0, "text": "絵筆と硯を買いました"}, {"start": 28.0, "end": 30.0, "text": "おわりの話でした"}]
+    got = qc_rules.lost_captions(qc_rules.Material(lock={"segments": segs, "estimated": heard, "ranges": [[0, 30]]}))
+    assert len(got) == 1 and "絵筆" in got[0]
+
+
+def test_夢を描く_作品を見るは触らず_字を書く_患者を診るだけ直す():
+    from subtitle_engine import tidy
+
+    def after(*rows):
+        segs = [{"start": k, "end": k + 1, "text": x} for k, x in enumerate(rows)]
+        tidy.spelling(segs, [], medical=True)
+        return [s["text"] for s in segs]
+    for keep in ("思い描いていた夢", "将来を描ける", "作品を見ていただいて", "こちらを見てください"):
+        assert after(keep) == [keep]
+    assert after("病院の話でした", "YouTubeを見てくれて")[1] == "YouTubeを見てくれて"
+    assert after("この字を描いてください") == ["この字を書いてください"]
+    assert after("困った時に見てもらい", "たい病院に")[0] == "困った時に診てもらい"
+    assert tidy.right_name("今日は山田太先生です", "山田太郎", "山田") == "今日は山田太郎先生です"
+    assert tidy.right_name("山田太朗先生", "山田太郎", "山田") == "山田太郎先生"
+
+
+def test_auto_は固定の手当ての途中で止まっても_次に打つとやり直す(tmp_path, monkeypatch):
+    from backend.program_package import auto, kai
+    lock, calls = tmp_path / kai.NAMES["lock"], []
+    monkeypatch.setattr(kai, "lock", lambda f: lock.write_text("{}", encoding="utf-8"))
+    monkeypatch.setattr(auto, "_voices", lambda f: calls.append("声") or (_ for _ in ()).throw(OSError("切れた")) if not calls else calls.append("声"))
+    monkeypatch.setattr(auto, "_frames", lambda f: calls.append("縁"))
+    monkeypatch.setattr(kai, "next_step", lambda f, v: {"step": "ending" if lock.is_file() else "lock", "why": "固定", "command": ""})
+    with pytest.raises(OSError, match="切れた"):
+        auto.go(tmp_path, say=lambda x: None)
+    with pytest.raises(auto.Stop):
+        auto.go(tmp_path, say=lambda x: None)
+    assert calls == ["声", "声", "縁"] and not (tmp_path / auto.LOCKING).exists()
+    with pytest.raises(auto.Stop):
+        auto.go(tmp_path, say=lambda x: None)
+    assert len(calls) == 3   # 済んだ固定には、もう手を付けない

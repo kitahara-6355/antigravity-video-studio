@@ -319,7 +319,9 @@ def read(sidecar: dict, material: str | Path, ears: list[str], cache: Path, *, a
 
     def one(block):
         prompt = _prompt(lines, heard, block, about, examples)
-        path = cache / f"{lines[block[0]]['i']:04d}_{hashlib.sha256(f'{VERSION}|{prompt}'.encode()).hexdigest()[:12]}.json"
+        # 控えの名前に聞き取りを入れない。耳の聞き残しを後で聞き直しても、読み終わったまとまりに1日の枠を使い直さない
+        key = f"{VERSION}|{_prompt(lines, [], block, about, examples)}"
+        path = cache / f"{lines[block[0]]['i']:04d}_{hashlib.sha256(key.encode()).hexdigest()[:12]}.json"
         if path.is_file():
             return block, json.loads(path.read_text(encoding="utf-8"))
         if box["client"] is None:

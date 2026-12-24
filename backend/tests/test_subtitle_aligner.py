@@ -972,12 +972,12 @@ class _Models:
         return t.SimpleNamespace(text=a, model_version=model)
 
 
-def _read(tmp_path, answers, **kw):
+def _read(tmp_path, answers, ears=("今日は揮毫を書きますなぜ料理をはじめたのか毎日続けています",), **kw):
     import types as t
 
     from subtitle_engine import final_reader as fr
     m = _Models(answers)
-    got = fr.read(_side(), "raw.mp4", ["今日は揮毫を書きますなぜ料理をはじめたのか毎日続けています"], tmp_path / "控え",
+    got = fr.read(_side(), "raw.mp4", list(ears), tmp_path / "控え",
                   client=t.SimpleNamespace(models=m), sound=lambda *a: b"mp3", sleep=lambda s: None, workers=1,
                   order=["A", "B"], **kw)
     return got, m
@@ -993,6 +993,8 @@ def test_読み手は音と聞き取りを渡し_直した行だけを当てる(
     assert [s["text"].replace("\n", "") for s in new["segments"]] == ["今日は揮毫を書きます", "はい", "なぜ料理をはじめたのか"]
     again, m2 = _read(tmp_path, [])   # 控えがあれば呼ばない
     assert again["edits"] == got["edits"] and m2.calls == []
+    heard, m3 = _read(tmp_path, [], ears=["聞き直して字が変わった聞き取り"])   # 耳だけ変わっても、1日の枠を使い直さない
+    assert heard["edits"] == got["edits"] and m3.calls == []
 
 
 def test_読み手は混んでいれば別のモデルに替え_だめなら案のまま残す(tmp_path):
@@ -1088,8 +1090,8 @@ def test_番組で答えが決まっている同音の字を直し_違う意味�
         return [s["text"] for s in segs]
     assert fixed("筆で\n描いてって", "似顔絵を描いて", "一所懸命やった") == ["筆で\n書いてって", "似顔絵を描いて", "一生懸命やった"]
     assert fixed("すぐに見てもらえる", "定期検診") == ["すぐに見てもらえる", "定期検診"]
-    assert fixed("すぐに見てもらえる", "皆さんに見てもらう", "健診の日", "健診は大事", "定期検診", "がん検診", medical=True) == \
-        ["すぐに診てもらえる", "皆さんに見てもらう", "健診の日", "健診は大事", "定期健診", "がん検診"]
+    assert fixed("病院ならすぐに見てもらえる", "皆さんに見てもらう", "健診の日", "健診は大事", "定期検診", "がん検診", medical=True) == \
+        ["病院ならすぐに診てもらえる", "皆さんに見てもらう", "健診の日", "健診は大事", "定期健診", "がん検診"]
 
 
 def test_読み手は長音と疑問符とかぎかっこを落とさない(tmp_path):

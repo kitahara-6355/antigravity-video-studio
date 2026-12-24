@@ -37,10 +37,9 @@ class InputError(RuntimeError):
 
 def _drive():
     from backend import raw_source
-    from backend.services.google_oauth import GoogleAuthError, read_token_info
+    from backend.services.google_oauth import GoogleAuthError
     try:
-        info, _, _ = read_token_info()
-        raw_source.check_read_only(info)
+        raw_source._checked_token()
         return raw_source._build_drive()
     except (GoogleAuthError, ImportError) as e:
         raise InputError(f"Drive を読む鍵が使えません: {e}") from e

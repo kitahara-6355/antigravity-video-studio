@@ -211,6 +211,7 @@ def caption_sync(m: Material) -> list[str]:
 
 LOST_MATCH = 0.25     # 聞き取った文のうち、字幕に残っている割合がこれ未満なら「抜けた」
 LOST_NEAR = 4.0
+LOST_WIDE = 12.0
 
 
 def lost_captions(m: Material) -> list[str]:
@@ -227,9 +228,9 @@ def lost_captions(m: Material) -> list[str]:
         text = _flat(h["text"])
         if len(text) < 5:
             continue
-        near = "".join(_flat(s.get("text")) for s in kept
-                       if s["end"] > h["start"] - LOST_NEAR and s["start"] < h["end"] + LOST_NEAR)
-        if text in near:
+        near, wide = ("".join(_flat(s.get("text")) for s in kept if s["end"] > h["start"] - far and s["start"] < h["end"] + far)
+                      for far in (LOST_NEAR, LOST_WIDE))
+        if text in wide:   # 最初の聞き取りの時刻は数秒ずれることがある。同じ文がそのまま出ていれば抜けていない
             continue
         blocks = SequenceMatcher(None, text, near, autojunk=False).get_matching_blocks()
         if sum(b.size for b in blocks if b.size >= 2) / len(text) < LOST_MATCH:

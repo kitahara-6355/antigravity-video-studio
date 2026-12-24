@@ -25,6 +25,11 @@ SOUNDS = {"院長": ("委員長", "医院長", "因長"), "副学長": ("福学�
           "館長": ("艦長", "官長"), "会長": ("海長",), "社長": ("車長",)}   # 音が同じか近い、役職の聞き違い
 
 
+DRAWN = "絵|画|イラスト|デッサン|似顔"   # 絵を描く話
+DREAMS = "思い描|夢|将来|未来|理想|想像|世界|物語|人物|人生|イメージ|構想|心に|弧|線"   # 心に描く話
+SICK = "病院|病気|医者|医師|医院|患者|症状|診察|受診|外来|救急|痛|熱が|具合|体調"   # 「診る」の話
+
+
 def _flat(text: str) -> str:
     return re.sub(r"[\s　]", "", text)
 
@@ -36,6 +41,8 @@ def right_name(text: str, name: str, family: str = "") -> str:
     for i in range(len(text) - len(name) + 1):
         w = text[i:i + len(name)]
         if w != name and sum(x != y for x, y in zip(w, name, strict=True)) == 1:
+            if w[-1] != name[-1] and re.match(AFTER_NAME, text[i + len(name) - 1:]):   # 「山田太先生」。名前の最後の字が落ちている
+                return right_name(text[:i] + name + text[i + len(name) - 1:], name, family)
             text = text[:i] + name + text[i + len(name):]
     if family and name.startswith(family) and len(name) > len(family):
         text = re.sub(re.escape(family) + rf"(?!先生)[一-龥々]{{{len(name) - len(family)}}}{AFTER_NAME}", name, text)
@@ -73,22 +80,24 @@ def names(segments: list[dict], people: list[tuple[str, str]], titles: list[str]
 def spelling(segments: list[dict], words: list[str], medical: bool = False) -> list[str]:
     """音が同じで字が違う物のうち、この番組では答えが決まっている物を直す（2026-12-24、第1回・第2回の聞き違いの型分け）。
 
-    - 「描く」→「書く」（書道の番組。絵の話をしている字幕は触らない）
+    - 「描く」→「書く」（書道の番組。絵・夢・将来の話をしている字幕は触らない）
     - 大切な言葉（色紙の字）の1字違い（一所懸命 → 一生懸命）
-    - ``medical``（医師の回）: 診てもらう・診てくれる。「皆さんに見てもらう」は触らない
+    - ``medical``（医師の回）: 前後の字幕まで見て病院や患者の話のときだけ、診てもらう・診てくれる。作品や動画を見る話は触らない
     - 健診と検診は、同じ回で多いほうが「健診」ならそろえる（がん検診などは触らない）
     """
     said = []
     whole = "".join(s["text"] for s in segments)
     checkup = medical and whole.count("健診") > len(re.findall(PLAIN_CHECK, whole))
-    for s in segments:
+    for k, s in enumerate(segments):
         new = s["text"]
-        if not re.search("絵|画|イラスト|デッサン|似顔", new):
+        around = "".join(_flat(x["text"]) for x in segments[max(0, k - 1):k + 2])
+        before = _flat(segments[k - 1]["text"]) if k else ""   # 「将来を／描ける」と字幕がまたがることがある
+        if not re.search(DRAWN, new) and not re.search(DREAMS, before + _flat(new)):
             new = re.sub("描(?=[いきくけこか])", "書", new)
         new = re.sub("第一回", "第1回", new)
         for w in words:
             new = right_name(new, w)
-        if medical:
+        if medical and re.search(SICK, around) and not re.search("作品|動画|YouTube|チャンネル|番組|写真|こちら|これを|字を|書を", _flat(new)):
             new = re.sub(r"(?<!方に)(?<!さんに)(?<!みんなに)(?<!様に)見て(?=もら|くれ|くださ|あげ|いただ|頂)", "診て", new)
         if checkup:
             new = re.sub(PLAIN_CHECK, "健診", new)

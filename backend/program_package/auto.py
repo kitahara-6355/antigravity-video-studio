@@ -93,8 +93,24 @@ def _reading(folder: Path, unread_ok: bool = False) -> None:
         note(folder, "揮毫", " / ".join(log["mended"]))
     if not customer_mode.on():
         note(folder, "通し読み", f"読み手が {len(log.get('edits') or {})} 枚を直した")
+    if log.get("ear_missing"):
+        note(folder, "聞き残し", f"3つ目の耳が聞けなかった区切りが {log['ear_missing']} つある（声の無い所も数に入る）")
     if left:
         note(folder, "読み残し", f"モデルが混んでいて読めなかったまとまりが {left} つある（機械の案のまま）")
+
+
+def _standards(folder: Path) -> bool:
+    """決まりの点検で残った物のうち、書き出しに差し支えない決まりを、見直す所として残して進める。残せない物があれば偽。"""
+    left = _json(kai.sub_path(folder, "pre_log")).get("standards_failed") or []
+    if not left or set(left) - SHOW_LATER:
+        return False
+    path = kai.sub_path(folder, "reading")
+    data = _json(path)
+    data["standards_ok"] = {**(data.get("standards_ok") or {}), **dict.fromkeys(left, "自動: 見せる前に Claude が見直す")}
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    kai.pre(folder)
+    note(folder, "見直す決まり", "・".join(left) + "（edit_standards --check で場所が出る）")
+    return True
 
 
 def _marks(folder: Path) -> None:
@@ -148,7 +164,7 @@ def _voices(folder: Path) -> None:
         text = final_reader.between(*(final_reader.clean("".join(x)) for x in near), heard)
         if not MIN_HEARD <= len(text) <= (b - a) * EAR_FAST:
             text = "".join(c for c, t in tokens if lo <= t < hi and any(x <= t < y for x, y in lock["ranges"]))
-        if len(final_reader.bare(text)) >= MIN_HEARD:
+        if len(final_reader.bare(text)) >= max(MIN_HEARD, (b - a) * EAR_SLOW):
             blank = {"segments": [{"start": round(a + 0.05, 3), "end": round(b - 0.05, 3), "text": ""}]}
             more += final_reader.apply(blank, {0: final_reader.clean(text)})["segments"]
     if not more:
@@ -158,6 +174,13 @@ def _voices(folder: Path) -> None:
     path.write_text(json.dumps(new, ensure_ascii=False, indent=1), encoding="utf-8")
     note(folder, "足した字幕", "声があるのに字幕が無かった所に、聞き取った字を入れた（聞き直しが要る）: "
          + " / ".join(f"{s['start']:.0f} 秒「{s['text']}」".replace("\n", "") for s in more))
+
+
+def _after_lock(folder: Path) -> None:
+    """固定を作った後の手当て。途中で止まっても、印（LOCKING）が残っていれば次に打ったときにここからやり直す。"""
+    _voices(folder)
+    _frames(folder)
+    (folder / LOCKING).unlink(missing_ok=True)
 
 
 def _shorts(folder: Path) -> None:
@@ -209,9 +232,12 @@ def _chapters(folder: Path) -> None:
 
 
 # 直すか決めるかしないと書き出せない点検のうち、言葉の聞き直しが要る物。止めずに進め、見直す所として並べる
-LATER = {"字幕の時刻", "台本の言葉", "同じ字幕", "書き方の混ざり", "サムネの言葉", "字幕の無い声"}
+LOCKING = ".固定の手当て中"   # lock.json を書いてから、声と黒い縁を見終わるまでの印
+SHOW_LATER = {"S10", "S13", "S15", "S26"}   # 長く出る2行・一瞬の字幕・外れた言葉・割れた名前。画面は壊れない
+LATER = {"字幕の時刻", "台本の言葉", "同じ字幕", "書き方の混ざり", "サムネの言葉", "字幕の無い声", "字幕の抜け", "話の運び"}
 EAR_AROUND = 15.0     # 前後の字幕と聞き取りを並べる幅（秒）
 EAR_FAST = 12.0       # 1秒にこれより多い字は、前後の話が混ざったとみなす
+EAR_SLOW = 1.0        # 1秒にこれより少ない字は、笑い声などとみて足さない（点検が見直す所に挙げる）
 MIN_HEARD = 4         # 字幕の無い声の所で、音声認識の字がこれより少なければ足さない
 
 
@@ -225,7 +251,8 @@ def excuse(folder: Path, checks: set[str] | None = LATER, why: str = "自動: �
         spec["rules_ok"] = [*(spec.get("rules_ok") or []),
                             *({"check": x["check"], "has": x["text"], "why": why} for x in left)]
         path.write_text(json.dumps(spec, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
-        note(folder, "見直す所", " / ".join(f"{x['check']}: {x['text']}" for x in left))
+        rows = [f"{x['check']}: {x['has']}" for x in spec["rules_ok"] if x.get("why") == why]   # 前に残した分も並べる
+        note(folder, "見直す所", " / ".join(dict.fromkeys(rows)))
     return left
 
 
@@ -283,9 +310,9 @@ def advance(folder: Path, step: str, *, out: str, version: str, music: str | Non
     elif step in ("pack", "review"):
         _marks(folder)
     elif step == "lock":
+        (folder / LOCKING).touch()
         kai.lock(folder)
-        _voices(folder)
-        _frames(folder)
+        _after_lock(folder)
     elif step == "chapters":
         kai.chapters_draft(folder)
     elif step == "chapters_fill":
@@ -314,6 +341,8 @@ def go(folder: Path, *, out: str = "", version: str = "v1", music: str | None = 
        unread_ok: bool = False, act: Callable | None = None, say: Callable[[str], None] = print) -> list[str]:
     """進める所まで進む。進んだ段の名前を返す。"""
     done: list[str] = []
+    if (folder / LOCKING).is_file() and (folder / kai.NAMES["lock"]).is_file():
+        _after_lock(folder)
     for _ in range(MAX_STEPS):
         at = kai.next_step(folder, version)
         step = at["step"]
@@ -323,6 +352,9 @@ def go(folder: Path, *, out: str = "", version: str = "v1", music: str | None = 
             # 前に作った表は、足りない物があって止まった時の物かもしれない。毎回作り直して確かめる（写すだけなので数秒）
             step, at = "package", {"why": "投稿の表を作り直して、足りない物を確かめる"}
         if step == "ending" and from_script(folder):
+            continue
+        if step == "pre_fix" and "pre_fix" not in done and _standards(folder):
+            done.append(step)
             continue
         if step in ("init", "ending", "thumb_pick", "pre_fix"):
             raise Stop(step, at["why"], 1 if step == "pre_fix" else 2)

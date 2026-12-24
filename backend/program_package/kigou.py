@@ -120,12 +120,15 @@ def check(lock: dict, spans: list[dict] | None = None, grace: float = GRACE_SEC)
     return {"spans": spans, "ng": ng, "unsure": unsure}
 
 
+TIMED = ("segments", "gone", "estimated")   # 本編の秒を持つ並び（字幕・外した字幕の控え・最初の聞き取り）
+
+
 def mend(side: dict) -> tuple[dict, list[str]]:
     """揮毫の途中のカットを戻し（後ろの字幕の時刻をその分ずらす）、短い声の字幕を消す。直した所の説明も返す。
 
     第2回は人が見つけて手で戻した（2026-12-17）。決まりどおりに直せる所なので、人に聞かずに直す。"""
     side = {**side, "ranges": [[float(a), float(b)] for a, b in side.get("ranges") or []],
-            "segments": [dict(s) for s in side.get("segments") or []]}
+            **{k: [dict(s) for s in side.get(k) or []] for k in TIMED if k == "segments" or k in side}}
     said: list[str] = []
     if not side["ranges"]:
         return side, said
@@ -134,9 +137,9 @@ def mend(side: dict) -> tuple[dict, list[str]]:
         k = next(i for i, (_, b) in enumerate(side["ranges"]) if abs(b - gone_from) < 0.02)
         size = side["ranges"][k + 1][0] - side["ranges"][k][1]
         side["ranges"][k:k + 2] = [[side["ranges"][k][0], side["ranges"][k + 1][1]]]
-        for s in side["segments"]:
+        for s in (x for name in TIMED for x in side.get(name) or []):
             for key in ("start", "end"):
-                if float(s[key]) > at + 0.01 or (key == "start" and float(s[key]) >= at - 0.01):
+                if key in s and float(s[key]) > at + 0.01 or (key == "start" and float(s[key]) >= at - 0.01):
                     s[key] = round(float(s[key]) + size, 3)
         side.pop("cut_points", None)
         said.append(f"揮毫の途中のカット {size:.1f} 秒を戻した（素材 {gone_from:.1f}〜{gone_to:.1f} 秒）")
