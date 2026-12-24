@@ -2052,3 +2052,13 @@ def test_プレゼントの回は_公開日が空でも番組の決まりで入�
     spec["ending"]["gift_lines"] = []
     (f / kai.SPEC_NAME).write_text(json.dumps(spec, ensure_ascii=False), encoding="utf-8")
     assert kai.next_step(f, "v1")["step"] == "ending"
+
+
+def test_字幕の抜けは_聞き取りの時刻が数秒ずれただけの文を数えない():
+    from backend.program_package import qc_rules
+    segs = [{"start": 0.0, "end": 3.0, "text": "はじめの話をします"}, {"start": 17.2, "end": 18.8, "text": "平気でしたね"},
+            {"start": 28.0, "end": 30.0, "text": "おわりの話でした"}]
+    heard = [{"start": 0.0, "end": 3.0, "text": "はじめの話をします"}, {"start": 11.3, "end": 11.6, "text": "平気でしたね"},
+             {"start": 20.0, "end": 22.0, "text": "絵筆と硯を買いました"}, {"start": 28.0, "end": 30.0, "text": "おわりの話でした"}]
+    got = qc_rules.lost_captions(qc_rules.Material(lock={"segments": segs, "estimated": heard, "ranges": [[0, 30]]}))
+    assert len(got) == 1 and "絵筆" in got[0]
