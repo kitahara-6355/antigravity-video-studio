@@ -70,6 +70,8 @@ from contextlib import contextmanager
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
+from backend import customer_mode
+
 ROOT = Path(__file__).resolve().parents[2]
 PROGRAM = "backend/config/program/美麗の書道対談.json"
 NAMES = {"raw": "raw.mp4", "lock": "lock.json", "package": "chapters.txt", "source": "body.mp4"}
@@ -220,6 +222,8 @@ def job(folder: Path, out: str) -> dict:
     data = {"name": name, "label": f"{spec.get('title', {}).get('episode', '')} {rec}".strip(),
             "raw": {"folder": rec, "parts": "all"}, "material": "material.mp4",
             "versions": [{"key": "zero", "label": "ゼロからの版"}], "out": out}
+    if spec.get("customer"):
+        data["customer"] = True   # お客さまの素材（customer_mode）
     (folder / JOB_NAME).write_text(json.dumps(data, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     return data
 
@@ -1319,6 +1323,7 @@ def main(argv: list[str] | None = None) -> int:
     k.add_argument("--main-at", help="本編の公開日時（JST）例 2027-02-20T20:00。既定は ending.publish_date と番組の時刻")
     k.add_argument("--deadline", help="ショートを出し切る日（既定は公開の 14 日後）")
     a = p.parse_args(argv)
+    customer_mode.enter_if(a.folder / SPEC_NAME)
     try:
         if a.cmd == "job":
             got = job(a.folder, a.out)

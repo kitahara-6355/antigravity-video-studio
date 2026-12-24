@@ -10,6 +10,9 @@ CTranslate2デストラクタ→CUDAクラッシュ回避のためサブプロ�
 落ちたら2つ目の聞き取り（手元の ReazonSpeech・`subtitle_engine.aligner`）、それも無ければ Whisper に
 切り替える（切り替えた事実は警告と結果に残す）。
 既定は whisper のまま — Gemini は課金経路なので、明示した実走だけが叩く。
+
+お客さまの素材（`customer_mode`）のときは、エンジンの指定に関わらず手元の5つの聞き取り
+（`subtitle_engine.local_listeners`）だけを使い、だめなら切り替えずに止まる。
 """
 
 import functools
@@ -28,11 +31,14 @@ from agents.pipeline_types import PipelineStageWorker, PipelineContext, StageRes
 logger = logging.getLogger(__name__)
 
 ENGINE_ENV = "AVS_TRANSCRIBE_ENGINE"
-ENGINES = ("whisper", "gemini")
+ENGINES = ("whisper", "gemini", "local")
 
 
 def transcribe_engine() -> str:
     """この実走の文字起こしエンジン。知らない値は whisper に倒さず止める。"""
+    import customer_mode
+    if customer_mode.on():
+        return "local"
     engine = (os.environ.get(ENGINE_ENV) or "whisper").strip().lower()
     if engine not in ENGINES:
         raise ValueError(f"{ENGINE_ENV}={engine!r} は使えません（{' / '.join(ENGINES)}）")
@@ -220,6 +226,8 @@ class TranscribeWorker(PipelineStageWorker):
                 logger.info(f"⚠️ 旧形式キャッシュ検出 — 無視します: {old_checkpoint}")
 
             engine = transcribe_engine()
+            if engine == "local":
+                return await self._execute_local(ctx, start)
             if engine == "gemini":
                 result = await self._execute_gemini(ctx, checkpoint_path, start)
                 if result is not None:
@@ -267,6 +275,17 @@ class TranscribeWorker(PipelineStageWorker):
                 stage_name=self.name, success=False,
                 detail=str(e), duration_seconds=round(time.time() - start, 1),
             )
+
+    async def _execute_local(self, ctx: PipelineContext, start: float) -> StageResult:
+        """手元の5つの聞き取りと、Claude が読んだ答えで起こす。答えがまだなら ReadingNeeded で止まる。"""
+        from subtitle_engine import local_listeners
+        ctx.segments = await asyncio.get_running_loop().run_in_executor(
+            None, local_listeners.transcribe, ctx.video_path)
+        return StageResult(
+            stage_name=self.name, success=True,
+            detail=f"{len(ctx.segments)}セグメント検出 (手元の聞き取り {len(local_listeners.MODELS)} つ＋読み)",
+            data={"segment_count": len(ctx.segments), "engine": "local", "model": "+".join(local_listeners.MODELS)},
+            duration_seconds=round(time.time() - start, 1))
 
     async def _execute_gemini(self, ctx: PipelineContext, whisper_checkpoint: str,
                               start: float):

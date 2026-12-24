@@ -28,6 +28,7 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 
+from backend import customer_mode
 from backend.program_package import kai
 
 DECIDED = "自動で決めた所.json"
@@ -79,14 +80,19 @@ def _reading(folder: Path, unread_ok: bool = False) -> None:
         kai.read_through(folder)
         log = _json(log_path)
     left = len(log.get("pending") or [])
-    if left and not unread_ok:
+    if left and customer_mode.on():
+        # 文字起こしの段で、Claude が5つの聞き取りを読んで直してある（local_listeners）。無料枠の読み手には渡さない
+        note(folder, "通し読み", "お客さまの素材なので、外の読み手は使っていない（手元の聞き取りを Claude が読んだ字のまま）")
+        left = 0
+    elif left and not unread_ok:
         raise Stop("reading", f"字幕の読み手が読めなかったまとまりが {left} つある（無料枠切れか、混雑か、鍵が無い）。枠は 17:00 に戻る。"
                    "同じ命令をもう一度打つと、残りだけを読んで続きから進む。読まずに進めるなら --unread-ok")
     data = {"by": "auto", "items": [], "cuts": []}
     kai.sub_path(folder, "reading").write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
     if log.get("mended"):
         note(folder, "揮毫", " / ".join(log["mended"]))
-    note(folder, "通し読み", f"読み手が {len(log.get('edits') or {})} 枚を直した")
+    if not customer_mode.on():
+        note(folder, "通し読み", f"読み手が {len(log.get('edits') or {})} 枚を直した")
     if left:
         note(folder, "読み残し", f"モデルが混んでいて読めなかったまとまりが {left} つある（機械の案のまま）")
 
@@ -338,6 +344,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--music-dir", default=os.environ.get("AVS_MUSIC_DIR"))
     p.add_argument("--unread-ok", action="store_true", help="字幕の読み手が読めなかった所を、機械の案のまま進める")
     a = p.parse_args(argv)
+    if customer_mode.enter_if(a.folder / kai.SPEC_NAME):
+        print("お客さまの素材として進めます（外の AI へは何も送りません）", flush=True)
     code = 0
     try:
         done = go(a.folder, out=a.out, version=a.version, music=a.music_dir, unread_ok=a.unread_ok)
