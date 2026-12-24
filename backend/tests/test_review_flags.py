@@ -143,10 +143,18 @@ def test_the_sheet_uses_two_ears_and_treats_unread_stretches_as_raw():
 def test_短い切れ端は次の字幕にまとめ_はいだけの字幕と間の空いた言葉は残す():
     from subtitle_engine import tidy
     rows = [("40歳", 0, 0.7), ("40歳から45歳くらい", 0.8, 3), ("今", 3.1, 4), ("やろうと思ってる", 4.1, 6),
-            ("はい", 6.1, 6.6), ("はい今日は晴れです", 6.7, 8), ("で", 8.1, 11), ("習っています", 11.1, 13), ("今", 13.1, 14),
+            ("はい", 6.1, 6.6), ("はい今日は晴れです", 6.7, 8), ("で", 8.1, 9), ("習っています", 9.1, 13), ("今", 13.1, 14),
             ("その次", 16, 17)]
     got, less = tidy.scraps([{"text": t, "start": a, "end": b} for t, a, b in rows])
     assert less == 3
     assert [(s["text"], s["start"]) for s in got] == [
         ("40歳から45歳くらい", 0), ("今　やろうと思ってる", 3.1), ("はい", 6.1), ("はい今日は晴れです", 6.7), ("習っています", 8.1),
         ("今", 13.1), ("その次", 16)]
+
+
+def test_でだけが長く出ていれば_詰まった前の字幕を割り直す():
+    from subtitle_engine import tidy
+    rows = [("前の話です", 0, 3), ("学校を受けることは大事で", 3.1, 3.9), ("受けるね", 4, 6), ("で", 6.1, 11.8), ("受かったんです", 12, 14)]
+    got, less = tidy.scraps([{"text": t, "start": a, "end": b} for t, a, b in rows])
+    assert less == 1 and [s["text"] for s in got] == [r[0] for r in rows if r[0] != "で"]
+    assert (got[1]["start"], got[2]["end"]) == (3.1, 11.8) and got[1]["end"] == got[2]["start"] and 9 < got[1]["end"] < 10

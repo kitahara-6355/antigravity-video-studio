@@ -155,7 +155,31 @@ def slivers(ranges: list, segments: list[dict]) -> tuple[list[list[float]], int]
 SCRAP = 4             # これ以下の字数の字幕を切れ端の候補にする
 SCRAP_GAP = 0.6       # 次の字幕との間がこれより空けば、別の話として残す
 SCRAP_SHOW = 7.0      # つないだ後に出てよい秒（決まり S10）
+SCRAP_LONG = 2.0      # 「で」だけがこれより長く出ていれば、前の字幕の時刻が早すぎる
+SCRAP_FAST = 10.0     # 1秒にこれより多い字の字幕は、時刻が詰まっているとみなす
 JOINS = {"今", "やっぱり", "だから", "もう", "でも", "ただ", "また", "それで", "それから", "つまり"}
+
+
+def _spread_back(done: list[dict], end: float) -> bool:
+    """直前の字幕（と、その前の詰まった字幕）を、``end`` まで字数で割り直す。収まらなければ触らない。
+
+    第2回では、4秒分の話の字幕が 0.8 秒と 2 秒に詰まり、残りの 5.7 秒に「で」だけが出ていた。"""
+    def size(x):
+        return max(len(_flat(x["text"])), 1)
+    if not done or end - float(done[-1]["end"]) > SCRAP_SHOW + SCRAP_GAP:
+        return False
+    k = len(done) - 1
+    while k > 0 and float(done[k]["start"]) - float(done[k - 1]["end"]) <= SCRAP_GAP \
+            and size(done[k - 1]) / max(float(done[k - 1]["end"]) - float(done[k - 1]["start"]), 0.01) > SCRAP_FAST:
+        k -= 1
+    run, a = done[k:], float(done[k]["start"])
+    per = (end - a) / sum(size(x) for x in run)
+    if any(size(x) * per > SCRAP_SHOW for x in run):
+        return False
+    for x in run:
+        x["start"], a = round(a, 3), a + size(x) * per
+        x["end"] = round(a, 3)
+    return True
 
 
 def scraps(segments: list[dict]) -> tuple[list[dict], int]:
@@ -174,6 +198,12 @@ def scraps(segments: list[dict]) -> tuple[list[dict], int]:
         if n is None or not 0 < len(t) <= SCRAP or tf.is_standalone_omittable(t) \
                 or float(n["start"]) - float(s["end"]) > SCRAP_GAP:
             out.append(s)
+            continue
+        if t == "で" and float(s["end"]) - float(s["start"]) > SCRAP_LONG:   # 前の字幕の声がここに掛かっている
+            if _spread_back(out, float(s["end"])):
+                less += 1
+            else:
+                out.append(s)
             continue
         after, fits = _flat(n["text"]), float(n["end"]) - float(s["start"]) <= SCRAP_SHOW
         if t == "で" or (after.startswith(t) and len(after) > len(t)):

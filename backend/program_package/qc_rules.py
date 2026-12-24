@@ -241,7 +241,8 @@ SPEECH_BELOW = 12.0   # 字幕が出ている所の大きさから、これだ�
 SILENT_CAPTION = 3.5  # 字幕の無い所の声がこの秒を超えたら警告（第1回は揮毫の場面を除き最大 3.2 秒）
 
 
-def speech_without_caption(m: Material) -> list[str]:
+def voice_without_caption(m: Material) -> list[tuple[float, float, float]]:
+    """声があるのに字幕が無い所（本編の秒の始まり・終わり・声の秒）。"""
     from backend.program_package import kigou
     if m.audio is None:
         return []
@@ -258,8 +259,12 @@ def speech_without_caption(m: Material) -> list[str]:
     for a, b in zip(edges[::2], edges[1::2], strict=True):
         seconds = float(voice[a:b].sum() * STEP)
         if seconds > SILENT_CAPTION and not any(x < b * STEP and a * STEP < y for x, y in writing):
-            out.append(f"{_at(a * STEP)} 声が {seconds:.1f} 秒あるのに字幕が無い")
+            out.append((float(a * STEP), float(b * STEP), seconds))
     return out
+
+
+def speech_without_caption(m: Material) -> list[str]:
+    return [f"{_at(a)} 声が {seconds:.1f} 秒あるのに字幕が無い" for a, _, seconds in voice_without_caption(m)]
 
 
 # ---- カットと音 ----

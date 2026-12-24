@@ -1988,3 +1988,33 @@ def test_auto_は字幕の読み残しがあれば書き出す前に止まり_�
     assert not kai.sub_path(tmp_path, "reading").is_file()
     auto.advance(tmp_path, "reading", out="", version="v1", music=None)
     assert kai.sub_path(tmp_path, "reading").is_file() and not left
+
+
+def test_声があるのに字幕が無い所に_書き出す前に聞き取った字を足す(tmp_path, monkeypatch):
+    import numpy as np
+    from subtitle_engine import aligner, final_reader, video_hash
+
+    from backend.program_package import auto, compare, kai
+    monkeypatch.setattr(video_hash, "content_digest", lambda p: "0123456789")
+    rng = np.random.default_rng(1)
+    monkeypatch.setattr(compare, "pcm", lambda *a, **k: rng.normal(0, 0.1, 30 * compare.RATE).astype(np.float32))
+    d = tmp_path / kai.SUB_DIR
+    (d / kai.READ_CACHE).mkdir(parents=True)
+    (d / "_align_rz_01234567.json").write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(aligner, "cached_tokens", lambda p: [(c, 10.5 + k) for k, c in enumerate("手術をした")])
+    lock = {"version": 1, "ranges": [[0.0, 30.0]], "approved": {"sha256": "x"}, "segments": [
+        {"start": 0.1, "end": 10.0, "text": "毎朝早くから準備をして"}, {"start": 16.0, "end": 29.9, "text": "そのあと学校で教えました"}]}
+    path = tmp_path / kai.NAMES["lock"]
+    path.write_text(json.dumps(lock), encoding="utf-8")
+    auto._voices(tmp_path)
+    assert [s["text"] for s in json.loads(path.read_text(encoding="utf-8"))["segments"]][1] == "手術をした"   # 耳の控えが無ければ音声認識
+    path.write_text(json.dumps(lock), encoding="utf-8")
+    ear = "毎朝早くから準備をして、ずっと手術もしていました。そのあと学校で教えました"
+    (d / kai.READ_CACHE / final_reader.EAR_CACHE).write_text(json.dumps({"0.00+30.00": ear}), encoding="utf-8")
+    auto._voices(tmp_path)
+    got = json.loads(path.read_text(encoding="utf-8"))
+    assert got["segments"][1]["text"].replace("\n", "") == "ずっと手術もしていました" and len(got["segments"]) == 3
+    assert "聞き直しが要る" in json.loads((tmp_path / auto.DECIDED).read_text(encoding="utf-8"))["足した字幕"]
+    auto._voices(tmp_path)   # もう字幕があれば足さない
+    assert len(json.loads(path.read_text(encoding="utf-8"))["segments"]) == 3
+    assert final_reader.between("前の話", "後の話", "関係の無い文") == ""

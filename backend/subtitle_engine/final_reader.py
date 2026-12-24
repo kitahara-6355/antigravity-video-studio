@@ -45,6 +45,7 @@ logger = logging.getLogger(__name__)
 
 TASK = "caption_reader"
 EAR_MODEL = "gemini-transcribe-1"  # 工程 caption_ear（model_config.json と同じ物）
+EAR_CACHE = "聞B.json"
 EAR_PER_MINUTE = 25       # 無料枠は1分 30 回（2026-12-24 に 429 の応答で確かめた）
 # 案より良くなったモデル（第2回の頭 80 枚で字の違いが 198 → 88 / 126。同じ日に試した 3.6 Flash・3.5 Flash・
 # 3.5 Flash-Lite は、直した字幕の数か抜けが案より増えるか、ほとんど変わらなかった）
@@ -116,6 +117,15 @@ class Along:
             if i1 <= i < i2:
                 return j1 + min(i - i1, j2 - j1)
         return len(self.b)
+
+
+def between(before: str, after: str, heard: str) -> str:
+    """聞き取り ``heard`` のうち、前の文と後の文にはさまれた所。前か後ろが見つからなければ空。"""
+    blocks = difflib.SequenceMatcher(None, before + after, heard, autojunk=False).get_matching_blocks()
+    n = len(before)
+    left = [b.b + min(b.size, n - b.a) for b in blocks if b.size >= 2 and b.a < n]
+    right = [b.b + max(0, n - b.a) for b in blocks if b.size >= 2 and b.a + b.size > n]
+    return heard[left[-1]:right[0]] if left and right and left[-1] < right[0] else ""
 
 
 def spread(lines: list[str], heard: str) -> list[str]:
@@ -403,7 +413,7 @@ def apply(sidecar: dict, edits: dict) -> dict:
 def run(sidecar: dict, material: str | Path, tokens: list, cache: Path, *, about: str = "",
         examples: Path | None = None, skip: str = "", client=None) -> tuple[dict, dict]:
     """聞いて、読んで、当てる。返り値は (新しい字幕, 記録)。"""
-    ear = listen(material, cache / "聞B.json", client=client)
+    ear = listen(material, cache / EAR_CACHE, client=client)
     a, b = "".join(x["text"] for x in ear), "".join(str(t[0]) for t in tokens or [])
     got = read(sidecar, material, [a, b], cache, about=about,
                examples=pick_examples(load_examples(examples, skip)), client=client)

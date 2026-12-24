@@ -117,6 +117,43 @@ def _frames(folder: Path) -> None:
         note(folder, "見直す絵の枠", " / ".join(left))
 
 
+def _voices(folder: Path) -> None:
+    """声があるのに字幕が無い所に、聞き取った字（3つ目の耳。無ければ音声認識）で字幕を足す。本編を書き出す前に、素材の音で見る。
+
+    前は書き出した後の点検で止まっていた（第2回の通しで2回、360p でも8分後）。字が取れない所は点検が見直す所に挙げる。"""
+    import numpy as np
+    from subtitle_engine import aligner, edit_lock, final_reader, review_sheet
+
+    from backend.program_package import compare, qc_rules
+    path, raw = folder / kai.NAMES["lock"], folder / kai.NAMES["raw"]
+    asr = folder / kai.SUB_DIR / kai._asr_name(raw)
+    if not asr.is_file():
+        return
+    lock = _json(path)
+    sound = compare.pcm(raw)
+    audio = np.concatenate([sound[int(a * compare.RATE):int(b * compare.RATE)] for a, b in lock["ranges"]])
+    tokens, more = aligner.cached_tokens(str(asr)), []
+    ear_path = folder / kai.SUB_DIR / kai.READ_CACHE / final_reader.EAR_CACHE
+    ear = [(*map(float, k.split("+")), final_reader.clean(t)) for k, t in (_json(ear_path) if ear_path.is_file() else {}).items()]
+    for a, b, _ in qc_rules.voice_without_caption(qc_rules.Material(lock=lock, audio=audio)):
+        lo, hi = (review_sheet.source_time(t, lock["ranges"]) for t in (a, b))
+        near = [[s["text"] for s in lock["segments"] if x <= s["start"] < y] for x, y in ((a - EAR_AROUND, a), (b - 0.1, b + EAR_AROUND))]
+        heard = "".join(t for at, sec, t in sorted(ear) if at < hi + EAR_AROUND and at + sec > lo - EAR_AROUND)
+        text = final_reader.between(*(final_reader.clean("".join(x)) for x in near), heard)
+        if not MIN_HEARD <= len(text) <= (b - a) * EAR_FAST:
+            text = "".join(c for c, t in tokens if lo <= t < hi and any(x <= t < y for x, y in lock["ranges"]))
+        if len(final_reader.bare(text)) >= MIN_HEARD:
+            blank = {"segments": [{"start": round(a + 0.05, 3), "end": round(b - 0.05, 3), "text": ""}]}
+            more += final_reader.apply(blank, {0: final_reader.clean(text)})["segments"]
+    if not more:
+        return
+    segments = sorted([*lock["segments"], *more], key=lambda s: s["start"])
+    new = edit_lock.retake(lock, segments, by="auto", evidence="字幕の無い声に聞き取った字を足した")
+    path.write_text(json.dumps(new, ensure_ascii=False, indent=1), encoding="utf-8")
+    note(folder, "足した字幕", "声があるのに字幕が無かった所に、聞き取った字を入れた（聞き直しが要る）: "
+         + " / ".join(f"{s['start']:.0f} 秒「{s['text']}」".replace("\n", "") for s in more))
+
+
 def _shorts(folder: Path) -> None:
     """ショートの場面の候補を、選ぶ画面に出せる形で書く。使える場面が足りなければ、作らないことを残す。"""
     from backend.program_package import write_up
@@ -166,7 +203,10 @@ def _chapters(folder: Path) -> None:
 
 
 # 直すか決めるかしないと書き出せない点検のうち、言葉の聞き直しが要る物。止めずに進め、見直す所として並べる
-LATER = {"字幕の時刻", "台本の言葉", "同じ字幕", "書き方の混ざり", "サムネの言葉"}
+LATER = {"字幕の時刻", "台本の言葉", "同じ字幕", "書き方の混ざり", "サムネの言葉", "字幕の無い声"}
+EAR_AROUND = 15.0     # 前後の字幕と聞き取りを並べる幅（秒）
+EAR_FAST = 12.0       # 1秒にこれより多い字は、前後の話が混ざったとみなす
+MIN_HEARD = 4         # 字幕の無い声の所で、音声認識の字がこれより少なければ足さない
 
 
 def excuse(folder: Path, checks: set[str] | None = LATER, why: str = "自動: 見せる前に Claude が見直す") -> list[dict]:
@@ -238,6 +278,7 @@ def advance(folder: Path, step: str, *, out: str, version: str, music: str | Non
         _marks(folder)
     elif step == "lock":
         kai.lock(folder)
+        _voices(folder)
         _frames(folder)
     elif step == "chapters":
         kai.chapters_draft(folder)
