@@ -333,6 +333,10 @@ def apply_marks(sidecar: dict, marks: list[dict]) -> tuple[dict, dict]:
     if spans:  # 切った後に残った、字幕の無い一瞬の映像（第2回は最後に 0.15 秒残った）
         ranges, log["slivers"] = tidy.slivers(ranges, out_segs)
     out = dict(sidecar, segments=out_segs, ranges=ranges)
+    if sidecar.get("gone"):   # 外した字幕の控えも同じだけ詰める（ずれると、前後の字幕でくり返している言葉を欠落と数える）
+        kept = [g for g in sidecar["gone"] if not any(a <= float(g.get("start", 0)) < b for a, b in spans)]
+        out["gone"] = [dict(g, **{k: round(float(g[k]) - sum(b - a for a, b in spans if b <= float(g[k]) + 1e-6), 3)
+                                  for k in ("start", "end") if k in g}) for g in kept]
     out.pop("cut_points", None)
     log["seconds_before"] = round(total, 2)
     log["seconds_after"] = round(sum(b - a for a, b in out["ranges"]), 2)

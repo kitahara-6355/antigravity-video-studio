@@ -998,7 +998,12 @@ def next_step(folder: Path, version: str = "v1") -> dict:
         return {"step": "lock", "why": "字幕の固定 lock.json が無い。確認の印を当てて作る（書き出し直しなし）",
                 "command": f"{kai} lock {f}"}
     if not (spec.get("ending") or {}).get("image"):
-        need = ending_spec(spec)[1]
+        program = Path(str(resolve(spec, folder).get("program") or ""))
+        dated = program.is_file() and json.loads(program.read_text(encoding="utf-8")).get("release")
+        ending = {**(spec.get("ending") or {})}
+        if dated and not ending.get("publish_date"):
+            ending["publish_date"] = date.today().isoformat()   # 公開日は書き出しのときに choose が番組の決まりから入れる
+        need = ending_spec({**spec, "ending": ending})[1]
         if need:  # 言葉はチャプターの章・ED・概要欄が使う。プレゼントの締切は公開日から
             return {"step": "ending", "why": " / ".join(need) + f"（{SPEC_NAME}）", "command": ""}
     if not (folder / NAMES["package"]).is_file():

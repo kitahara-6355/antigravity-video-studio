@@ -1856,12 +1856,14 @@ def test_揮毫の途中のカットを戻し_短い声の字幕を消す():
     from backend.program_package import kigou
     side = {"ranges": [[0.0, 30.0], [35.0, 80.0]], "segments": [
         {"start": 1.0, "end": 4.0, "text": "書いていただきたいと思います"}, {"start": 20.0, "end": 21.0, "text": "あっ"},
-        {"start": 28.0, "end": 32.0, "text": "この線は"}, {"start": 40.0, "end": 42.0, "text": "書きました"}]}
+        {"start": 28.0, "end": 32.0, "text": "この線は"}, {"start": 40.0, "end": 42.0, "text": "書きました"}],
+        "gone": [{"start": 41.0, "end": 41.2, "text": "書きました"}]}
     assert {x["kind"] for x in kigou.check(side)["ng"]} == {"cut", "voice"}
     new, said = kigou.mend(side)
     assert kigou.check(new)["ng"] == [] and new["ranges"] == [[0.0, 80.0]] and len(said) == 2
     assert [(s["start"], s["end"]) for s in new["segments"]] == [(1.0, 4.0), (28.0, 37.0), (45.0, 47.0)]
     assert side["segments"][3]["start"] == 40.0
+    assert new["gone"][0]["start"] == 46.0 and side["gone"][0]["start"] == 41.0   # 外した字幕の控えも同じだけずらす
 
 
 def test_章と要約の案は_話していない言葉と近すぎる章を落とす(tmp_path):
@@ -2001,13 +2003,13 @@ def test_声があるのに字幕が無い所に_書き出す前に聞き取っ�
     d = tmp_path / kai.SUB_DIR
     (d / kai.READ_CACHE).mkdir(parents=True)
     (d / "_align_rz_01234567.json").write_text("{}", encoding="utf-8")
-    monkeypatch.setattr(aligner, "cached_tokens", lambda p: [(c, 10.5 + k) for k, c in enumerate("手術をした")])
+    monkeypatch.setattr(aligner, "cached_tokens", lambda p: [(c, 10.5 + k / 2) for k, c in enumerate("手術もしていました")])
     lock = {"version": 1, "ranges": [[0.0, 30.0]], "approved": {"sha256": "x"}, "segments": [
         {"start": 0.1, "end": 10.0, "text": "毎朝早くから準備をして"}, {"start": 16.0, "end": 29.9, "text": "そのあと学校で教えました"}]}
     path = tmp_path / kai.NAMES["lock"]
     path.write_text(json.dumps(lock), encoding="utf-8")
     auto._voices(tmp_path)
-    assert [s["text"] for s in json.loads(path.read_text(encoding="utf-8"))["segments"]][1] == "手術をした"   # 耳の控えが無ければ音声認識
+    assert [s["text"] for s in json.loads(path.read_text(encoding="utf-8"))["segments"]][1] == "手術もしていました"   # 耳の控えが無ければ音声認識
     path.write_text(json.dumps(lock), encoding="utf-8")
     ear = "毎朝早くから準備をして、ずっと手術もしていました。そのあと学校で教えました"
     (d / kai.READ_CACHE / final_reader.EAR_CACHE).write_text(json.dumps({"0.00+30.00": ear}), encoding="utf-8")
@@ -2018,3 +2020,35 @@ def test_声があるのに字幕が無い所に_書き出す前に聞き取っ�
     auto._voices(tmp_path)   # もう字幕があれば足さない
     assert len(json.loads(path.read_text(encoding="utf-8"))["segments"]) == 3
     assert final_reader.between("前の話", "後の話", "関係の無い文") == ""
+
+
+def test_auto_は差し支えない決まりを見直す所に残して進み_壊れる決まりでは止まる(tmp_path, monkeypatch):
+    from backend.program_package import auto, kai
+    (tmp_path / kai.SUB_DIR).mkdir()
+    log, reading = kai.sub_path(tmp_path, "pre_log"), kai.sub_path(tmp_path, "reading")
+    reading.write_text('{"items": [], "cuts": []}', encoding="utf-8")
+    log.write_text('{"standards_failed": ["S08", "S15"]}', encoding="utf-8")
+    monkeypatch.setattr(kai, "pre", lambda f: log.write_text('{"standards_failed": []}', encoding="utf-8"))
+    monkeypatch.setattr(kai, "next_step", lambda f, v: {"step": "pre_fix" if json.loads(log.read_text())["standards_failed"] else "ending",
+                                                        "why": "残った", "command": ""})
+    with pytest.raises(auto.Stop) as e:
+        auto.go(tmp_path, say=lambda x: None)
+    assert e.value.step == "pre_fix"
+    log.write_text('{"standards_failed": ["S15"]}', encoding="utf-8")
+    with pytest.raises(auto.Stop) as e:
+        auto.go(tmp_path, say=lambda x: None)
+    assert e.value.step == "ending"
+    assert "見直す" in json.loads(reading.read_text(encoding="utf-8"))["standards_ok"]["S15"]
+    assert "S15" in json.loads((tmp_path / auto.DECIDED).read_text(encoding="utf-8"))["見直す決まり"]
+
+
+def test_プレゼントの回は_公開日が空でも番組の決まりで入るので止まらない(tmp_path):
+    from backend.program_package import kai
+    f = _kai_folder(tmp_path)
+    spec = json.loads((f / kai.SPEC_NAME).read_text(encoding="utf-8"))
+    spec["ending"].update(gift_title="「心」の作品をプレゼント", gift_lines=["山田先生が書いた"], publish_date=None)
+    (f / kai.SPEC_NAME).write_text(json.dumps(spec, ensure_ascii=False), encoding="utf-8")
+    assert kai.next_step(f, "v1")["step"] != "ending"
+    spec["ending"]["gift_lines"] = []
+    (f / kai.SPEC_NAME).write_text(json.dumps(spec, ensure_ascii=False), encoding="utf-8")
+    assert kai.next_step(f, "v1")["step"] == "ending"

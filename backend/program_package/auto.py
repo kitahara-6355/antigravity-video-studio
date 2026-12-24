@@ -91,6 +91,20 @@ def _reading(folder: Path, unread_ok: bool = False) -> None:
         note(folder, "読み残し", f"モデルが混んでいて読めなかったまとまりが {left} つある（機械の案のまま）")
 
 
+def _standards(folder: Path) -> bool:
+    """決まりの点検で残った物のうち、書き出しに差し支えない決まりを、見直す所として残して進める。残せない物があれば偽。"""
+    left = _json(kai.sub_path(folder, "pre_log")).get("standards_failed") or []
+    if not left or set(left) - SHOW_LATER:
+        return False
+    path = kai.sub_path(folder, "reading")
+    data = _json(path)
+    data["standards_ok"] = {**(data.get("standards_ok") or {}), **dict.fromkeys(left, "自動: 見せる前に Claude が見直す")}
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    kai.pre(folder)
+    note(folder, "見直す決まり", "・".join(left) + "（edit_standards --check で場所が出る）")
+    return True
+
+
 def _marks(folder: Path) -> None:
     sheet = _json(kai.sub_path(folder, "pre_sheet"))
     cuts = [c for c in sheet.get("cuts") or [] if c.get("rec") == "cut"]
@@ -142,7 +156,7 @@ def _voices(folder: Path) -> None:
         text = final_reader.between(*(final_reader.clean("".join(x)) for x in near), heard)
         if not MIN_HEARD <= len(text) <= (b - a) * EAR_FAST:
             text = "".join(c for c, t in tokens if lo <= t < hi and any(x <= t < y for x, y in lock["ranges"]))
-        if len(final_reader.bare(text)) >= MIN_HEARD:
+        if len(final_reader.bare(text)) >= max(MIN_HEARD, (b - a) * EAR_SLOW):
             blank = {"segments": [{"start": round(a + 0.05, 3), "end": round(b - 0.05, 3), "text": ""}]}
             more += final_reader.apply(blank, {0: final_reader.clean(text)})["segments"]
     if not more:
@@ -203,9 +217,11 @@ def _chapters(folder: Path) -> None:
 
 
 # 直すか決めるかしないと書き出せない点検のうち、言葉の聞き直しが要る物。止めずに進め、見直す所として並べる
+SHOW_LATER = {"S10", "S13", "S15", "S26"}   # 長く出る2行・一瞬の字幕・外れた言葉・割れた名前。画面は壊れない
 LATER = {"字幕の時刻", "台本の言葉", "同じ字幕", "書き方の混ざり", "サムネの言葉", "字幕の無い声"}
 EAR_AROUND = 15.0     # 前後の字幕と聞き取りを並べる幅（秒）
 EAR_FAST = 12.0       # 1秒にこれより多い字は、前後の話が混ざったとみなす
+EAR_SLOW = 1.0        # 1秒にこれより少ない字は、笑い声などとみて足さない（点検が見直す所に挙げる）
 MIN_HEARD = 4         # 字幕の無い声の所で、音声認識の字がこれより少なければ足さない
 
 
@@ -317,6 +333,9 @@ def go(folder: Path, *, out: str = "", version: str = "v1", music: str | None = 
             # 前に作った表は、足りない物があって止まった時の物かもしれない。毎回作り直して確かめる（写すだけなので数秒）
             step, at = "package", {"why": "投稿の表を作り直して、足りない物を確かめる"}
         if step == "ending" and from_script(folder):
+            continue
+        if step == "pre_fix" and "pre_fix" not in done and _standards(folder):
+            done.append(step)
             continue
         if step in ("init", "ending", "thumb_pick", "pre_fix"):
             raise Stop(step, at["why"], 1 if step == "pre_fix" else 2)
