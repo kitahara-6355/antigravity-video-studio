@@ -580,12 +580,16 @@ def test_dm_承認待ちのプレビューは消さない(tmp_path, monkeypatch)
     preview, runs = tmp_path / "preview", tmp_path / "runs"
     preview.mkdir()
     monkeypatch.setenv("AVS_RUNS_DIR", str(runs))
-    for name in ("waiting", "exported", "old"):
+    for name in ("waiting", "exported", "old", "redone", "newer", "redoing"):
         (preview / f"{name}.mp4").write_bytes(b"x" * 100)
         if name != "old":
             (runs / name).mkdir(parents=True)
             (runs / name / "proposal.json").write_text(
                 json.dumps({"preview": {"path": str(preview / f"{name}.mp4")}}), encoding="utf-8")
     (runs / "exported" / "export.json").write_text("{}", encoding="utf-8")
+    # やり直しの新しい提案（newer）が出たら、古い方（redone）は残さない。まだ出ていなければ（redoing）残す
+    (runs / "redone" / "rerun.json").write_text('{"session_id": "s1"}', encoding="utf-8")
+    (runs / "newer" / "run.json").write_text('{"inputs": {"session_id": "s1"}}', encoding="utf-8")
+    (runs / "redoing" / "rerun.json").write_text('{"session_id": "s2"}', encoding="utf-8")
     cleanup_intermediates(tmp_path, keep_latest=0)
-    assert [p.name for p in preview.glob("*.mp4")] == ["waiting.mp4"]
+    assert sorted(p.name for p in preview.glob("*.mp4")) == ["newer.mp4", "redoing.mp4", "waiting.mp4"]

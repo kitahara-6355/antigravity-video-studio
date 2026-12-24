@@ -82,7 +82,10 @@ def calc_timeout(input_paths: List[Union[str, Path]], base_sec_per_gb: float = 3
 
 
 def _previews_waiting() -> set[Path]:
-    """提案が指していて、まだ書き出していないプレビュー。**消すと承認も書き出しもできなくなる。**"""
+    """提案が指していて、まだ書き出していないプレビュー。**消すと承認も書き出しもできなくなる。**
+
+    やり直しを頼み、新しい提案がもう出ている古い提案の分は残さない（残し続けると容量が空かない）。
+    """
     try:
         try:
             from revenue.approval_gate import EXPORT, PROPOSAL
@@ -93,9 +96,21 @@ def _previews_waiting() -> set[Path]:
     except ImportError as e:
         logger.warning(f"実行記録を読めないので、承認待ちのプレビューを見分けられません: {e}")
         return set()
+
+    def read(path: Path) -> dict:
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        return data if isinstance(data, dict) else {}
+
     waiting = set()
-    for proposal in Path(os.environ.get("AVS_RUNS_DIR") or RUNS_DIR).glob(f"*/{PROPOSAL}"):
+    proposals = list(Path(os.environ.get("AVS_RUNS_DIR") or RUNS_DIR).glob(f"*/{PROPOSAL}"))
+    proposed = {(read(p.parent / "run.json").get("inputs") or {}).get("session_id") for p in proposals} - {None, ""}
+    for proposal in proposals:
         if (proposal.parent / EXPORT).is_file():
+            continue
+        if read(proposal.parent / "rerun.json").get("session_id") in proposed:
             continue
         try:
             path = (json.loads(proposal.read_text(encoding="utf-8")).get("preview") or {}).get("path")

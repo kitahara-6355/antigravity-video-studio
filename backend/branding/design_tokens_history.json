@@ -8984,49 +8984,7 @@
       },
       "source": "template_theme_selector",
       "reason": "チャンネル主がUI から適用"
-    },
-    {
-      "timestamp": "2026-12-24T09:42:38.829967",
-      "mood": "warm",
-      "updates": {
-        "color_palette": {
-          "main": "#f59e0b",
-          "sub": "#d97706",
-          "accent": "#ea580c",
-          "background": "#fffbeb",
-          "text": "#78350f"
-        },
-        "typography": {
-          "font_family": "Noto Sans JP",
-          "heading_weight": "bold",
-          "body_size": "16px"
-        },
-        "motion": {
-          "transition": "ease-out",
-          "duration": "0.3s"
-        }
-      },
-      "old_values": {
-        "color_palette": {
-          "main": "#f59e0b",
-          "sub": "#d97706",
-          "accent": "#ea580c",
-          "background": "#fffbeb",
-          "text": "#78350f"
-        },
-        "typography": {
-          "font_family": "Noto Sans JP",
-          "heading_weight": "bold",
-          "body_size": "16px"
-        },
-        "motion": {
-          "transition": "ease-out",
-          "duration": "0.3s"
-        }
-      },
-      "source": "template_theme_selector",
-      "reason": "チャンネル主がUI から適用"
     }
   ],
-  "last_updated": "2026-12-24T09:42:38.829983"
+  "last_updated": "2026-06-23T12:42:41.134282"
 }
