@@ -126,7 +126,7 @@ def summary(result: dict) -> str:
     c = result.get("counts") or {}
     rows = [f"# 公開版との比較: {'合格' if result['ok'] else '違いあり'}", "",
             f"- 要確認 {c.get('要確認', '—')}・幅の中 {c.get('幅の中', '—')}・決めた変更 {c.get('決めた変更', '—')}",
-            f"- 門: {result['gates_ok']} / {result['gates']} 合格",
+            f"- 門: {result['gates_ok']} / {result['gates']} 合格" + (f"（公開の後に増えた点検で掛かった物: {'・'.join(result['late_checks'])}）" if result.get("late_checks") else ""),
             f"- 時間: 入力 {result['seconds']['inputs']} 秒・書き出し {result['seconds']['make']} 秒・比較 {result['seconds']['compare']} 秒"]
     look = [r for r in result.get("picture") or [] if r.get("level") == "要確認"]
     if look:
@@ -137,18 +137,27 @@ def summary(result: dict) -> str:
 
 def run(folder: Path, out: Path, env: Mapping[str, str], *, make: Callable | None = None,
         compare: Callable | None = None, gather_: Callable = gather) -> int:
-    from backend.program_package import kai, repro
+    from backend.program_package import auto, kai, repro
     t0 = time.time()
     data = gather_(folder, env)
     t1 = time.time()
     version = data.get("version", "remake")
+    make = make or kai.run
+    late: list[dict] = []
     with kai.alone(folder):
-        note = (make or kai.run)(folder, version, str(folder / data["music"]))
+        try:
+            note = make(folder, version, str(folder / data["music"]))
+        except kai.KaiError:
+            # 公開した後に増えた点検には、公開済みの回が掛かることがある。止めずに、掛かった点検の名前を結果に残す
+            late = auto.excuse(folder, None, "公開済みの回の作り直し。公開した後に増えた点検")
+            if not late:
+                raise
+            note = make(folder, version, str(folder / data["music"]))
     t2 = time.time()
     spec = json.loads((folder / "episode.json").read_text(encoding="utf-8"))
     made = folder / "out" / f"{spec['recording']}_{version}.mp4"
     ok = [bool(c["ok"]) for c in note["checks"]]
-    result: dict = {"gates": len(ok), "gates_ok": sum(ok)}
+    result: dict = {"gates": len(ok), "gates_ok": sum(ok), "late_checks": sorted({x["check"] for x in late})}
     if made.is_file():
         result.update(plain((compare or repro.diff)(made, folder / data["ref"], spec)))
     result["ok"] = made.is_file() and not (result["counts"].get("要確認") or 0)

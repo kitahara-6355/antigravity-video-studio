@@ -1781,6 +1781,19 @@ def test_remake_は入力をそろえて比べ_名前の無い結果と決まっ
     assert remake.run(f, out, {}, **kw) == 0
     text = (out / "比較.json").read_text(encoding="utf-8") + (out / "まとめ.md").read_text(encoding="utf-8")
     assert "山田" not in text and json.loads((out / "比較.json").read_text(encoding="utf-8"))["gates_ok"] == 1
+    # 公開の後に増えた点検に掛かっても止まらず、点検の名前を残す
+    from backend.program_package import kai
+    tries = []
+
+    def strict(*a):
+        tries.append(1)
+        if len(tries) == 1:
+            rows = [{"check": "題名", "text": "題名が長い（60 字）", "why": ""}]
+            (f / "out" / kai.RULES_NAME).write_text(json.dumps(rows, ensure_ascii=False), encoding="utf-8")
+            raise kai.KaiError("人が決めること")
+        return {"checks": [{"ok": True}]}
+    assert remake.run(f, out, {}, **{**kw, "make": strict}) == 0
+    assert json.loads((out / "比較.json").read_text(encoding="utf-8"))["late_checks"] == ["題名"]
     monkeypatch.delenv(remake.INPUTS_ENV, raising=False)
     assert remake.main([str(tmp_path / "空"), str(out)]) == 2
     assert remake.INPUTS_ENV in capsys.readouterr().err
@@ -1854,7 +1867,7 @@ def test_auto_は点検で残った字幕の警告を見直す所に並べて進
     (tmp_path / kai.SPEC_NAME).write_text("{}", encoding="utf-8")
     rows = [{"check": "台本の言葉", "text": "「揮毫」が出てこない", "why": ""}, {"check": "音", "text": "割れている", "why": ""}]
     (tmp_path / "out" / kai.RULES_NAME).write_text(json.dumps(rows, ensure_ascii=False), encoding="utf-8")
-    assert auto._excuse(tmp_path) == ["「揮毫」が出てこない"]
+    assert [x["text"] for x in auto.excuse(tmp_path)] == ["「揮毫」が出てこない"]
     spec = json.loads((tmp_path / kai.SPEC_NAME).read_text(encoding="utf-8"))
     assert [x["check"] for x in spec["rules_ok"]] == ["台本の言葉"]
     assert "揮毫" in json.loads((tmp_path / auto.DECIDED).read_text(encoding="utf-8"))["見直す所"]

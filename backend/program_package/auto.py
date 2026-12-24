@@ -132,18 +132,18 @@ def _chapters(folder: Path) -> None:
 LATER = {"字幕の時刻", "台本の言葉", "同じ字幕", "書き方の混ざり", "サムネの言葉"}
 
 
-def _excuse(folder: Path) -> list[str]:
-    """点検で残った物のうち LATER を、見直す所として控えに残し、書き出しへ進めるようにする。残した文を返す。"""
+def excuse(folder: Path, checks: set[str] | None = LATER, why: str = "自動: 見せる前に Claude が見直す") -> list[dict]:
+    """点検で残った物のうち checks（None なら全部）を、見直す所として控えに残し、書き出しへ進めるようにする。"""
     kept = folder / "out" / kai.RULES_NAME
-    left = [x for x in _json(kept) if not x["why"] and x["check"] in LATER] if kept.is_file() else []
+    left = [x for x in _json(kept) if not x["why"] and (checks is None or x["check"] in checks)] if kept.is_file() else []
     if left:
         path = folder / kai.SPEC_NAME
         spec = _json(path)
         spec["rules_ok"] = [*(spec.get("rules_ok") or []),
-                            *({"check": x["check"], "has": x["text"], "why": "自動: 見せる前に Claude が見直す"} for x in left)]
+                            *({"check": x["check"], "has": x["text"], "why": why} for x in left)]
         path.write_text(json.dumps(spec, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
         note(folder, "見直す所", " / ".join(f"{x['check']}: {x['text']}" for x in left))
-    return [x["text"] for x in left]
+    return left
 
 
 def _run(folder: Path, version: str, music: str | None) -> None:
@@ -156,7 +156,7 @@ def _run(folder: Path, version: str, music: str | None) -> None:
             if undecided:
                 heads = "・".join(c["head"] for c in spec["telop_candidates"])
                 _no_telops(folder, f"。説明を付けられる言葉: {heads}" if heads else "")
-            if not _excuse(folder) and not undecided:
+            if not excuse(folder) and not undecided:
                 raise
             got = kai.run(folder, version, music)
     for x in got["kai"]["placed"]:
