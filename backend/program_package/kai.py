@@ -167,9 +167,9 @@ def _sha(obj) -> str:
 
 
 def _stamp(folder: Path, lock: dict) -> None:
-    """焼いた本編が、どの固定から作られたか（字幕と区間の鍵）を残す。"""
-    (folder / STAMP_NAME).write_text(json.dumps({"segments": _sha(lock.get("segments")), "ranges": _sha(lock.get("ranges"))})
-                                     + "\n", encoding="utf-8")
+    """焼いた本編が、どの固定から作られたか（字幕・区間・絵の枠の鍵）を残す。"""
+    (folder / STAMP_NAME).write_text(json.dumps({"segments": _sha(lock.get("segments")), "ranges": _sha(lock.get("ranges")),
+                                                 "picture": _sha(lock.get("picture"))}) + "\n", encoding="utf-8")
 
 
 def _stale(folder: Path, lock: dict) -> str:
@@ -180,7 +180,8 @@ def _stale(folder: Path, lock: dict) -> str:
     if not st.is_file() or not (folder / NAMES["source"]).is_file():
         return ""
     was = json.loads(st.read_text(encoding="utf-8"))
-    if was.get("ranges") != _sha(lock.get("ranges")):
+    # 絵の枠を直すと顔の位置も変わるので、区間と同じに地図から作り直す。控えに枠の鍵が無い前の本編は、枠の直しがあれば作り直す
+    if was.get("ranges") != _sha(lock.get("ranges")) or was.get("picture", _sha(None)) != _sha(lock.get("picture")):
         return "ranges"
     return "segments" if was.get("segments") != _sha(lock.get("segments")) else ""
 

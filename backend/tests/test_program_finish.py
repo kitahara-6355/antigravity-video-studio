@@ -1907,3 +1907,12 @@ def test_ショートの場面の案は_長さとキャッチを確かめ_強い
     assert [len(s["candidates"]) for s in got["shorts"]] == [3, 3, 3]
     assert [s["candidates"][0]["parts"][0][0] for s in got["shorts"]] == [0.0, 20.0, 40.0]
     assert got["shorts"][0]["candidates"][0]["titles"] == ["竹で作る筆の話"] and len(dropped) == 2
+
+
+def test_絵の枠の直しが変わったら_焼いた本編を作り直す(tmp_path):
+    from backend.program_package import kai
+    (tmp_path / kai.NAMES["source"]).write_bytes(b"x")
+    lock = {"segments": [{"start": 0, "end": 1, "text": "あ"}], "ranges": [[0, 1]]}
+    kai._stamp(tmp_path, lock)
+    assert kai._stale(tmp_path, lock) == ""
+    assert kai._stale(tmp_path, {**lock, "picture": [{"from": 0, "to": 1}]}) == "ranges"
