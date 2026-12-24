@@ -54,6 +54,7 @@ AVS_DRIVE_VIA=cli python -m backend.asset_store list ""
 
 ### CLI に替えると変わること
 
+- 動画の長さと画素数は一覧に出ない（大きさと名前は同じ）。長さは取り込んでから ffprobe で測る
 - Drive の md5 が取れない。AI が送った物は自前の印で補うが、**raw と人が置いた物には md5 が無い**。
   重複の点検と「動かした後に中身が同じか」は大きさだけになるので、`drive_layout` の点検は、
   Apps Script が夜に md5 を表へ控える仕組みを足してから切り替える
