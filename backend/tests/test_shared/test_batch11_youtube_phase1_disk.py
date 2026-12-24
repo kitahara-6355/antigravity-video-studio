@@ -564,3 +564,28 @@ class TestYouTubeOptimizedContext:
         d = ctx.to_dict()
         assert len(d["thumbnail_candidates"]) == 1
         assert d["thumbnail_candidates"][0]["predicted_ctr"] == 5.0
+
+
+def test_dm_空き容量は置き場のディスクで見る(tmp_path):
+    from disk_manager import get_free_gb
+    seen = []
+    with patch("disk_manager.shutil.disk_usage", side_effect=lambda p: seen.append(p) or (0, 0, 1024 ** 3)):
+        assert get_free_gb(tmp_path / "まだ無い" / "outputs") == 1.0
+    assert seen == [str(tmp_path.resolve())]
+
+
+def test_dm_承認待ちのプレビューは消さない(tmp_path, monkeypatch):
+    """容量が足りないと、承認を待っているプレビューまで消えて、書き出せなくなっていた。"""
+    from disk_manager import cleanup_intermediates
+    preview, runs = tmp_path / "preview", tmp_path / "runs"
+    preview.mkdir()
+    monkeypatch.setenv("AVS_RUNS_DIR", str(runs))
+    for name in ("waiting", "exported", "old"):
+        (preview / f"{name}.mp4").write_bytes(b"x" * 100)
+        if name != "old":
+            (runs / name).mkdir(parents=True)
+            (runs / name / "proposal.json").write_text(
+                json.dumps({"preview": {"path": str(preview / f"{name}.mp4")}}), encoding="utf-8")
+    (runs / "exported" / "export.json").write_text("{}", encoding="utf-8")
+    cleanup_intermediates(tmp_path, keep_latest=0)
+    assert [p.name for p in preview.glob("*.mp4")] == ["waiting.mp4"]

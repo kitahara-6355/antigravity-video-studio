@@ -80,6 +80,11 @@ def get_video_hash(video_path: str) -> str:
 
 
 
+def _audio_timeout(video_path: str) -> int:
+    """音声を抜き出すときの待ち時間（秒）。1GB あたり5分、最低10分（置き場が遅いと2分では足りない）。"""
+    return max(600, int(Path(video_path).stat().st_size / 1024 ** 3 * 300))
+
+
 def extract_audio_wav(video_path: str, output_dir: str) -> str:
 
     """FFmpegで音声を16kHz mono WAVに変換"""
@@ -110,21 +115,20 @@ def extract_audio_wav(video_path: str, output_dir: str) -> str:
 
     start = time.time()
 
-    result = subprocess.run(
-
-        ["ffmpeg", "-y", "-i", video_path,
-
-         "-vn", "-acodec", "pcm_s16le", "-ar", "16000", "-ac", "1",
-
-         wav_path],
-
-        capture_output=True, text=True, timeout=120
-
-    )
-
-    if result.returncode != 0:
-
-        raise RuntimeError(f"FFmpeg failed: {result.stderr[:300]}")
+    # 書き終わってから名前を付ける。途中で止まった短い WAV を、次の実行が「既存」として使わないように
+    part = str(Path(output_dir) / f"_whisper_audio_{video_hash}.part.wav")
+    try:
+        result = subprocess.run(
+            ["ffmpeg", "-y", "-i", video_path,
+             "-vn", "-acodec", "pcm_s16le", "-ar", "16000", "-ac", "1",
+             part],
+            capture_output=True, text=True, timeout=_audio_timeout(video_path)
+        )
+        if result.returncode != 0:
+            raise RuntimeError(f"FFmpeg failed: {result.stderr[-300:]}")
+        os.replace(part, wav_path)
+    finally:
+        Path(part).unlink(missing_ok=True)
 
 
 
@@ -138,9 +142,9 @@ def extract_audio_wav(video_path: str, output_dir: str) -> str:
 
 
 
-def split_wav_chunks(wav_path: str, output_dir: str, chunk_sec: int, video_hash: str = "") -> list:
-
-    """WAVをチャンク分割（FFmpegで高速分割）"""
+def split_wav_chunks(wav_path: str, output_dir: str, chunk_sec: int, video_hash: str = "",
+                     failed: list | None = None) -> list:
+    """WAVをチャンク分割（FFmpegで高速分割）。切り出せなかった区間 (始まり, 終わり) は failed に足す。"""
 
     import subprocess
 
@@ -201,6 +205,9 @@ def split_wav_chunks(wav_path: str, output_dir: str, chunk_sec: int, video_hash:
         if Path(chunk_path).exists() and Path(chunk_path).stat().st_size > 1000:
 
             chunks.append((chunk_path, offset, end))
+        elif failed is not None and end - offset > 0.1:   # 末尾の端数は区間として数えない
+            logger.warning(f"⚠️ チャンク{idx+1}を切り出せませんでした（{offset:.0f}s-{end:.0f}s）")
+            failed.append((offset, end))
 
         
 
@@ -218,9 +225,12 @@ def split_wav_chunks(wav_path: str, output_dir: str, chunk_sec: int, video_hash:
 
 
 
-def transcribe_chunk(model, chunk_path: str, offset: float, language: str, chunk_idx: int, total_chunks: int) -> list:
+def transcribe_chunk(model, chunk_path: str, offset: float, language: str, chunk_idx: int, total_chunks: int,
+                     failed: list | None = None) -> list:
+    """1チャンクをGPUで文字起こし（タイムアウト付き）。
 
-    """1チャンクをGPUで文字起こし（タイムアウト付き）"""
+    落ちた・時間切れのときは failed に chunk_idx を足す（声の無いチャンクの空の結果と区別する）。
+    """
 
     segments = []
 
@@ -313,13 +323,12 @@ def transcribe_chunk(model, chunk_path: str, offset: float, language: str, chunk
 
             logger.warning(f"⚠️ チャンク{chunk_idx+1}/{total_chunks} エラー: {data}")
 
-            return []
-
     except queue.Empty:
 
         logger.warning(f"⏰ チャンク{chunk_idx+1}/{total_chunks} タイムアウト({CHUNK_TIMEOUT}s) — スキップ")
-
-        return []
+    if failed is not None:
+        failed.append(chunk_idx)
+    return []
 
 
 
@@ -419,7 +428,8 @@ def main():
 
         # ━━━ Step 3: チャンク分割 ━━━
 
-        chunks = split_wav_chunks(wav_path, output_dir, CHUNK_DURATION, video_hash)
+        failed_ranges = []   # 起こせなかった区間（呼び出し側が知らせ、控えを使い回さない）
+        chunks = split_wav_chunks(wav_path, output_dir, CHUNK_DURATION, video_hash, failed=failed_ranges)
 
         logger.info(f"📦 {len(chunks)}チャンク生成完了")
 
@@ -529,7 +539,10 @@ def main():
 
 
 
-            segs = transcribe_chunk(model, chunk_path, offset, language, i, len(chunks))
+            broken = []
+            segs = transcribe_chunk(model, chunk_path, offset, language, i, len(chunks), failed=broken)
+            if broken:
+                failed_ranges.append((offset, end))
 
             
 
@@ -567,11 +580,11 @@ def main():
 
         # ━━━ Step 6: 結果書き出し ━━━
 
-        with open(output_path, "w", encoding="utf-8") as f:
-
+        # 書き終わってから名前を付ける（書きかけを次の実行が使わないように）
+        with open(output_path + ".part", "w", encoding="utf-8") as f:
             for seg in all_segments:
-
                 f.write(json.dumps(seg, ensure_ascii=False) + "\n")
+        os.replace(output_path + ".part", output_path)
 
 
 
@@ -586,6 +599,7 @@ def main():
             "segments": len(all_segments),
 
             "skipped_chunks": skipped,
+            "failed_ranges": sorted(failed_ranges),
 
             "output_path": output_path,
 

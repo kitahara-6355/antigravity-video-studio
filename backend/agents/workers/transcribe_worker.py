@@ -104,6 +104,13 @@ class TranscribeWorker(PipelineStageWorker):
             state["thread_exception"] = e
             logger.error(f"stdout読取スレッドで予期しない例外が発生: {e}", exc_info=True)
 
+    def _read_stderr_worker(self, proc: subprocess.Popen, state: dict) -> None:
+        """stderr を読み続ける。**読まないとパイプ（64KB）が埋まり、子プロセスが止まる。**"""
+        try:
+            state["stderr"] = (proc.stderr.read() if proc.stderr else "") or ""
+        except (OSError, ValueError) as e:
+            logger.debug(f"stderr読取スレッド終了 (想定内): {e}")
+
     def _handle_timeout(self, proc: subprocess.Popen, checkpoint_path: str, model_size: str, timeout: int) -> dict:
         """タイムアウト発生時の後処理とリカバリを試みる"""
         logger.error(f"⏰ Whisperサブプロセスがタイムアウト({timeout}秒) — 強制終了")
@@ -135,35 +142,22 @@ class TranscribeWorker(PipelineStageWorker):
             errors="replace"
         )
 
-        state = {"last_result": None, "thread_exception": None}
-        reader_thread = threading.Thread(
-            target=self._read_stdout_worker,
-            args=(proc, state),
-            daemon=True
-        )
-        reader_thread.start()
+        state = {"last_result": None, "thread_exception": None, "stderr": ""}
+        readers = [threading.Thread(target=work, args=(proc, state), daemon=True)
+                   for work in (self._read_stdout_worker, self._read_stderr_worker)]
+        for reader in readers:
+            reader.start()
 
-        stderr_out = ""
         try:
             # タイムアウト付きで完了を待つ
             try:
                 proc.wait(timeout=TIMEOUT)
             except subprocess.TimeoutExpired:
-                try:
-                    stderr_out = proc.stderr.read() if proc.stderr else ""
-                except OSError:
-                    pass
+                # 先に止める。動いている子の stderr を読み切ろうとすると、終わるまで戻らない
                 return self._handle_timeout(proc, checkpoint_path, model_size, TIMEOUT)
             finally:
-                # 読込スレッドの終了を待つ
-                if reader_thread.is_alive():
-                    reader_thread.join(timeout=5)
-                # エラー出力の先取り (パイプを閉じる前)
-                if proc.returncode != 0:
-                    try:
-                        stderr_out = proc.stderr.read() if proc.stderr else ""
-                    except (OSError, ValueError):
-                        pass
+                for reader in readers:
+                    reader.join(timeout=5)
         finally:
             # 1. パイプのクローズ
             for pipe in (proc.stdout, proc.stderr):
@@ -197,7 +191,7 @@ class TranscribeWorker(PipelineStageWorker):
             return {"status": "completed", "device": "unknown", "model": model_size}
 
         # **末尾を出す。** 先頭は起動時の INFO ログで埋まり、原因（例外）が切れて見えなかった
-        raise RuntimeError(f"Whisperサブプロセス失敗: exit={proc.returncode}, stderr=…{stderr_out[-800:]}")
+        raise RuntimeError(f"Whisperサブプロセス失敗: exit={proc.returncode}, stderr=…{state['stderr'][-800:]}")
 
     async def execute(self, ctx: PipelineContext) -> StageResult:
         """文字起こしを実行
@@ -250,6 +244,13 @@ class TranscribeWorker(PipelineStageWorker):
             # チェックポイントからセグメントを読み込み
             logger.info(f"📖 チェックポイントからセグメント読み込み: {checkpoint_path}")
             segments = self._load_segments_from_checkpoint(checkpoint_path)
+            failed = result.get("failed_ranges") or []
+            if failed:
+                # 起こせなかった区間がある結果は次の実行で使い回さない（欠けたまま「完了」になる）
+                where = "、".join(f"{int(a) // 60}:{int(a) % 60:02d}〜{int(b) // 60}:{int(b) % 60:02d}"
+                                 for a, b in failed)
+                ctx.warnings.append(f"文字起こし: Whisper が起こせなかった区間があります（{where}）")
+                Path(checkpoint_path).unlink(missing_ok=True)
             ctx.segments = segments
             logger.info(f"📊 [T-013] TranscribeWorker出口: ctx.segments={len(ctx.segments)}件")
 

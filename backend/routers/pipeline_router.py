@@ -332,7 +332,8 @@ async def _merge_videos(paths: List[str], needs_normalize: bool = False) -> str:
 # バックグラウンドパイプライン実行
 # ============================================================
 
-async def _run_pipeline_background(video_path: str, target_minutes: int):
+async def _run_pipeline_background(video_path: str, target_minutes: int, target_auto: bool = False,
+                                  review_ledger: str = ""):
     """パイプラインをバックグラウンドで実行 — 単一パス。
 
     PipelineCoordinator.execute() を唯一の実行パスとして使用。
@@ -352,6 +353,8 @@ async def _run_pipeline_background(video_path: str, target_minutes: int):
         ctx = PipelineContext(
             video_path=video_path,
             target_minutes=target_minutes,
+            target_auto=target_auto,
+            review_ledger=review_ledger,
             session_id=_pipeline_state.get("session_id", ""),
             template_id=_current_template_id,
         )
@@ -438,6 +441,8 @@ class PipelineStartRequest(BaseModel):
     video_paths: List[str] = []
     video_path: str = ""  # 後方互換
     target_minutes: int = 20
+    target_auto: bool = False  # 目標尺を素材の長さから決めた（品質ゲートは計画した尺と比べる）
+    review_ledger: str = ""  # 人が直した字幕の台帳（CLI の --review と同じ）
 
 
 @router.get("/videos")
@@ -690,7 +695,8 @@ async def start_pipeline(req: PipelineStartRequest):
     _pipeline_state["status"] = "running"
     
     # 結合 + パイプライン実行をバックグラウンドで一括実行
-    asyncio.create_task(_merge_and_run_pipeline(paths, req.target_minutes))
+    asyncio.create_task(_merge_and_run_pipeline(paths, req.target_minutes, req.target_auto,
+                                                req.review_ledger))
     
     return {
         "status": "started",
@@ -699,7 +705,8 @@ async def start_pipeline(req: PipelineStartRequest):
     }
 
 
-async def _merge_and_run_pipeline(paths: List[str], target_minutes: int):
+async def _merge_and_run_pipeline(paths: List[str], target_minutes: int, target_auto: bool = False,
+                                  review_ledger: str = ""):
     """結合 + パイプライン実行をバックグラウンドで実行"""
     try:
         # ディスク容量チェック（大容量テストで枯渇を防止）
@@ -714,7 +721,8 @@ async def _merge_and_run_pipeline(paths: List[str], target_minutes: int):
         else:
             _pipeline_state["video_path"] = paths[0]
         
-        await _run_pipeline_background(_pipeline_state["video_path"], target_minutes)
+        await _run_pipeline_background(_pipeline_state["video_path"], target_minutes, target_auto,
+                                       review_ledger)
     except HTTPException as e:
         _pipeline_state["status"] = "error"
         _pipeline_state["error"] = e.detail
