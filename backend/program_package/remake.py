@@ -160,7 +160,7 @@ def run(folder: Path, out: Path, env: Mapping[str, str], *, make: Callable | Non
     result: dict = {"gates": len(ok), "gates_ok": sum(ok), "late_checks": sorted({x["check"] for x in late})}
     if made.is_file():
         result.update(plain((compare or repro.diff)(made, folder / data["ref"], spec)))
-    result["ok"] = made.is_file() and not (result["counts"].get("要確認") or 0)
+    result["ok"] = made.is_file() and all(ok) and not (result["counts"].get("要確認") or 0)
     result["seconds"] = {"inputs": round(t1 - t0), "make": round(t2 - t1), "compare": round(time.time() - t2)}
     out.mkdir(parents=True, exist_ok=True)
     (out / "比較.json").write_text(json.dumps(result, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")

@@ -1118,6 +1118,7 @@ def chapters_draft(folder: Path) -> list[tuple[float, str]]:
 THUMB_SPEC = "thumbnail.json"
 THUMB_DIR = "サムネ候補"
 THUMB_PICKS = 3
+THUMB_TRIES = 12     # 組めない組をこれだけ試したらやめる
 
 
 def thumbs(folder: Path, n: int = 8, *, size=None) -> dict:
@@ -1137,7 +1138,11 @@ def thumbs(folder: Path, n: int = 8, *, size=None) -> dict:
     if not map_path.is_file():
         raise KaiError("映像の地図がありません（先に run）")
     m = vision.load(map_path)
-    left, right = vision.thumb_candidates(m, "left", n), vision.thumb_candidates(m, "right", n)
+    # 絵の枠を直した場面（オープニングの黒い縁など）は、raw のコマと地図の場所が合わないので使わない
+    lock = json.loads((folder / r["lock"]).read_text(encoding="utf-8")) if r.get("lock") else {}
+    for p in lock.get("picture") or []:
+        m = dict(m, frames=[x for x in m["frames"] if not p["from"] <= x["t"] <= p["to"] + p.get("fade", 0.0)])
+    left, right = (vision.same_place(vision.thumb_candidates(m, side, n)) for side in ("left", "right"))
     if not left or not right:
         raise KaiError("サムネの候補が片側にありません（地図に二人の顔が無い）")
     w, h = size or vision.probe(Path(r["raw"]))[:2]
@@ -1145,8 +1150,10 @@ def thumbs(folder: Path, n: int = 8, *, size=None) -> dict:
     text = {"tag": spec["title"].get("tag", ""), "line1": "", "line2": "",
             "left_name": " ".join([*host.get("lines", [])[:1], host.get("name", "")]).strip(),
             "right_name": guest.get("name", ""), **(spec.get("thumb_text") or {})}
-    pairs = [(a, b) for a, b in vision.pairs(left, right)][:THUMB_PICKS] or \
-        [(left[i], right[j]) for i, j in ((0, 0), (0, 1), (1, 0)) if i < len(left) and j < len(right)]
+    # 二人とも笑っている組が先。足りない分と、組めなかった分は、点の高い順の組み合わせで埋める
+    pairs = vision.pairs(left, right)
+    pairs += [ab for ab in sorted(((a, b) for a in left for b in right), key=lambda ab: -(ab[0]["score"] + ab[1]["score"]))
+              if ab not in pairs]
     lkey = {c["t"]: f"L{i + 1}" for i, c in enumerate(left)}
     rkey = {c["t"]: f"R{i + 1}" for i, c in enumerate(right)}
     tspec = {"recording": spec["recording"], "lock": r["lock"], "layout": "P1",
@@ -1155,24 +1162,27 @@ def thumbs(folder: Path, n: int = 8, *, size=None) -> dict:
              "shikishi": {k: spec["shikishi"][k] for k in ("at", "crop", "clean") if k in spec["shikishi"]},
              "sides": vision.thumb_sides(left, right, (w, h), vision.frame_of(m)),
              "left": {lkey[c["t"]]: c["t"] for c in left}, "right": {rkey[c["t"]]: c["t"] for c in right},
-             "chosen": [[lkey[a["t"]], rkey[b["t"]]] for a, b in pairs]}
-    (folder / THUMB_SPEC).write_text(json.dumps(tspec, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+             "chosen": []}
     out = folder / THUMB_DIR
     out.mkdir(exist_ok=True)
     raw = Path(r["raw"])
     th.options(tspec, raw).save(out / "切り抜き_候補.jpg", quality=90)
     board = th.board_cut(th.frame(tspec, raw, tspec["shikishi"]["at"]), tspec["shikishi"])
     made, skipped = [], []
-    for lk, rk in tspec["chosen"]:
+    for a, b in pairs:
+        lk, rk = lkey[a["t"]], rkey[b["t"]]
+        if len(made) == THUMB_PICKS or len(skipped) >= THUMB_TRIES:
+            break
         try:
-            im = th.compose(tspec, th.side(tspec, raw, tspec["left"][lk], "left"),
-                            th.side(tspec, raw, tspec["right"][rk], "right"), board)
+            im = th.compose(tspec, th.side(tspec, raw, a["t"], "left"), th.side(tspec, raw, b["t"], "right"), board)
         except ValueError as e:
             skipped.append(f"{lk}+{rk}: {e}")
             continue
         path = out / f"サムネ_P1_{lk}_{rk}.png"
         im.save(path)
         made.append(path.name)
+        tspec["chosen"].append([lk, rk])
+    (folder / THUMB_SPEC).write_text(json.dumps(tspec, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     if made and not any((folder / n).is_file() for n in THUMB_NAMES):  # AI が1枚入れておく（人は変えたいときだけ選ぶ）
         shutil.copy2(out / made[0], folder / THUMB_NAMES[0])
         spec["auto"] = {**(spec.get("auto") or {}), "サムネ": made[0]}

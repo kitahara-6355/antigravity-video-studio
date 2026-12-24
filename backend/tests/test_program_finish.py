@@ -480,6 +480,25 @@ def test_kai_thumbs_は地図から枠とコマを決めてサムネを組む(tm
     (f / "サムネ.png").write_bytes(b"mine")
     kai.thumbs(f, 4, size=(1280, 720))
     assert (f / "サムネ.png").read_bytes() == b"mine"
+    # 1つの組が枠に入らなくても、次の組で埋める
+    calls, compose = [], th.compose
+
+    def first_fails(*a, **k):
+        calls.append(1)
+        if len(calls) == 1:
+            raise ValueError("切れています")
+        return compose(*a, **k)
+    monkeypatch.setattr(th, "compose", first_fails)
+    got = kai.thumbs(f, 4, size=(1280, 720))
+    assert len(got["made"]) == 3 and len(got["skipped"]) == 1
+
+
+def test_サムネの枠は_いつもの場所から外れたコマに引きずられない():
+    from backend.program_package import vision
+    usual = [{"t": float(i), "box": [250 + i, 280, 345 + i, 400]} for i in range(5)]
+    wide = {"t": 99.0, "box": [450, 160, 590, 360]}
+    assert vision.same_place([wide, *usual]) == usual
+    assert vision.same_place([wide, usual[0]]) == [wide, usual[0]]   # 2つでは、どちらが外れか分からない
 
 
 def _no_heads(monkeypatch):
@@ -1464,6 +1483,14 @@ def test_repro_lists_when_and_where_the_remade_film_differs(tmp_path):
     lines = "drawbox=color=white:t=fill,drawgrid=x={}:y=0:w=26:h=34:t=2:color=black,drawbox=color=white:t=46"
     r = repro.diff(film("grid1.mp4", vf=lines.format(4)), film("grid2.mp4", vf=lines.format(6)))
     assert r["picture"] and r["picture"][0]["worst"] > repro.NEAR and r["picture"][0]["level"] == "幅の中"
+    # 映像が1コマだけずれている所は幅の中。もっとずれていれば人に見せる
+    def moving(late):
+        return f"geq=lum='if(lt(abs(X-(320+300*sin((N-{late})/15))),60),230,40)':cb=128:cr=128"
+    base = film("move.mp4", vf=moving(0), seconds=4)
+    one = repro.diff(film("move1.mp4", vf=moving(1), seconds=4), base)
+    assert one["picture"] and all(x["level"] == "幅の中" for x in one["picture"])
+    far = repro.diff(film("move6.mp4", vf=moving(6), seconds=4), base)
+    assert any(x["level"] == "要確認" for x in far["picture"])
 
 
 def test_repro_known_changes_need_a_reason_and_never_cover_the_sound():
@@ -1780,7 +1807,7 @@ def test_remake_は入力をそろえて比べ_名前の無い結果と決まっ
     level = 1
     assert remake.run(f, out, {}, **kw) == 1
     level = 0
-    assert remake.run(f, out, {}, **kw) == 0
+    assert remake.run(f, out, {}, **kw) == 1   # 違いが無くても、門を1つでも通らなければ合格にしない
     text = (out / "比較.json").read_text(encoding="utf-8") + (out / "まとめ.md").read_text(encoding="utf-8")
     assert "山田" not in text and json.loads((out / "比較.json").read_text(encoding="utf-8"))["gates_ok"] == 1
     # 公開の後に増えた点検に掛かっても止まらず、点検の名前を残す

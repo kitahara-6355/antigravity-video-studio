@@ -45,10 +45,11 @@ SOUND_DB = 2.0      # 音の大きさの差がこれを超えたら要確認
 SYNC = 0.05         # 音の時刻のずれ（秒）
 
 
-def _frames(path: str | Path, step: float):
-    """step 秒ごとのコマを小さい灰色で順に返す。"""
+def _frames(path: str | Path, step: float, start: float = 0.0, seconds: float | None = None):
+    """step 秒ごとのコマを小さい灰色で順に返す（start 秒から seconds 秒だけにもできる）。"""
     w, h = SIZE
-    p = subprocess.Popen(["ffmpeg", "-nostdin", "-v", "error", "-i", str(path), "-an", "-vf",
+    cut = [*(["-ss", f"{start:.4f}"] if start > 0 else []), *(["-t", f"{seconds:.4f}"] if seconds else [])]
+    p = subprocess.Popen(["ffmpeg", "-nostdin", "-v", "error", *cut, "-i", str(path), "-an", "-vf",
                           f"fps={1 / step:g}:round=near,scale={w}:{h}:flags=area,format=gray", "-f", "rawvideo", "-"],
                          stdout=subprocess.PIPE)
     try:
@@ -107,12 +108,34 @@ def nudged(made: str | Path, ref: str | Path, start: float, end: float) -> bool:
     return all(_same_shape(made, ref, float(t)) for t in {*np.arange(start, end, LOOK), end})
 
 
-def _same_shape(made: str | Path, ref: str | Path, at: float) -> bool:
+def slipped(made: str | Path, ref: str | Path, start: float, end: float) -> bool:
+    """start〜end 秒の違いが、映像が1コマ（1/30 秒）ずれているだけか（見出しのわずかなずれが重なっていてもよい）。
+
+    小分けで焼く前の道具はカットの段で1コマ落とすことがあり、公開版の第1回は 31 分から後ろの映像が音より1コマ早い。
+    見て分からないが、動いている手は違いに出る（22 か所が要確認になった）。音の時刻は sound が別に見る。"""
+    s0 = max(1 / 30, start - STEP)   # 1コマ前も読めるように
+    n = end - s0 + STEP
+    for shift in (1 / 30, -1 / 30):
+        shots = zip(_frames(made, STEP, s0, n), _frames(ref, STEP, s0, n), _frames(ref, STEP, s0 + shift, n), strict=False)
+        seen = 0
+        for i, (a, b, c) in enumerate(shots):
+            at = s0 + i * STEP
+            if min(float(blocks(a, x)[:BAND].max()) for x in (b, c)) > NEAR \
+                    and not _same_shape(made, ref, at) and not _same_shape(made, ref, at, shift):
+                break
+            seen += 1
+        else:
+            if seen:
+                return True
+    return False
+
+
+def _same_shape(made: str | Path, ref: str | Path, at: float, shift: float = 0.0) -> bool:
     import cv2
 
     from backend.program_package import patch
     k, w, h = 2, SIZE[0] * 2, SIZE[1] * 2
-    a, b = (patch.gray(x, at, (w, h)) for x in (made, ref))
+    a, b = (patch.gray(x, t, (w, h)) for x, t in ((made, at), (ref, at + shift)))
     if a is None or b is None:
         return False
     a, b = a.reshape(h, w), b.reshape(h, w)
@@ -148,7 +171,8 @@ def picture(made: str | Path, ref: str | Path, step: float = STEP) -> tuple[list
     for s in spans:
         s["where"] = where(s.pop("_hit"))
         s["worst"] = round(s["worst"], 1)
-        s["level"] = "幅の中" if s["worst"] <= NEAR or nudged(made, ref, s["from"], s["to"]) else "要確認"
+        s["level"] = "幅の中" if s["worst"] <= NEAR or nudged(made, ref, s["from"], s["to"]) \
+            or slipped(made, ref, s["from"], s["to"]) else "要確認"
     for s in missing:
         s.pop("_hit")
         s.update(where="字幕の帯", worst=round(s["worst"], 1), level="要確認" if s["to"] > s["from"] else "幅の中")
