@@ -616,6 +616,23 @@ def thumbnail_words(m: Material) -> list[str]:
     return out
 
 
+TITLE_LONG = 50       # 空白を除いた字。似た対談100本で、よく見られた回ほど短い（第1回・第2回は 43）
+TITLE_SHOWN = 40      # 一覧で切れずに見える字
+
+
+def video_title(m: Material) -> list[str]:
+    """動画の題名が長い・一覧で見える所にゲストの名前が無い。"""
+    lines = [line.strip() for line in m.post.splitlines()]
+    if "■ タイトル" not in lines[:-1]:
+        return []
+    title = "".join(lines[lines.index("■ タイトル") + 1].split())
+    out = [f"題名が長い（{len(title)} 字）"] if len(title) > TITLE_LONG else []
+    guest = "".join(((m.spec.get("title") or {}).get("guest") or "").split())
+    if guest and guest not in title[:TITLE_SHOWN]:
+        out.append(f"題名の最初の {TITLE_SHOWN} 字に、ゲストの名前が無い")
+    return out
+
+
 def left_blank(m: Material) -> list[str]:
     out = [f"投稿文に仮の文が残っている {line.strip()!r}" for line in m.post.splitlines() if PLACEHOLDER.search(line)]
     if m.spec and not (m.spec.get("ending") or {}).get("publish_date"):
@@ -629,11 +646,11 @@ CHECKS: dict[str, Callable[[Material], list[str]]] = {
     "字幕の無い声": speech_without_caption, "残した区間": cut_list, "声の途中のカット": cut_in_voice,
     "音": sound, "電源の音": hum, "継ぎ目の音": clicks, "長い間": long_silence, "継ぎ目の間": tight_joins, "マイクの息": thumps,
     "映像": picture, "顔の映り": faces, "サ行": hiss, "テロップの読みやすさ": telop_reading, "飾りの時刻": overlays,
-    "話の運び": flow, "冒頭の場面": opening_scenes, "サムネの言葉": thumbnail_words, "決め忘れ": left_blank,
+    "話の運び": flow, "冒頭の場面": opening_scenes, "サムネの言葉": thumbnail_words, "題名": video_title, "決め忘れ": left_blank,
 }
 NEEDS = {"声とのずれ": "audio", "字幕の無い声": "audio", "声の途中のカット": "audio", "音": "audio", "電源の音": "audio", "継ぎ目の音": "audio",
          "長い間": "audio", "継ぎ目の間": "audio", "マイクの息": "audio", "映像": "clip", "顔の映り": "clip", "サ行": "clip", "テロップの読みやすさ": "spec",
-         "名前の誤字": "spec", "飾りの時刻": "spec", "話の運び": "spec", "冒頭の場面": "spec", "サムネの言葉": "spec", "決め忘れ": "spec"}
+         "名前の誤字": "spec", "飾りの時刻": "spec", "話の運び": "spec", "冒頭の場面": "spec", "サムネの言葉": "spec", "題名": "spec", "決め忘れ": "spec"}
 
 
 def main(argv: list[str] | None = None) -> int:

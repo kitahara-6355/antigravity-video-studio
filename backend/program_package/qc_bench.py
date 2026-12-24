@@ -553,6 +553,10 @@ DEFECTS = [
            _post(lambda t, m: t.replace("\n\n▼ゲスト", "\n59:59 おまけ\n\n▼ゲスト", 1)), "post"),
     Defect("post_blank", "投稿文に仮の文が残る",
            _post(lambda t, m: t.replace("▼チャプター", "締切 {deadline}\n▼チャプター", 1)), "post"),
+    Defect("title_long", "題名が長すぎる",
+           _post(lambda t, m: t.replace("■ タイトル\n", "■ タイトル\n" + "とても長い前置きの" * 5, 1)), "post"),
+    Defect("title_no_guest", "題名にゲストの名前が無い",
+           _post(lambda t, m: t.replace(m.spec["title"]["guest"], "ゲスト", 1)), "post"),
     Defect("post_typo", "投稿文の名前の誤字",
            _post(lambda t, m: t.replace(m.spec["title"]["guest"], _typo(m.spec["title"]["guest"]), 1)), "post"),
 ]
