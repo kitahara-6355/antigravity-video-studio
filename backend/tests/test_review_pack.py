@@ -44,3 +44,31 @@ def test_segment_command_copies_without_reencode(tmp_path):
     cmd = rp.segment_cmd("ffmpeg", "in.mp4", tmp_path, 6)
     assert "-c" in cmd and cmd[cmd.index("-c") + 1] == "copy"
     assert cmd[-1].endswith("index.m3u8") and "-hls_time" in cmd
+
+
+@pytest.mark.parametrize("via", ["api", "cli"])
+def test_upload_puts_the_same_things_either_way(tmp_path, monkeypatch, via):
+    """直接の API でも公式の CLI でも、フォルダ → 小分け → 控え の順に同じ物を置く。"""
+    from backend.services import gws_drive
+
+    (tmp_path / "s0.ts").write_bytes(b"seg")
+    (tmp_path / rp.PACK).write_text(json.dumps({"label": "v1", "segments": [{"name": "s0.ts"}]}), encoding="utf-8")
+    made = []
+
+    class Files:
+        def create(self, body, media_body=None):
+            made.append((body["name"], media_body and media_body.mimetype()))
+            return type("R", (), {"execute": staticmethod(lambda: {"id": f"id{len(made)}"})})
+
+    def direct(token, meta, data=None, mime=""):
+        made.append((meta["name"], mime if data is not None else None))
+        return {"id": f"id{len(made)}"}
+
+    monkeypatch.setenv(gws_drive.VIA_ENV, via)
+    monkeypatch.setattr(rp, "access_token", lambda: "t")
+    monkeypatch.setattr(rp, "_create", direct)
+    monkeypatch.setattr(gws_drive, "build_drive",
+                        lambda scopes, read_back: type("D", (), {"files": lambda self: Files()})())
+    assert rp.upload(tmp_path, "P") == "id1"
+    assert made == [("_確認用_v1_小分け", None), ("s0.ts", "video/mp2t"), (rp.PACK, "application/json")]
+    assert json.loads((tmp_path / rp.PACK).read_text(encoding="utf-8"))["segments"][0]["id"] == "id2"
