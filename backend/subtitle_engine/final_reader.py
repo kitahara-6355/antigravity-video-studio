@@ -53,6 +53,7 @@ BLOCK = 80
 AROUND = 8                # 前後の流れとして見せる枚数
 EXAMPLES = 60             # 直した例の数（直さなかった例はこの 1/3）
 MAX_GROW = 12             # 1枚に足してよい字数
+MIN_KEEP = 8              # これ以上の字数の行は、隣の行に同じ文が無いかぎり消さない（声があるのに字幕が無い所になる）
 VERSION = 2
 
 PROMPT = """あなたは対談番組の字幕の仕上げ係です。機械が作った字幕の案を、公開できる字幕に直します。直した後に人が直す所を1つでも減らすのが目標です。
@@ -255,6 +256,8 @@ def check_edit(before: str, after: str, neighbours: list[str]) -> str:
     """直しを入れてよいか。だめなら理由を返す。"""
     if after == before:
         return "同じ"
+    if not after and len(bare(before)) >= MIN_KEEP and not any(bare(before) in bare(n) for n in neighbours):
+        return "消しすぎ"
     if len(after) > len(before) + MAX_GROW:
         return "足しすぎ"
     grown = "".join(after[j1:j2] for op, _, _, j1, j2 in
