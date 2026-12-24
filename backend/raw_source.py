@@ -42,6 +42,7 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
+from backend.services import gws_drive
 from backend.services.google_oauth import (
     DRIVE_READONLY_SCOPES,
     GoogleAuthError,
@@ -92,8 +93,22 @@ def check_read_only(info: Mapping[str, Any]) -> None:
         )
 
 
+def _checked_token() -> str:
+    """読む前に権限を確かめ、出どころの説明を返す。
+
+    公式の CLI を通すときは、`gws_drive` が読み取り専用に絞った鍵だけを取り、違えば止まる。
+    """
+    if gws_drive.enabled():
+        return f"環境変数 {gws_drive.AI_TOKEN_JSON_ENV}・公式の CLI"
+    info, source, _ = read_token_info()
+    check_read_only(info)
+    return source
+
+
 def _build_drive() -> Any:
     """認証済みの Drive クライアント。テストはここを差し替える。"""
+    if gws_drive.enabled():
+        return gws_drive.build_drive(DRIVE_READONLY_SCOPES)
     from googleapiclient.discovery import build
 
     credentials = load_credentials(DRIVE_READONLY_SCOPES)
@@ -215,6 +230,9 @@ def format_listing(files: list[dict[str, Any]], folder_id: str,
 
 def _download(service: Any, file_id: str, dest: Path) -> None:
     """1本を `dest` に落とす（分割取得）。テストはここを差し替える。"""
+    if isinstance(service, gws_drive.CliDrive):
+        service.download_to(file_id, dest)
+        return
     from googleapiclient.http import MediaIoBaseDownload
 
     request = service.files().get_media(fileId=file_id, supportsAllDrives=True)
@@ -293,8 +311,7 @@ def run_fetch(env: Mapping[str, str], dest_dir: str | Path, folder: str | None =
         print(f"{FOLDER_ENV} が未設定です（手順書 §4）", file=sys.stderr)
         return 2
     try:
-        info, _, _ = read_token_info()
-        check_read_only(info)
+        _checked_token()
         service = _build_drive()
         source = find_folder(service, folder_id, folder) if folder else folder_id
         files = list_videos(service, source)
@@ -322,8 +339,7 @@ def run_list(env: Mapping[str, str], folder: str | None = None) -> int:
         print(f"{FOLDER_ENV} が未設定です（手順書 §4）", file=sys.stderr)
         return 2
     try:
-        info, source, _ = read_token_info()
-        check_read_only(info)
+        source = _checked_token()
         service = _build_drive()
         if folder:
             files = list_videos(service, find_folder(service, folder_id, folder))
