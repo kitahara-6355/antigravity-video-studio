@@ -1088,3 +1088,19 @@ def test_番組で答えが決まっている同音の字を直し_違う意味�
     assert fixed("すぐに見てもらえる", "定期検診") == ["すぐに見てもらえる", "定期検診"]
     assert fixed("すぐに見てもらえる", "皆さんに見てもらう", "健診の日", "健診は大事", "定期検診", "がん検診", medical=True) == \
         ["すぐに診てもらえる", "皆さんに見てもらう", "健診の日", "健診は大事", "定期健診", "がん検診"]
+
+
+def test_読み手は長音と疑問符とかぎかっこを落とさない(tmp_path):
+    import types as t
+
+    from subtitle_engine import final_reader as fr
+    side = {"segments": [{"start": 0.0, "end": 4.0, "text": "救命センターの\n心造ですか？"}, {"start": 5.0, "end": 8.0, "text": "「スタート」です。"}]}
+    assert [r["text"] for r in fr.readable(side)] == ["救命センターの心造ですか？", "「スタート」です"]
+    m = _Models(['[{"i": 0, "text": "救命センタの心臓ですか？"}]'])
+    got = fr.read(side, "raw.mp4", ["救命センターの心臓ですか？スタートです"], tmp_path, client=t.SimpleNamespace(models=m),
+                  sound=lambda *a: b"mp3", sleep=lambda s: None, workers=1, order=["A"])
+    assert got["edits"] == {0: "救命センターの心臓ですか？"}
+    assert "救命センターの心造ですか？" in m.calls[0][1][1]
+    assert fr.keep_long("まあー今日は", "まあ今日は") == "まあ今日は"
+    good = fr.make_examples(side, {"segments": [{"start": 0.0, "end": 8.0, "text": "救命センターの心臓ですか？\n「スタート」です"}]})
+    assert good[0]["approved"] == "救命センターの心臓ですか？"

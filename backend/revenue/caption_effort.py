@@ -31,7 +31,7 @@ SLACK = 0.5   # 残した区間の端のずれ（秒）。区間を少し詰め�
 
 
 def rows(side: dict) -> list[dict]:
-    """画面に出す字幕（素材の秒・比べる字）。"""
+    """画面に出す字幕（素材の秒 ``src``・比べる字 ``text``・画面のままの字 ``shown``）。"""
     from subtitle_engine.text_formatter import _omit_words, is_standalone_omittable
     alone = _omit_words("omit_standalone_words")
     out = []
@@ -41,7 +41,7 @@ def rows(side: dict) -> list[dict]:
         if not word or (alone and is_standalone_omittable(text, alone)):
             continue
         mid = (float(s["start"]) + float(s["end"])) / 2
-        out.append({"src": review_sheet.source_time(mid, side.get("ranges") or []), "text": word})
+        out.append({"src": review_sheet.source_time(mid, side.get("ranges") or []), "text": word, "shown": text})
     return out
 
 

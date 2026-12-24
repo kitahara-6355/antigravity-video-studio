@@ -150,3 +150,43 @@ def slivers(ranges: list, segments: list[dict]) -> tuple[list[list[float]], int]
         kept.append([a, b])
         at += size
     return kept, gone
+
+
+SCRAP = 4             # これ以下の字数の字幕を切れ端の候補にする
+SCRAP_GAP = 0.6       # 次の字幕との間がこれより空けば、別の話として残す
+SCRAP_SHOW = 7.0      # つないだ後に出てよい秒（決まり S10）
+JOINS = {"今", "やっぱり", "だから", "もう", "でも", "ただ", "また", "それで", "それから", "つまり"}
+
+
+def scraps(segments: list[dict]) -> tuple[list[dict], int]:
+    """1枚だけ浮いた短い切れ端を次の字幕にまとめる。返り値は (字幕, 減った枚数)。
+
+    次の字幕が同じ言葉で始まる言いかけ（「40歳」「40歳から…」）と、つなぎの「で」だけの字幕は消し、
+    「今」「だから」などは次の字幕の頭に付ける。第2回の人の版は4字以下が 14 枚、自動の案は 34 枚だった。
+    「はい」だけの字幕は、画面に出さないで記録に残す決まりなので触らない。"""
+    from subtitle_engine import text_formatter as tf
+    out, i, less = [], 0, 0
+    segments = [dict(s) for s in segments]
+    while i < len(segments):
+        s, n = segments[i], segments[i + 1] if i + 1 < len(segments) else None
+        t = _flat(s["text"])
+        i += 1
+        if n is None or not 0 < len(t) <= SCRAP or tf.is_standalone_omittable(t) \
+                or float(n["start"]) - float(s["end"]) > SCRAP_GAP:
+            out.append(s)
+            continue
+        after, fits = _flat(n["text"]), float(n["end"]) - float(s["start"]) <= SCRAP_SHOW
+        if t == "で" or (after.startswith(t) and len(after) > len(t)):
+            less += 1
+            if fits:
+                n["start"] = s["start"]
+            continue
+        if t in JOINS and fits:
+            one = tf.split_into_captions(t + "　" + n["text"].replace("\n", ""), tf.get_max_chars_from_template(),
+                                         tf.get_max_lines_from_template())
+            if len(one) == 1:
+                n.update(start=s["start"], text=one[0])
+                less += 1
+                continue
+        out.append(s)
+    return out, less

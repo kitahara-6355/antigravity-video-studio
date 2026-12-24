@@ -138,3 +138,15 @@ def test_the_sheet_uses_two_ears_and_treats_unread_stretches_as_raw():
     args = (sidecar, "z", "ゼロ", "v.mp4", _tokens("山川の筆文字の会", 710.0, 713.0))
     assert review_sheet.export(*args, ear=ear)["flags"] == []
     assert len(review_sheet.export(*args, ear=ear, unread=[[700.0, 720.0]])["flags"]) == 1
+
+
+def test_短い切れ端は次の字幕にまとめ_はいだけの字幕と間の空いた言葉は残す():
+    from subtitle_engine import tidy
+    rows = [("40歳", 0, 0.7), ("40歳から45歳くらい", 0.8, 3), ("今", 3.1, 4), ("やろうと思ってる", 4.1, 6),
+            ("はい", 6.1, 6.6), ("はい今日は晴れです", 6.7, 8), ("で", 8.1, 11), ("習っています", 11.1, 13), ("今", 13.1, 14),
+            ("その次", 16, 17)]
+    got, less = tidy.scraps([{"text": t, "start": a, "end": b} for t, a, b in rows])
+    assert less == 3
+    assert [(s["text"], s["start"]) for s in got] == [
+        ("40歳から45歳くらい", 0), ("今　やろうと思ってる", 3.1), ("はい", 6.1), ("はい今日は晴れです", 6.7), ("習っています", 8.1),
+        ("今", 13.1), ("その次", 16)]

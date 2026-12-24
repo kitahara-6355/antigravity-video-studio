@@ -265,7 +265,7 @@ def read_through(folder: Path, *, reader=None) -> dict:
 
     モデルが混んでいて読めなかったまとまりは案のまま残る（記録の pending）。もう一度回すと残りだけを読む。
     通し読み.json を書いた後は、字幕の番号がずれるので読み直さない。"""
-    from subtitle_engine import aligner, final_reader, review_sheet
+    from subtitle_engine import aligner, final_reader, review_sheet, tidy
     raw = folder / NAMES["raw"]
     side = json.loads(sub_path(folder, "zero").read_text(encoding="utf-8"))
     asr = folder / SUB_DIR / _asr_name(raw)
@@ -280,6 +280,8 @@ def read_through(folder: Path, *, reader=None) -> dict:
         new, log = side, {"edits": {}, "dropped": [], "pending": [[0, n - 1]], "models": [], "lines": n, "error": str(e)}
     from backend.program_package import kigou
     new, log["mended"] = kigou.mend(new)
+    segs, log["scraps"] = tidy.scraps(new["segments"])
+    new = dict(new, segments=segs)
     old = json.loads(sub_path(folder, "zero_sheet").read_text(encoding="utf-8"))
     segs, cut = side["segments"], side.get("ranges") or []
     unread = [[review_sheet.source_time(segs[a]["start"], cut), review_sheet.source_time(segs[b]["end"], cut)]

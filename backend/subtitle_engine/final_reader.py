@@ -34,6 +34,7 @@ import hashlib
 import json
 import logging
 import random
+import re
 import subprocess
 import sys
 import time
@@ -52,7 +53,7 @@ BLOCK = 80
 AROUND = 8                # 前後の流れとして見せる枚数
 EXAMPLES = 60             # 直した例の数（直さなかった例はこの 1/3）
 MAX_GROW = 12             # 1枚に足してよい字数
-VERSION = 1
+VERSION = 2
 
 PROMPT = """あなたは対談番組の字幕の仕上げ係です。機械が作った字幕の案を、公開できる字幕に直します。直した後に人が直す所を1つでも減らすのが目標です。
 {about}
@@ -65,7 +66,7 @@ PROMPT = """あなたは対談番組の字幕の仕上げ係です。機械が�
 - 言い直し・くり返しは1つにする。言いかけて止めた切れ端も消す
 - 話した人の言い方（方言・語尾）は変えない。要約しない。きれいな書き言葉に直さない
 - 案のままで正しい行は直さない。迷ったら案のまま
-- 行をまたいで言葉を移さない。句読点は付けない
+- 行をまたいで言葉を移さない。句読点は付けない。「ー」「？」「「」」は案のとおりに残す
 {examples}
 前の流れ: {before}
 後の流れ: {after}
@@ -84,6 +85,22 @@ def bare(text: str) -> str:
     """比べる字（空白・改行・句読点を除く）。"""
     from subtitle_engine import review_flags
     return review_flags._IGNORE.sub("", str(text or ""))
+
+
+def clean(text: str) -> str:
+    """読み手に見せる・受け取る字。句読点と空白だけを除く。
+
+    ``bare`` で渡していたので、直した行から「ー」「？」「「」」が落ち、「センター」が「センタ」になっていた。"""
+    return re.sub(r"[、。…\s　]|\.{2,}", "", str(text or "")).replace("?", "？").replace("!", "！")
+
+
+def keep_long(before: str, after: str) -> str:
+    """片仮名の後ろの「ー」だけが落ちた所を戻す。"""
+    out = []
+    for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, before, after, autojunk=False).get_opcodes():
+        lost = before[i1:i2]
+        out.append(lost if op == "delete" and lost == "ー" and i1 and "ァ" <= before[i1 - 1] <= "ヺ" else after[j1:j2])
+    return "".join(out)
 
 
 class Along:
@@ -116,9 +133,9 @@ def make_examples(draft: dict, approved: dict) -> list[dict]:
     """案と承認した字幕から、行ごとの (案, 承認) の対を作る。承認した版で切った場面は入れない。"""
     from revenue import caption_effort as effort
     kept = [(float(a) - effort.SLACK, float(b) + effort.SLACK) for a, b in approved.get("ranges") or []]
-    lines = [r["text"] for r in effort.rows(draft) if not kept or any(a <= r["src"] <= b for a, b in kept)]
-    good = "".join(r["text"] for r in effort.rows(approved))
-    return [{"draft": a, "approved": b} for a, b in zip(lines, spread(lines, good))]
+    lines = [clean(r["shown"]) for r in effort.rows(draft) if not kept or any(a <= r["src"] <= b for a, b in kept)]
+    good = "".join(clean(r["shown"]) for r in effort.rows(approved))
+    return [{"draft": a, "approved": b.lstrip("」』？！").rstrip("「『")} for a, b in zip(lines, spread(lines, good))]
 
 
 def load_examples(folder: Path | None, skip: str = "") -> list[dict]:
@@ -230,7 +247,7 @@ def readable(sidecar: dict) -> list[dict]:
         row = effort.rows({"segments": [s], "ranges": ranges})
         if row:
             a, b = (review_sheet.source_time(float(s[k]), ranges) for k in ("start", "end"))
-            out.append({"i": i, "text": row[0]["text"], "a": a, "b": max(b, a)})
+            out.append({"i": i, "text": clean(row[0]["shown"]), "a": a, "b": max(b, a)})
     return out
 
 
@@ -251,7 +268,7 @@ def _answers(text: str) -> list[tuple[int, str]]:
     rows = json.loads(text or "")
     if not isinstance(rows, list):
         raise ValueError("答えが配列ではありません")  # noqa: TRY004 — 読めない答えは呼び直しの対象
-    return [(int(r["i"]), bare(r.get("text"))) for r in rows if isinstance(r, dict) and "i" in r]
+    return [(int(r["i"]), clean(r.get("text"))) for r in rows if isinstance(r, dict) and "i" in r]
 
 
 def _prompt(lines, ears, block, about: str, examples: str) -> str:
@@ -280,7 +297,7 @@ def read(sidecar: dict, material: str | Path, ears: list[str], cache: Path, *, a
     from google.genai import types
     lines = readable(sidecar)
     texts = [x["text"] for x in lines]
-    heard = [spread(texts, bare(e)) for e in ears]
+    heard = [spread(texts, clean(e)) for e in ears]
     order = order or models()
     blocks = [list(range(k, min(k + size, len(lines)))) for k in range(0, len(lines), size)]
     out: dict = {"edits": {}, "dropped": [], "pending": [], "models": [], "lines": len(lines)}
@@ -329,6 +346,7 @@ def read(sidecar: dict, material: str | Path, ears: list[str], cache: Path, *, a
             if i not in here:
                 continue
             k = here[i]
+            text = keep_long(texts[k], text)
             why = check_edit(texts[k], text, [texts[j] for j in (k - 1, k + 1) if 0 <= j < len(texts)])
             if not why:
                 out["edits"][i] = text
@@ -343,7 +361,7 @@ def lay(old: str, new: str) -> list[str]:
     元の空白は、同じ字の並びの所が文節の境目なら残す。改行は元の位置を写さず、文節から選び直す。写すと、字が
     変わった所で語の途中に入る（第2回で 37 枚が3行以上や「作　業療｜法士」になり、決まりの点検で止まった）。"""
     from subtitle_engine import text_formatter as tf
-    flat = [(c, bare(c) != "") for c in old]
+    flat = [(c, clean(c) != "") for c in old]
     along = Along("".join(c for c, real in flat if real), new)
     parser = tf._phrase_parser()
     ends = set(tf._phrase_ends(parser, new)) if parser else set(range(len(new)))
