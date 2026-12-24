@@ -567,14 +567,19 @@ def test_audio_is_cut_at_quiet_places_without_gaps():
 
 
 def test_customer_mode_drops_the_key_and_blocks_other_hosts(customer):
+    import importlib.util
     import urllib.request
 
-    import gemini_client_factory
     import httpx
     import requests
     assert "GOOGLE_API_KEY" not in os.environ
     os.environ["GOOGLE_API_KEY"] = "back-again"   # .env を読み直して鍵が戻っても渡さない
-    assert gemini_client_factory._get_raw_client() is None
+    # 他のテストが偽物に差し替えていることがあるので、本物をファイルから読む
+    spec = importlib.util.spec_from_file_location(
+        "factory_for_customer", Path(__file__).resolve().parents[1] / "gemini_client_factory.py")
+    factory = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(factory)
+    assert factory._get_raw_client() is None
     url = "https://generativelanguage.googleapis.com/v1beta/models"
     for send in (httpx.get, requests.get, urllib.request.urlopen):
         with pytest.raises(customer.SendBlocked):
