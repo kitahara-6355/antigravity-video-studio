@@ -183,8 +183,8 @@ class TestWhisperSubprocess:
         video_hash = get_video_hash(str(video))
         wav_path = tmp_path / f"_whisper_audio_{video_hash}.wav"
 
-        def _create_wav(*args, **kwargs):
-            wav_path.write_bytes(b"x" * 2048)
+        def _create_wav(cmd, **kwargs):   # 書き先は命令の最後の引数
+            Path(cmd[-1]).write_bytes(b"x" * 2048)
             return mock_result
 
         with patch("subprocess.run", side_effect=_create_wav):
@@ -388,8 +388,8 @@ class TestWhisperSubprocess:
         video_hash = get_video_hash(str(video))
         expected_wav = tmp_path / f"_whisper_audio_{video_hash}.wav"
 
-        def _create_wav(*args, **kwargs):
-            expected_wav.write_bytes(b"x" * 2048)
+        def _create_wav(cmd, **kwargs):   # 書き先は命令の最後の引数
+            Path(cmd[-1]).write_bytes(b"x" * 2048)
             return mock_result
 
         with patch("subprocess.run", side_effect=_create_wav):

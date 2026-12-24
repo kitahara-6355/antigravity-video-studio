@@ -82,7 +82,11 @@ def get_video_hash(video_path: str) -> str:
 
 def _audio_timeout(video_path: str) -> int:
     """音声を抜き出すときの待ち時間（秒）。1GB あたり5分、最低10分（置き場が遅いと2分では足りない）。"""
-    return max(600, int(Path(video_path).stat().st_size / 1024 ** 3 * 300))
+    try:
+        size = Path(video_path).stat().st_size
+    except OSError:   # 動画が無いことは、すぐ後の ffmpeg が理由つきで知らせる
+        size = 0
+    return max(600, int(size / 1024 ** 3 * 300))
 
 
 def extract_audio_wav(video_path: str, output_dir: str) -> str:
