@@ -516,6 +516,28 @@ def _phrase_parser():
 _PARTICLE_QUOTE_HEADS = ("わって", "よって", "ねって")
 
 
+# 前の文節に付く語で始まる文節の頭（(前の文節の終わり, 付く字)）。第2回の通し（2026-12-24）で、
+# 「病院の/ねやっぱり」「くらいの/間救命センターで」「近寄りが/たいね」「ということの/ための」「言って/たんですけど」と折れた
+_PULL_BACK = (
+    (re.compile(r"[のはがにでもとをらて]$"), re.compile(r"ね(?=　|$|やっぱ|あの|でも|そ[のうれ]|まあ|もう)")),
+    (re.compile(r"の$"), re.compile(r"間(?=[^\u3040-\u309f]|$)|間[にはもで](?![\u3040-\u309f])|ため[のにだで]")),
+    (re.compile(r"[が]$"), re.compile(r"たい(?=ね|よ|雰|人|感)")),
+    (re.compile(r"[てっで]$"), re.compile(r"たん(です(けど(も|ね)?|よね?|ね|か)?|や(けど|で)?)")),
+    (re.compile(r"と$"), re.compile(r"しての?(?!い|る|き|く|は|も)")),
+    (re.compile(r"[なた]$"), re.compile(r"もん(なんです|なんよ|です(ね|よ)?|や(ね|な)?)")),
+)
+
+
+def _pull_back(prev: str, part: str) -> int:
+    """文節 part の頭のうち、前の文節 prev に付ける字数。"""
+    for tail, head in _PULL_BACK:
+        if tail.search(prev):
+            m = head.match(part)
+            if m:
+                return m.end()
+    return 0
+
+
 def _parse(parser, text: str) -> list[str]:
     """BudouX の文節。終助詞＋引用の「って」で始まる文節は、前の文節に付ける。
 
@@ -527,7 +549,11 @@ def _parse(parser, text: str) -> list[str]:
     for part in parser.parse(text):
         if out and part.startswith(_PARTICLE_QUOTE_HEADS) and _script(out[-1][-1]) != "other":
             out[-1] += part
-        else:
+            continue
+        k = _pull_back(out[-1], part) if out else 0
+        if k:
+            out[-1], part = out[-1] + part[:k], part[k:]
+        if part:
             out.append(part)
     words, limit = _keep_words()
     return _keep_whole(out, words, limit)

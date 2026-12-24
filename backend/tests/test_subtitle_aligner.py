@@ -1106,3 +1106,13 @@ def test_読み手は長音と疑問符とかぎかっこを落とさない(tmp_
     assert fr.keep_long("まあー今日は", "まあ今日は") == "まあ今日は"
     good = fr.make_examples(side, {"segments": [{"start": 0.0, "end": 8.0, "text": "救命センターの心臓ですか？\n「スタート」です"}]})
     assert good[0]["approved"] == "救命センターの心臓ですか？"
+
+
+def test_前の語に付く頭の字を_次の行に落とさない():
+    from subtitle_engine import final_reader as fr
+    for text, bad in (("40歳から45歳くらいの間学校の先生として働いてました", "\n間"),
+                      ("駅前の病院のねやっぱり大きな柱はお医者さんの数で", "\nね"),
+                      ("すごくこう近寄りがたいね雰囲気の方が多いんですけど", "\nたい"),
+                      ("いい先生が育っていくということのための段取り役みたいなもんですね", "\nため")):
+        got = "\n".join(fr.lay(text, text))
+        assert bad not in got and got.replace("\n", "").replace("　", "") == text, got
