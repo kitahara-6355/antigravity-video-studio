@@ -1,6 +1,7 @@
 """見せる前の点検（qc_rules）で毎回止まる所のうち、決まりだけで直せる物を先に直す（AI なし・0円）。
 
-- 名前: 台本にある名前の1字違いと、名字の後の下の名前だけが違う物（「さん」「先生」などが続くとき）
+- 名前: 台本にある名前の1字違いと、名字の後の下の名前だけが違う物（「さん」「先生」などが続くとき）。
+  ゲストの勤め先（5字以上）の1字違いと、勤め先のすぐ後ろの役職の聞き違い（「〇〇病院委員長」）も
 - 読めない速さの字幕: 前後の字幕の余っている時間を、合わせて 0.5 秒ずつまで借りる
 - カットの後に残った、字幕の無い1秒に満たない映像: 落として、後ろの字幕の時刻を詰める
 
@@ -17,6 +18,9 @@ SPARE_SEC = 1.0       # 時間を貸す側に残す秒
 BORROW = 0.5
 FAST_MIN = 8          # これより短い字幕は速さを問わない
 AFTER_NAME = r"(?=先生|さん|さま|様|氏|です|でした|と申)"
+
+SOUNDS = {"院長": ("委員長", "医院長", "因長"), "副学長": ("福学長", "副学生"), "学長": ("楽長", "学調"),
+          "館長": ("艦長", "官長"), "会長": ("海長",), "社長": ("車長",)}   # 音が同じか近い、役職の聞き違い
 
 
 def _flat(text: str) -> str:
@@ -36,13 +40,28 @@ def right_name(text: str, name: str, family: str = "") -> str:
     return text
 
 
-def names(segments: list[dict], people: list[tuple[str, str]]) -> list[str]:
-    """字幕の名前を直す（segments を書き換える）。直した所の説明を返す。"""
+def right_title(text: str, title: str) -> str:
+    """「堀川記念病院 院長」のような肩書きの1つを正として、勤め先の1字違いと、その後ろの役職の聞き違いを直す。"""
+    org, *post = title.split()
+    if len(org) < 5:
+        return text
+    text = right_name(text, org)
+    for role in post:
+        plain = role.lstrip("前元現")
+        for wrong in SOUNDS.get(plain, ()):
+            text = re.sub(rf"({re.escape(org)}[\s　]*[前元現]?){wrong}", rf"\g<1>{plain}", text)
+    return text
+
+
+def names(segments: list[dict], people: list[tuple[str, str]], titles: list[str] | None = None) -> list[str]:
+    """字幕の名前と肩書きを直す（segments を書き換える）。直した所の説明を返す。"""
     said = []
     for s in segments:
         new = s["text"]
         for name, family in people:
             new = right_name(new, name, family)
+        for title in titles or []:
+            new = right_title(new, title)
         if new != s["text"]:
             said.append(f"{s['start']:.1f} 秒 {_flat(s['text'])} → {_flat(new)}")
             s["text"] = new

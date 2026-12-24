@@ -1051,6 +1051,10 @@ def test_見せる前に_台本の名前と読めない速さと一瞬の映像�
     assert tidy.right_name("本日は山川太朗先生と", "山川太郎", "山川") == "本日は山川太郎先生と"
     assert tidy.right_name("山川花子さんでした", "山川太郎", "山川") == "山川太郎さんでした"
     assert tidy.right_name("山川先生は、山川太郎先生です", "山川太郎", "山川") == "山川先生は、山川太郎先生です"
+    title = "掘川記念病院 院長"
+    assert tidy.right_title("そして堀川記念病院院長の", title) == "そして掘川記念病院院長の"
+    assert tidy.right_title("ゲストは掘川記念病院委員長の", title) == "ゲストは掘川記念病院院長の"
+    assert tidy.right_title("掘川記念病院理事長と、町の委員長", title) == "掘川記念病院理事長と、町の委員長"
     segs = [{"start": 0.0, "end": 3.0, "text": "ゆっくり話しています"}, {"start": 3.0, "end": 3.9, "text": "あ" * 20},
             {"start": 3.9, "end": 6.0, "text": "そうですね"}]
     assert tidy.pace(segs) == [1]

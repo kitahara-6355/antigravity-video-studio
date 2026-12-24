@@ -336,7 +336,7 @@ def pre(folder: Path, *, reader=None) -> dict:
     tokens = aligner.to_output(aligner.cached_tokens(str(asr)), side.get("ranges") or []) if asr.is_file() else None
     plan = script_of(folder) or {}
     people = [(plan["guest"], plan.get("call") or "")] if plan.get("guest") else []
-    sc, sh, log = prereview.build(side, sheet, reading, answers, tokens, people)
+    sc, sh, log = prereview.build(side, sheet, reading, answers, tokens, people, plan.get("titles"))
     sh["overlay"] = True
     sub_path(folder, "pre").write_text(json.dumps(sc, ensure_ascii=False), encoding="utf-8")
     sub_path(folder, "pre_sheet").write_text(json.dumps(sh, ensure_ascii=False, separators=(",", ":")),
