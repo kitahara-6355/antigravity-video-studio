@@ -972,12 +972,12 @@ class _Models:
         return t.SimpleNamespace(text=a, model_version=model)
 
 
-def _read(tmp_path, answers, **kw):
+def _read(tmp_path, answers, ears=("今日は揮毫を書きますなぜ料理をはじめたのか毎日続けています",), **kw):
     import types as t
 
     from subtitle_engine import final_reader as fr
     m = _Models(answers)
-    got = fr.read(_side(), "raw.mp4", ["今日は揮毫を書きますなぜ料理をはじめたのか毎日続けています"], tmp_path / "控え",
+    got = fr.read(_side(), "raw.mp4", list(ears), tmp_path / "控え",
                   client=t.SimpleNamespace(models=m), sound=lambda *a: b"mp3", sleep=lambda s: None, workers=1,
                   order=["A", "B"], **kw)
     return got, m
@@ -993,6 +993,8 @@ def test_読み手は音と聞き取りを渡し_直した行だけを当てる(
     assert [s["text"].replace("\n", "") for s in new["segments"]] == ["今日は揮毫を書きます", "はい", "なぜ料理をはじめたのか"]
     again, m2 = _read(tmp_path, [])   # 控えがあれば呼ばない
     assert again["edits"] == got["edits"] and m2.calls == []
+    heard, m3 = _read(tmp_path, [], ears=["聞き直して字が変わった聞き取り"])   # 耳だけ変わっても、1日の枠を使い直さない
+    assert heard["edits"] == got["edits"] and m3.calls == []
 
 
 def test_読み手は混んでいれば別のモデルに替え_だめなら案のまま残す(tmp_path):

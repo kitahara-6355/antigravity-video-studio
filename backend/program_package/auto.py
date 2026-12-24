@@ -87,6 +87,8 @@ def _reading(folder: Path, unread_ok: bool = False) -> None:
     if log.get("mended"):
         note(folder, "揮毫", " / ".join(log["mended"]))
     note(folder, "通し読み", f"読み手が {len(log.get('edits') or {})} 枚を直した")
+    if log.get("ear_missing"):
+        note(folder, "聞き残し", f"3つ目の耳が聞けなかった区切りが {log['ear_missing']} つある（声の無い所も数に入る）")
     if left:
         note(folder, "読み残し", f"モデルが混んでいて読めなかったまとまりが {left} つある（機械の案のまま）")
 
@@ -168,6 +170,13 @@ def _voices(folder: Path) -> None:
          + " / ".join(f"{s['start']:.0f} 秒「{s['text']}」".replace("\n", "") for s in more))
 
 
+def _after_lock(folder: Path) -> None:
+    """固定を作った後の手当て。途中で止まっても、印（LOCKING）が残っていれば次に打ったときにここからやり直す。"""
+    _voices(folder)
+    _frames(folder)
+    (folder / LOCKING).unlink(missing_ok=True)
+
+
 def _shorts(folder: Path) -> None:
     """ショートの場面の候補を、選ぶ画面に出せる形で書く。使える場面が足りなければ、作らないことを残す。"""
     from backend.program_package import write_up
@@ -217,6 +226,7 @@ def _chapters(folder: Path) -> None:
 
 
 # 直すか決めるかしないと書き出せない点検のうち、言葉の聞き直しが要る物。止めずに進め、見直す所として並べる
+LOCKING = ".固定の手当て中"   # lock.json を書いてから、声と黒い縁を見終わるまでの印
 SHOW_LATER = {"S10", "S13", "S15", "S26"}   # 長く出る2行・一瞬の字幕・外れた言葉・割れた名前。画面は壊れない
 LATER = {"字幕の時刻", "台本の言葉", "同じ字幕", "書き方の混ざり", "サムネの言葉", "字幕の無い声", "字幕の抜け", "話の運び"}
 EAR_AROUND = 15.0     # 前後の字幕と聞き取りを並べる幅（秒）
@@ -235,7 +245,8 @@ def excuse(folder: Path, checks: set[str] | None = LATER, why: str = "自動: �
         spec["rules_ok"] = [*(spec.get("rules_ok") or []),
                             *({"check": x["check"], "has": x["text"], "why": why} for x in left)]
         path.write_text(json.dumps(spec, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
-        note(folder, "見直す所", " / ".join(f"{x['check']}: {x['text']}" for x in left))
+        rows = [f"{x['check']}: {x['has']}" for x in spec["rules_ok"] if x.get("why") == why]   # 前に残した分も並べる
+        note(folder, "見直す所", " / ".join(dict.fromkeys(rows)))
     return left
 
 
@@ -293,9 +304,9 @@ def advance(folder: Path, step: str, *, out: str, version: str, music: str | Non
     elif step in ("pack", "review"):
         _marks(folder)
     elif step == "lock":
+        (folder / LOCKING).touch()
         kai.lock(folder)
-        _voices(folder)
-        _frames(folder)
+        _after_lock(folder)
     elif step == "chapters":
         kai.chapters_draft(folder)
     elif step == "chapters_fill":
@@ -324,6 +335,8 @@ def go(folder: Path, *, out: str = "", version: str = "v1", music: str | None = 
        unread_ok: bool = False, act: Callable | None = None, say: Callable[[str], None] = print) -> list[str]:
     """進める所まで進む。進んだ段の名前を返す。"""
     done: list[str] = []
+    if (folder / LOCKING).is_file() and (folder / kai.NAMES["lock"]).is_file():
+        _after_lock(folder)
     for _ in range(MAX_STEPS):
         at = kai.next_step(folder, version)
         step = at["step"]

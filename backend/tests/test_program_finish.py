@@ -2062,3 +2062,36 @@ def test_字幕の抜けは_聞き取りの時刻が数秒ずれただけの文�
              {"start": 20.0, "end": 22.0, "text": "絵筆と硯を買いました"}, {"start": 28.0, "end": 30.0, "text": "おわりの話でした"}]
     got = qc_rules.lost_captions(qc_rules.Material(lock={"segments": segs, "estimated": heard, "ranges": [[0, 30]]}))
     assert len(got) == 1 and "絵筆" in got[0]
+
+
+def test_夢を描く_作品を見るは触らず_字を書く_患者を診るだけ直す():
+    from subtitle_engine import tidy
+
+    def after(*rows):
+        segs = [{"start": k, "end": k + 1, "text": x} for k, x in enumerate(rows)]
+        tidy.spelling(segs, [], medical=True)
+        return [s["text"] for s in segs]
+    for keep in ("思い描いていた夢", "将来を描ける", "作品を見ていただいて", "こちらを見てください"):
+        assert after(keep) == [keep]
+    assert after("病院の話でした", "YouTubeを見てくれて")[1] == "YouTubeを見てくれて"
+    assert after("この字を描いてください") == ["この字を書いてください"]
+    assert after("困った時に見てもらい", "たい病院に")[0] == "困った時に診てもらい"
+    assert tidy.right_name("今日は山田太先生です", "山田太郎", "山田") == "今日は山田太郎先生です"
+    assert tidy.right_name("山田太朗先生", "山田太郎", "山田") == "山田太郎先生"
+
+
+def test_auto_は固定の手当ての途中で止まっても_次に打つとやり直す(tmp_path, monkeypatch):
+    from backend.program_package import auto, kai
+    lock, calls = tmp_path / kai.NAMES["lock"], []
+    monkeypatch.setattr(kai, "lock", lambda f: lock.write_text("{}", encoding="utf-8"))
+    monkeypatch.setattr(auto, "_voices", lambda f: calls.append("声") or (_ for _ in ()).throw(OSError("切れた")) if not calls else calls.append("声"))
+    monkeypatch.setattr(auto, "_frames", lambda f: calls.append("縁"))
+    monkeypatch.setattr(kai, "next_step", lambda f, v: {"step": "ending" if lock.is_file() else "lock", "why": "固定", "command": ""})
+    with pytest.raises(OSError, match="切れた"):
+        auto.go(tmp_path, say=lambda x: None)
+    with pytest.raises(auto.Stop):
+        auto.go(tmp_path, say=lambda x: None)
+    assert calls == ["声", "声", "縁"] and not (tmp_path / auto.LOCKING).exists()
+    with pytest.raises(auto.Stop):
+        auto.go(tmp_path, say=lambda x: None)
+    assert len(calls) == 3   # 済んだ固定には、もう手を付けない
