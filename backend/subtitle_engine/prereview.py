@@ -98,6 +98,9 @@ _OPENING = re.compile(r"始まりました|始まります")
 _GREETING = re.compile(r"こんにちは|こんばんは")
 _COUNT = re.compile(r"^[\s　]*([0-9０-９一二三四五]\s*　?){2,}[\s　]*$|よーい|スタート")
 _OK_END = re.compile(r"^(はい[\s　]*)?(オッケー|OK|ＯＫ|カット)(です)?[!！]?$", re.IGNORECASE)
+_STAFF = re.compile(r"これでいい(かな|ですか|でしょうか)|こんな感じ(で|でいい|$)")
+_OK_LINE = re.compile(r"(^|[\s　\n。?？!！])(オッケー|OK|ＯＫ)(です)?[!！。]?$", re.IGNORECASE)
+STAFF_GAP, STAFF_MAX = 1.5, 20.0   # 段取りの確かめのやり取りを、前後の間（秒）で切り出す。これより長ければ候補にしない
 OPENING_SPAN = 0.3   # 頭から全体の 3 割の中でオープニングを探す
 ENDING_SPAN = 0.3    # 終わりから全体の 3 割の中で「オッケーです」を探す
 
@@ -132,6 +135,32 @@ def auto_cuts(segments: list[dict]) -> list[dict]:
     return out
 
 
+def staff_talk(segments: list[dict], ranges: list | None = None) -> list[dict]:
+    """本編の途中の段取りの確かめ（「こんな感じ。これでいいかな？」「オッケー」）をカットの候補にする。
+
+    第2回では、揮毫の用意の 9.6 秒がこれだった。人が切った所のうち、機械が残したのはここだけ（2026-12-24）。
+    話の中の「オッケーって言ったら」は、行の終わりの「オッケー」ではないので拾わない。
+    前後の間は、無音を詰める前の素材の秒（``ranges``）で見る。"""
+    from subtitle_engine import review_sheet
+    at = [(review_sheet.source_time(float(s["start"]), ranges or []), review_sheet.source_time(float(s["end"]), ranges or []))
+          for s in segments]
+    out = []
+    for i, s in enumerate(segments):
+        if not _OK_LINE.search(s["text"].strip()):
+            continue
+        a = b = i
+        while a > 0 and at[a][0] - at[a - 1][1] < STAFF_GAP:
+            a -= 1
+        while b + 1 < len(segments) and at[b + 1][0] - at[b][1] < STAFF_GAP:
+            b += 1
+        if at[b][1] - at[a][0] > STAFF_MAX:
+            continue
+        if any(_STAFF.search(x["text"].replace("\n", "")) for x in segments[a:i + 1]):
+            out.append({"from_i": a, "to_i": b, "rec": "cut", "auto": True,
+                        "why": "本編の途中の、段取りの確かめのやり取り（自動の候補）"})
+    return out
+
+
 def merge_cuts(reading_cuts: list[dict], auto: list[dict]) -> list[dict]:
     """Claude の候補を先に、重ならない自動の候補を後に足す。"""
     out = list(reading_cuts)
@@ -154,7 +183,7 @@ def build(sidecar: dict, sheet: dict, reading: dict, answers: dict, tokens: list
     glossary = reading.get("glossary", [])
     log = {"fix_claude": [], "ok_claude": [], "fix_relisten": [], "ok_relisten": [], "asked": [], "para": [],
            "glossary": [], "punct": [], "split": []}
-    cuts = merge_cuts(reading.get("cuts", []), auto_cuts(segs))
+    cuts = merge_cuts(merge_cuts(reading.get("cuts", []), auto_cuts(segs)), staff_talk(segs, sidecar.get("ranges")))
     cut_rec = set()
     for c in cuts:
         if c.get("rec") == "cut":

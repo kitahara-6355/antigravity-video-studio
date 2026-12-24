@@ -337,32 +337,44 @@ def read(sidecar: dict, material: str | Path, ears: list[str], cache: Path, *, a
     return out
 
 
-def lay(old: str, new: str) -> str:
-    """直した字を画面の形（空白・改行）に戻す。元の空白と改行は、同じ字の並びの所に残す。"""
-    from subtitle_engine.text_formatter import enforce_line_length
+def lay(old: str, new: str) -> list[str]:
+    """直した字を画面の形（1枚2行まで・行は決まりの字数まで）にする。1枚に入らなければ2枚以上に分ける。
+
+    元の空白は、同じ字の並びの所が文節の境目なら残す。改行は元の位置を写さず、文節から選び直す。写すと、字が
+    変わった所で語の途中に入る（第2回で 37 枚が3行以上や「作　業療｜法士」になり、決まりの点検で止まった）。"""
+    from subtitle_engine import text_formatter as tf
     flat = [(c, bare(c) != "") for c in old]
     along = Along("".join(c for c, real in flat if real), new)
-    marks: dict[int, str] = {}
-    k = 0
+    parser = tf._phrase_parser()
+    ends = set(tf._phrase_ends(parser, new)) if parser else set(range(len(new)))
+    spaces, k = set(), 0
     for c, real in flat:
         if real:
             k += 1
-        elif c in "\n 　" and 0 < k:
+        elif c in " 　" and 0 < k:
             j = along.at(k)
-            if 0 < j < len(new):
-                marks[j] = "\n" if c == "\n" or marks.get(j) == "\n" else "　"
-    text = "".join(marks.get(j, "") + c for j, c in enumerate(new))
-    return enforce_line_length(text)
+            if 0 < j < len(new) and j in ends:
+                spaces.add(j)
+    text = "".join(("　" if j in spaces else "") + c for j, c in enumerate(new))
+    caps = tf.split_into_captions(text, tf.get_max_chars_from_template(), tf.get_max_lines_from_template())
+    caps = ["\n".join(x.strip(" 　") for x in c.split("\n")).strip("\n") for c in caps]
+    return [c for c in caps if c] or [text]
 
 
 def apply(sidecar: dict, edits: dict) -> dict:
-    """直しを字幕に当てる。字が空になった行は字幕ごと消す（絵と音は残る）。"""
+    """直しを字幕に当てる。字が空になった行は字幕ごと消す（絵と音は残る）。長くなった行は、時間を字数で割って分ける。"""
     out = []
     for i, s in enumerate(sidecar["segments"]):
         if i in edits:
             if not edits[i]:
                 continue
-            s = dict(s, text=lay(s["text"], edits[i]))
+            parts = lay(s["text"], edits[i])
+            whole, t, span = sum(len(bare(x)) for x in parts) or 1, float(s["start"]), float(s["end"]) - float(s["start"])
+            for n, x in enumerate(parts):
+                end = float(s["end"]) if n == len(parts) - 1 else round(t + span * len(bare(x)) / whole, 3)
+                out.append(dict(s, text=x, start=t, end=end))
+                t = end
+            continue
         out.append(s)
     return dict(sidecar, segments=out)
 

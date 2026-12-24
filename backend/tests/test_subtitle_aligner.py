@@ -1007,7 +1007,21 @@ def test_読み手の直しは_隣の行の文と長すぎる書き足しを弾�
     assert fr.check_edit("あ", "あいうえおかきくけこさしすせそ", []) == "足しすぎ"
     assert fr.check_edit("今日は", "今日は毎日続けています", ["毎日続けています"]) == "隣の行の文"
     assert fr.check_edit("手帳を", "揮毫を", ["次の行"]) == ""
-    assert fr.lay("はい　あの今日は\nいい天気", "今日はいい天気") == "今日は\nいい天気"
+    assert fr.lay("はい　あの今日は\nいい天気", "今日はいい天気") == ["今日はいい天気"]
+
+
+def test_読み手の直しは_決まりの行の形に折り直し_入らなければ字幕を分ける():
+    from subtitle_engine import final_reader as fr
+    from subtitle_engine import text_formatter as tf
+    old = "担当の先生は朝早くから\n準備をしています"
+    new = "担当の先生は朝早くから教室の準備をして道具を机に並べて生徒さんが来るのを楽しみに待っています"
+    parts = fr.lay(old, new)
+    assert len(parts) >= 2 and "".join(parts).replace("\n", "").replace("　", "") == new
+    assert all(len(p.split("\n")) <= 2 and all(tf.display_width(x) <= 18 for x in p.split("\n")) for p in parts)
+    got = fr.apply({"segments": [{"start": 1.0, "end": 9.0, "text": old}]}, {0: new})["segments"]
+    assert [s["text"] for s in got] == parts and (got[0]["start"], got[-1]["end"]) == (1.0, 9.0)
+    assert all(a["end"] == b["start"] and a["start"] < a["end"] for a, b in zip(got, got[1:]))
+    assert fr.lay("はい　今日は", "はい今日も") == ["はい　今日も"]
 
 
 def test_読み手の手本は_切った場面を除き_その回自身の手本を使わない(tmp_path):
