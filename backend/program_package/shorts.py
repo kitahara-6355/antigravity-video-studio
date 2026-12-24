@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -27,6 +28,8 @@ VIDEO_Y = 640  # 対談の絵の上端
 VIDEO_H = 612  # 幅いっぱいのときの絵の高さ
 GOLD_FRAME = (196, 156, 72)
 LILAC = {"light": [214, 178, 196], "deep": [92, 52, 78]}  # 美麗書院の薄紫（収録の壁の色）
+TARGET_LUFS = -14.0  # YouTube の大きさ。1本ごとに一律に上げ下げしてそろえる
+PEAK = 10 ** (-1.5 / 20)  # 音割れ止めの上限（AAC で少しはみ出すので、本編の remix と同じ -1.5 dBFS）
 LEAD, TAIL = 0.25, 0.35  # 字幕の出だしの少し前から、終わりの少し後まで
 
 
@@ -188,6 +191,29 @@ def vertical_plan(spec: dict, raw: Path, parts, pieces, segments: list[dict]) ->
     return vr.plan(raw, pieces, area, speaking, src=(vw, vh))
 
 
+def frame_rate(raw: Path) -> str:
+    """素材のコマ数（"30000/1001" の形）。読めないか、ありえない値なら 30。"""
+    r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=r_frame_rate",
+                        "-of", "csv=p=0", str(raw)], capture_output=True, text=True, check=False)
+    m = re.match(r"(\d+)/(\d+)", r.stdout.strip())
+    if not m or not int(m.group(2)) or not 10 <= int(m.group(1)) / int(m.group(2)) <= 120:
+        return "30"
+    return m.group(0)
+
+
+def level_gain(raw: Path, pieces: list[tuple[float, float]], start: float) -> float:
+    """使う区間の声を TARGET_LUFS にそろえる上げ下げ（dB）。ほとんど無音か、測れないときは 0。"""
+    graph = "".join(f"[0:a]atrim={a:.3f}:{b:.3f},asetpts=PTS-STARTPTS[a{i}];" for i, (a, b) in enumerate(pieces))
+    graph += "".join(f"[a{i}]" for i in range(len(pieces))) + f"concat=n={len(pieces)}:v=0:a=1,ebur128=framelog=quiet[m]"
+    r = subprocess.run(["ffmpeg", "-nostdin", "-hide_banner", "-ss", f"{start:.3f}", "-i", str(raw), "-vn",
+                        "-filter_complex", _shift(graph, start), "-map", "[m]", "-f", "null", "-"],
+                       capture_output=True, text=True, check=False)
+    vals = re.findall(r"I:\s+(-?[0-9.]+) LUFS", r.stderr)
+    if not vals or float(vals[-1]) < -50:
+        return 0.0
+    return max(-20.0, min(20.0, TARGET_LUFS - float(vals[-1])))
+
+
 def render(spec: dict, clip: dict, raw: Path, segments: list[dict], out: Path) -> Path:
     ranges = [(float(a), float(b)) for a, b in json.loads(Path(spec["lock"]).read_text(encoding="utf-8"))["ranges"]]
     parts = [snap(p, segments) for p in clip["parts"]]
@@ -216,14 +242,20 @@ def render(spec: dict, clip: dict, raw: Path, segments: list[dict], out: Path) -
         else:
             picture = (f"[cv]crop={fx2 - fx}:{fy2 - fy}:{fx}:{fy},scale={pw}:{ph}[sv];"
                        f"[1:v][sv]overlay={px}:{py}:shortest=1[bg];")
-        graph = (f"{trims}{joined}concat=n={len(pieces)}:v=1:a=1[cv][ca];{picture}"
-                 f"[bg]ass='{_filter_path(tmp / 'subs.ass')}':fontsdir='{_filter_path(th.FONT_DIR)}'[out]")
-        dst = out / f"{spec['recording']}_{clip['key']}.mp4"
         start = max(0.0, min(a for a, _ in pieces) - 1)  # 区間が時刻の順に並んでいるとは限らない
-        subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", f"{start:.3f}", "-i", str(raw), "-loop", "1",
-                        "-i", str(tmp / "card.png"),
+        gain = level_gain(raw, pieces, start)
+        rate = frame_rate(raw)
+        graph = (f"{trims}{joined}concat=n={len(pieces)}:v=1:a=1[cv][ca];{picture}"
+                 f"[bg]ass='{_filter_path(tmp / 'subs.ass')}':fontsdir='{_filter_path(th.FONT_DIR)}'[out];"
+                 # 4 倍に上げてから上限を掛け、標本の間の山も抑える（remix と同じ）
+                 f"[ca]volume={gain:.2f}dB,aresample=192000,"
+                 f"alimiter=limit={PEAK:.4f}:level=0:attack=5:release=80,aresample=48000[la]")
+        dst = out / f"{spec['recording']}_{clip['key']}.mp4"
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", f"{start:.3f}", "-i", str(raw),
+                        # 板のコマ数を言わないと既定の 25 になり、絵も 25 コマに落ちる
+                        "-loop", "1", "-framerate", rate, "-i", str(tmp / "card.png"),
                         "-filter_complex", _shift(graph, start),
-                        "-map", "[out]", "-map", "[ca]", "-shortest", "-c:v", "libx264", "-crf", "20",
+                        "-map", "[out]", "-map", "[la]", "-shortest", "-r", rate, "-c:v", "libx264", "-crf", "20",
                         "-preset", "medium", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k",
                         "-movflags", "+faststart", str(dst)], check=True)
     return dst
@@ -231,7 +263,6 @@ def render(spec: dict, clip: dict, raw: Path, segments: list[dict], out: Path) -
 
 def _shift(graph: str, start: float) -> str:
     """入力を start 秒から読むので、trim の時刻をその分ずらす。"""
-    import re
     return re.sub(r"(a?trim=)([\d.]+):([\d.]+)",
                   lambda m: f"{m.group(1)}{float(m.group(2)) - start:.3f}:{float(m.group(3)) - start:.3f}", graph)
 
