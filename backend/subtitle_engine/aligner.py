@@ -232,6 +232,40 @@ def tokens_for(media: str) -> list[tuple[str, float]] | None:
         return None
 
 
+# 認識の字の並びを文字起こしの区間にするとき: これだけ間が空けば別の区間、これより長くなれば一番空いた所で分ける
+SEGMENT_GAP_SEC = 0.6
+SEGMENT_MAX_CHARS = 40
+
+
+def segments_from_tokens(tokens) -> list[dict]:
+    """認識の字と時刻から、文字起こしの区間（start・end・text）を作る。
+
+    主の Gemini が使えないとき（枠切れ・止まっているとき）に、手元の音声認識だけで起こすための形。
+    句読点は無いので、声の切れ目で分ける。"""
+    runs: list[list[tuple[str, float]]] = []
+    for ch, t in tokens:
+        if runs and float(t) - runs[-1][-1][1] < SEGMENT_GAP_SEC:
+            runs[-1].append((ch, float(t)))
+        else:
+            runs.append([(ch, float(t))])
+
+    def split(run):
+        if len(run) <= SEGMENT_MAX_CHARS:
+            return [run]
+        inside = range(SEGMENT_MAX_CHARS // 4, len(run) - SEGMENT_MAX_CHARS // 4)
+        k = max(inside, key=lambda i: run[i][1] - run[i - 1][1])
+        return [*split(run[:k]), *split(run[k:])]
+
+    pieces = [p for run in runs for p in split(run)]
+    out = []
+    for i, p in enumerate(pieces):
+        end = p[-1][1] + 0.3
+        if i + 1 < len(pieces):
+            end = min(end, pieces[i + 1][0][1])
+        out.append({"start": round(p[0][1], 3), "end": round(end, 3), "text": "".join(c for c, _ in p)})
+    return out
+
+
 def _lagged(tokens) -> list[tuple[str, float]]:
     """キャッシュは認識の時刻のまま持ち、使うときに声の立ち上がりへずらす。"""
     return [(c, round(float(t) + LAG_SEC, 3)) for c, t in tokens]

@@ -1645,3 +1645,81 @@ def test_字幕のずれを測れなければ合格にしない(tmp_path, monkey
     assert not fin.sync_check(spec)["ok"]
     monkeypatch.setattr(qc_rules, "onset_lags", lambda m: [(0.0, 0.02), (50.0, None)])
     assert fin.sync_check(spec)["ok"]
+
+
+# --- 書き出しを重ねない・説明の決まったテロップを自動で置く（2026-12-24） ------------------------------
+
+
+def test_同じ回の書き出しは1つだけで_終われば次が始められる(tmp_path):
+    """止めた書き出しの ffmpeg が裏に残り、やり直しと同じファイルに2つが書いて壊れた（12-23）。"""
+    pytest.importorskip("fcntl")
+    from backend.program_package import kai
+    f = tmp_path / "ep3"
+    with kai.alone(f), pytest.raises(kai.KaiError, match="別の所で書き出し中"), kai.alone(f):
+        pass
+    with kai.alone(f):
+        pass
+
+
+def test_裏に残った_ffmpeg_が同じ回を扱っていれば始めない(tmp_path, monkeypatch):
+    from backend.program_package import kai
+    f = tmp_path / "ep3"
+    f.mkdir()
+    proc = tmp_path / "proc"
+    for pid, args in (("11", ["/usr/bin/ffmpeg", "-i", f"{f.resolve()}/raw.mp4", f"{f.resolve()}/body.mp4"]),
+                      ("12", ["ffmpeg", "-i", f"{f.resolve()}4/raw.mp4"]), ("13", ["python", f"{f.resolve()}/x"])):
+        (proc / pid).mkdir(parents=True)
+        (proc / pid / "cmdline").write_bytes("\0".join(args).encode())
+    assert kai.left_behind(f, proc) == [11]
+    monkeypatch.setattr(kai, "left_behind", lambda folder: [11])
+    with pytest.raises(kai.KaiError, match="番号 11"), kai.alone(f):
+        pass
+
+
+def _spoken(*rows):
+    return {"segments": [{"start": a, "end": a + 2.0, "text": t} for a, t in [*rows, (900.0, "ありがとうございました")]]}
+
+
+def test_説明の決まっている言葉は字幕で最初に出る所にテロップを置く():
+    from backend.program_package import telops
+    terms = [{"head": "文房四宝", "body": "4つの道具"}, {"head": "リハビリの専門職", "body": "三つの仕事", "heard": ["理学療法士"],
+                                                       "seconds": 7.5}, {"head": "出ない言葉", "body": "x"}]
+    lock = _spoken((30.0, "文房四宝の話です"), (100.0, "文房四宝という\n言葉"), (200.0, "理学療法士の方"), (210.0, "青嵐という字"),
+                 (300.0, "青嵐です"))
+    got, left = telops.ready(lock, [{"head": "青嵐", "body": "初夏の風", "source": "https://example.com"},
+                                    {"head": "無い言葉", "body": "x", "source": "辞書"}, {"head": "確かめていない", "body": "x"}], terms)
+    assert [(t["at"], t["head"]) for t in got] == [(99.8, "文房四宝"), (199.8, "リハビリの専門職")]
+    assert got[1]["seconds"] == 7.5 and "seconds" not in got[0]
+    assert [x.split(":")[0] for x in left] == ["無い言葉", "確かめていない", "青嵐"]  # 出どころの無い説明は使わない・30秒より近い
+
+
+def test_用語集には人が_OK_した説明だけがある():
+    from backend.program_package import telops
+    for t in telops.glossary():
+        assert t["head"] and t["body"] and t["from"].startswith("第") and "先生" not in t["body"]
+
+
+def test_run_は通し読みのテロップの下書きを入れて止まらない(tmp_path, monkeypatch):
+    from backend.program_package import kai, vision
+    f = _kai_folder(tmp_path)
+    _no_heads(monkeypatch)
+    spec = json.loads((f / "episode.json").read_text(encoding="utf-8"))
+    del spec["telops_none"]
+    (f / "episode.json").write_text(json.dumps(spec, ensure_ascii=False), encoding="utf-8")
+    (f / "字幕").mkdir()
+    (f / "字幕" / "通し読み.json").write_text(json.dumps({"telops": [
+        {"head": "青空", "body": "作品の名前", "source": "本人の言葉"}]}, ensure_ascii=False), encoding="utf-8")
+    kai.run(f, "v1", None, burn=lambda lock, raw, out: Path(out).write_bytes(b"b"),
+            scan=lambda video, progress=False: {"version": vision.MAP_VERSION, "video": "body.mp4", "fps": 2.0, "frames": []},
+            finish=lambda spec, out, version, **kw: {"checks": []})
+    spec = json.loads((f / "episode.json").read_text(encoding="utf-8"))
+    assert [t["head"] for t in spec["telops"]] == ["青空"] and spec["auto"]["テロップ"] == "青空"
+
+
+def test_peek_は場面ごとの絵の枠の直しも前後だけの秒に直して掛ける():
+    from backend.program_package import peek
+    pic = [{"from": 0, "to": 18.9, "fade": 1.0, "crop": [0, 0, 640, 360], "place": [0, 0, 1280, 720]}]
+    assert peek.picture_at(pic, 30.0, 40.0) == []
+    a = peek.picture_at(pic, 10.0, 30.0)[0]
+    assert (a["from"], round(a["to"], 1), a["fade"]) == (0.0, 8.9, 1.0)
+    assert peek.picture_at(pic, 0.0, 10.0)[0]["fade"] == 0  # 溶け替わりは範囲の外

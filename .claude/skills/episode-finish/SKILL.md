@@ -28,6 +28,7 @@ python -m backend.program_package.kai pack 回のフォルダ --parent <40_完�
 python -m backend.program_package.kai lock 回のフォルダ    # 確認の画面の印（字幕/確認の印.json）を 字幕/仕上げた.subtitles.json に当てて固定（書き出し直しなし）
 python -m backend.program_package.kai chapters 回のフォルダ   # チャプター案（大切にしている言葉・座右の銘・揮毫の秒は字幕から。話題の章を足して chapters.txt に）
 python -m backend.program_package.kai telops 回のフォルダ --take "剣閃=映画の題字に使われた\n筆文字のフォント"   # テロップを候補から決める（要らなければ --none "理由"）
+# ↑ 用語集（backend/config/telop_glossary.json・人が OK した説明）の言葉と、字幕/通し読み.json の telops（[{head, body, source}]。source は確かめた先）は run が自動で置く
 python -m backend.program_package.kai fix 回のフォルダ --at 792 --from 手帳 --to 揮毫 --by 北原 --evidence "12-17 チャット"   # 字幕の直し（次の run が焼き直す）
 python -m backend.program_package.kai peek 回のフォルダ      # 直した所の前後だけを 360p で作る（左が前の版・右が今。全編は作らない。--list なら一覧だけ・数秒）
 python -m backend.program_package.kai thumbs 回のフォルダ    # サムネの候補（枠とコマは地図から。選んだ1枚を サムネ.png に）
@@ -39,10 +40,14 @@ python -m backend.program_package.kai package 回のフォルダ --main-at 2027-
 |---|---|
 | `raw.mp4`（edit_job の join が同じ中身の素材を音で除いてつなぐ）・`lock.json`・`chapters.txt` | 名前のポップの秒（名前を呼び終えた後の二人の画）・置き場（頭を避ける）・黒い縁と章の見出しの左右・色紙の切り出し |
 | `台本.txt`（あれば。ゲストの名前・肩書き・揮毫の言葉を写す。字幕に無い台本の言葉を知らせる） | OP の名場面3つ（つかみ→書いている所→見せる所） |
-| `直した/`（美麗さんが直した部分。あれば） | テロップの候補（人が `telops` に移すか、`telops_none` に理由を書くまで確認用を作らない） |
+| `直した/`（美麗さんが直した部分。あれば） | テロップ（用語集と通し読みの下書きは自動。どちらにも無ければ、候補を人が `telops` に移すか `telops_none` に理由を書くまで確認用を作らない） |
 | `episode.json` の `thumb_text`（サムネの字 tag・line1・line2） | サムネの左右のコマと切り抜き枠（頭が全部入り、相手の側と黒い縁に入らない）・候補の一覧と組んだ3枚（`サムネ候補/`） |
 | `サムネ.png`（決めたサムネ）・`solo/render/投稿用/`（ショートの一式。あれば） | 公開用/ の一式（`<収録ID>_<版>_投稿用.mp4`・貼り付け用・ショート・サムネ）と `投稿の表.md`（ショートは公開の 14 日後までに出し切る並び） |
 | `episode.json` の `post`（題・要約・紹介。概要欄の回の所） | 概要欄の貼り付け用 `out/本編_貼り付け用.txt`（番組の型・チャプター・曲のクレジット・プレゼント） |
+
+直した後の書き出しは、変わった所だけを作り直す（`backend/render_parts.py`・2026-12-24）。本編は素材の 20 秒ごとの小分け
+（`body.parts/`・`out/_飾りまで/parts/`）で残り、字幕やテロップを直すと掛かる小分けだけを作ってつなぐ。小分けは消さない
+（消しても作り直せるが、また全編の時間がかかる）。同じ回の `run` は1つだけ。途中で止めても次は続きから。
 
 書き出す前に止める物: 声の大きさが品質の表の線（program_quality.json の loudness_lufs）の外、色紙の切り出しの端に背景・縁の線・指（線は内へ詰めて直す。直らなければ人に返す）、置き場や秒を決められない飾り。
 門（頭・黒い縁・名前の秒・揮毫・字幕のずれ・色紙の端・第1回と照らす・テロップ・直した部分・品質）を全部通ったときだけ、確認用を作る。

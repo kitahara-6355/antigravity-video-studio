@@ -140,10 +140,18 @@ def windows(items: list[dict]) -> list[dict]:
     return out
 
 
+def picture_at(picture: list[dict], start: float, end: float) -> list[dict]:
+    """場面ごとの絵の枠の直しのうち、start〜end 秒に掛かる物を、その始まりからの秒にして返す。"""
+    return [{**p, "from": max(0.0, float(p["from"]) - start), "to": min(float(p["to"]), end) - start,
+             "fade": p.get("fade", 0) if float(p["to"]) + float(p.get("fade", 0)) <= end else 0}
+            for p in picture if float(p["to"]) > start and float(p["from"]) < end]
+
+
 def clip(spec: dict, lock: dict, start: float, end: float, out: Path) -> Path:
     """本編の start〜end だけを、素材から切り、字幕を焼き、飾りを重ねて 360p にする（全編と同じ組み方）。"""
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     import smart_cut_engine as sce
+    from subtitle_engine import edit_lock
     from video_editor_engine import video_editor
     ep.use_frame(spec)
     ps = pieces(start, end, lock["ranges"])
@@ -164,7 +172,10 @@ def clip(spec: dict, lock: dict, start: float, end: float, out: Path) -> Path:
         subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", *inputs, "-filter_complex", ";".join(g), "-map", "[v]",
                         "-map", "[a]", "-c:v", "libx264", "-preset", "veryfast", "-crf", "16", "-c:a", "aac",
                         str(tmp / "cut.mp4")], check=True)
-        if sce._burn_subtitles_ffmpeg(str(tmp / "cut.mp4"), segs, str(tmp / "body.mp4"), video_editor.ffmpeg) is not True:
+        picture = picture_at(lock.get("picture") or [], start, end)
+        extra = {"picture_vf": edit_lock.picture_filter(picture)} if picture else {}
+        if sce._burn_subtitles_ffmpeg(str(tmp / "cut.mp4"), segs, str(tmp / "body.mp4"), video_editor.ffmpeg,
+                                      **extra) is not True:
             raise RuntimeError("字幕を焼けませんでした（ffmpeg）")
         cards = ep.body_cards(spec, body)
         for k in cards:

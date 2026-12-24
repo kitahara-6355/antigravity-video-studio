@@ -1,0 +1,68 @@
+{
+  "episodes": [
+    {
+      "episode": 1,
+      "recorded_on": "2025-09-22",
+      "effort": {
+        "captions": 696,
+        "changed": 389,
+        "chars": 1522,
+        "text_length": 11388,
+        "per_100": 55.9,
+        "cut_captions": 1,
+        "note": "機械だけで起こして直した案（2026-10-20 の作り直し）と、公開した v72 の固定"
+      },
+      "effort_machine": {
+        "captions": 696,
+        "changed": 389,
+        "chars": 1522,
+        "text_length": 11388,
+        "per_100": 55.9,
+        "cut_captions": 1
+      },
+      "transcription": {
+        "captions": 753,
+        "flagged": 185,
+        "per_100": 24.6,
+        "engine": "gemini",
+        "models": [
+          "gemini-3.5-flash-lite",
+          "gemini-3.6-flash"
+        ],
+        "second_listener": "sherpa-onnx-zipformer-ja-reazonspeech-2024-08-01"
+      }
+    },
+    {
+      "episode": 2,
+      "recorded_on": "2025-10-20",
+      "effort": {
+        "captions": 330,
+        "changed": 149,
+        "chars": 718,
+        "text_length": 5006,
+        "per_100": 45.2,
+        "cut_captions": 91,
+        "note": "Claude の通し読みの後に人へ見せた案（2026-12-08）と、v7 の固定。承認した字幕には、人の指摘を受けて AI が照らし直した分も入る"
+      },
+      "effort_machine": {
+        "captions": 330,
+        "changed": 178,
+        "chars": 880,
+        "text_length": 5006,
+        "per_100": 53.9,
+        "cut_captions": 89
+      },
+      "transcription": {
+        "captions": 418,
+        "flagged": 110,
+        "per_100": 26.3,
+        "engine": "gemini",
+        "models": [
+          "gemini-3.5-flash-lite",
+          "gemini-3.6-flash"
+        ],
+        "second_listener": "sherpa-onnx-zipformer-ja-reazonspeech-2024-08-01"
+      }
+    }
+  ]
+}

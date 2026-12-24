@@ -161,7 +161,7 @@ def trim_silence_and_srt(
     a_select = "+".join(f"between(t,{start:.3f},{end:.3f})" for start, end in keep_ranges)
 
     # タイムスタンプ再構築
-    vf = f"select='{v_select}',setpts=N/FRAME_RATE/TB"
+    vf = f"select='{v_select}',setpts=round(N/FRAME_RATE/TB)"
     af = f"aselect='{a_select}',asetpts=N/SR/TB"
 
     cmd = [

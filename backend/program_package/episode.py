@@ -29,6 +29,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw
 
+from backend import render_parts as rp
 from backend.program_package import chapters as ch
 from backend.program_package import opening as opening_mod
 from backend.program_package import thumbnail as th
@@ -290,15 +291,19 @@ def build(spec: dict, out: Path, cards_only: bool = False) -> Path:
         for k, im in cards.items():
             im.save(tmp / f"{k}.png")
         spec = {**spec, "_theme": theme, "_inserts": _inserts(spec, src, tmp)}
-        graph, inputs = _graph(spec, body, dur, tmp)
         music = (program_of(spec) or {}).get("music") or {}
         # 仮の曲を入れた版は公開に使わない。名前で分かるようにする
         tag = "_仮曲入り" if music.get("provisional") else ""
         dst = out / f"{spec['recording']}_{spec['version']}{tag}.mp4"
-        subprocess.run(["ffmpeg", "-v", "error", "-y", *inputs, "-filter_complex", graph,
-                        "-map", "[v]", "-map", "[a]", "-c:v", "libx264", "-crf", "20", "-preset", "medium",
-                        "-pix_fmt", "yuv420p", "-r", "30", "-c:a", "aac", "-b:a", "160k", "-ar", "48000",
-                        "-movflags", "+faststart", str(dst)], check=True)
+        try:
+            done = _by_parts(spec, body, tmp, dst)
+        except (rp.PartsError, OSError, subprocess.SubprocessError) as err:
+            print(f"  小分けで作れなかったので全編を作る: {err}", flush=True)
+            done = False
+        if not done:
+            graph, inputs = _graph(spec, body, dur, tmp)
+            subprocess.run(["ffmpeg", "-v", "error", "-y", *inputs, "-filter_complex", graph, "-map", "[v]", "-map", "[a]",
+                            *ENCODE, *SOUND, "-movflags", "+faststart", str(dst)], check=True)
     chapters = shifted_chapters(spec, op)
     total = op + dur + notice_seconds(spec) + spec["ending"]["seconds"]
     bad = ch.problems(chapters, total)
@@ -365,82 +370,177 @@ def decorations(spec: dict, body, tmp: Path) -> list[tuple[Path, float, float]]:
     return shows + [(Path(png), at, sec) for png, at, sec in spec.get("_inserts", [])]
 
 
-def _graph(spec: dict, body, dur: float, tmp: Path) -> tuple[str, list[str]]:
-    o, e = spec["opening"], spec["ending"]
-    src = spec["source"]
-    inputs = ["-i", src, "-loop", "1", "-framerate", "30", "-t", str(o["title_seconds"]), "-i", str(tmp / "title.png"),
-              "-loop", "1", "-framerate", "30", "-t", str(e["seconds"]), "-i", str(tmp / "ending.png")]
-    g = []
-    n_in = 3
+# 絵の RGB は bt709 で映像にし、出来上がりにも同じ印を付ける。場面ごとに別々に書き出してつなぐので、
+# 任せると本編と ED で色の変え方と印が違う（小分けの形がそろわずつなげなかった・2026-12-24）
+STILL = "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p"
+TAGS = "setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709"
+
+
+class _Sources:
+    """ffmpeg の入力の並び。足すと番号を返す。"""
+
+    def __init__(self) -> None:
+        self.args: list[str] = []
+        self.n = 0
+
+    def add(self, *args: str) -> int:
+        self.args += args
+        self.n += 1
+        return self.n - 1
+
+    def still(self, png: Path | str, sec: str) -> int:
+        return self.add("-loop", "1", "-framerate", "30", "-t", sec, "-i", str(png))
+
+
+def _opening(spec: dict, tmp: Path, g: list[str], src: _Sources) -> tuple[str, str, float]:
+    """本編より前（番組 OP → 今回の名場面 → タイトル）。"""
+    o = spec["opening"]
 
     def cut(path: str, a: float, b: float, tag: str) -> tuple[str, str, float]:
         # 場面ごとに別の入力として読む（本編と同じ入力から切ると、そこまでの本編のコマを
         # 全部メモリに溜めてしまい、42分の本編では落ちる）
-        nonlocal n_in
-        inputs.extend(["-ss", f"{a:.3f}", "-t", f"{b - a:.3f}", "-i", path])
-        g.append(f"[{n_in}:v]setpts=PTS-STARTPTS,fps=30,format=yuv420p,scale={W}:{H}[{tag}v];"
-                 f"[{n_in}:a]asetpts=PTS-STARTPTS,aformat=sample_rates=48000:channel_layouts=stereo[{tag}a]")
-        n_in += 1
+        n = src.add("-ss", f"{a:.3f}", "-t", f"{b - a:.3f}", "-i", path)
+        g.append(f"[{n}:v]setpts=PTS-STARTPTS,fps=30,format=yuv420p,scale={W}:{H}[{tag}v];"
+                 f"[{n}:a]asetpts=PTS-STARTPTS,aformat=sample_rates=48000:channel_layouts=stereo[{tag}a]")
         return f"{tag}v", f"{tag}a", b - a
 
-    def still(png: Path, sec: float, tag: str) -> tuple[str, str, float]:
-        nonlocal n_in
-        inputs.extend(["-loop", "1", "-framerate", "30", "-t", f"{sec}", "-i", str(png)])
-        g.append(f"[{n_in}:v]format=yuv420p,fps=30[{tag}v];anullsrc=r=48000:cl=stereo,atrim=0:{sec}[{tag}a]")
-        n_in += 1
-        return f"{tag}v", f"{tag}a", sec
-
     # 今回の名場面 → タイトル
-    clips = [cut(src, a, b, f"o{i}") for i, (a, b) in enumerate(o["cuts"])]
-    g.append(f"[1:v]format=yuv420p,fps=30[tv];anullsrc=r=48000:cl=stereo,atrim=0:{o['title_seconds']}[ta]")
-    op_v, op_a, op_l = _chain(g, [*clips, ("tv", "ta", o["title_seconds"])], "x")
+    clips = [cut(spec["source"], a, b, f"o{i}") for i, (a, b) in enumerate(o["cuts"])]
+    n = src.still(tmp / "title.png", str(o["title_seconds"]))
+    g.append(f"[{n}:v]{STILL},fps=30[tv];anullsrc=r=48000:cl=stereo,atrim=0:{o['title_seconds']}[ta]")
+    op = _chain(g, [*clips, ("tv", "ta", o["title_seconds"])], "x")
     # 番組 OP（どの回でも同じ）。資産の mp4（曲入り）をそのまま頭に付ける。資産が無ければここで作る
     p = program_of(spec)
-    if p:
-        asset = spec.get("program_asset")
-        if asset:
-            seq = Path(asset)
-        else:
-            seq = tmp / "program.mp4"
-            opening_mod.render(p, seq, "横")
-        pl = opening_mod.length(p)
-        inputs.extend(["-i", str(seq)])
-        g.append(f"[{n_in}:v]fps=30,format=yuv420p,scale={W}:{H}[pv];"
-                 f"[{n_in}:a]aformat=sample_rates=48000:channel_layouts=stereo[pa]")
-        n_in += 1
-        op_v, op_a, op_l = _chain(g, [("pv", "pa", pl), (op_v, op_a, op_l)], "z")
-    # 本編: 章の見出し・テロップ・名前のポップを、時刻の所でふわっと出して消す
-    g.append("[0:v]fps=30,format=yuv420p[m0]")
-    m = "m0"
-    shows = decorations(spec, body, tmp)
+    if not p:
+        return op
+    asset = spec.get("program_asset")
+    if asset:
+        seq = Path(asset)
+    else:
+        seq = tmp / "program.mp4"
+        opening_mod.render(p, seq, "横")
+    n = src.add("-i", str(seq))
+    g.append(f"[{n}:v]fps=30,format=yuv420p,scale={W}:{H}[pv];"
+             f"[{n}:a]aformat=sample_rates=48000:channel_layouts=stereo[pa]")
+    return _chain(g, [("pv", "pa", opening_mod.length(p)), op], "z")
+
+
+def _decorated(shows: list[tuple[Path, float, float]], base: str, g: list[str], src: _Sources) -> str:
+    """本編: 章の見出し・テロップ・名前のポップを、時刻の所でふわっと出して消す。"""
+    m = base
     for k, (png, at, sec) in enumerate(shows):
-        inputs += ["-loop", "1", "-framerate", "30", "-t", f"{sec:.2f}", "-i", str(png)]
-        g.append(f"[{n_in}:v]format=rgba,fade=in:st=0:d={FADE}:alpha=1,fade=out:st={sec - FADE:.2f}:d={FADE}:alpha=1,"
+        n = src.still(png, f"{sec:.2f}")
+        g.append(f"[{n}:v]format=rgba,fade=in:st=0:d={FADE}:alpha=1,fade=out:st={sec - FADE:.2f}:d={FADE}:alpha=1,"
                  f"setpts=PTS+{at:.3f}/TB[s{k}];[{m}][s{k}]overlay=0:0:eof_action=pass[m{k + 1}]")
         m = f"m{k + 1}"
-        n_in += 1
-    g.append(f"[2:v]format=yuv420p,fps=30,fade=in:st=0:d={FADE}[ev];"
-             f"anullsrc=r=48000:cl=stereo,atrim=0:{e['seconds']}[ea]")
-    segs = f"[{op_v}][{op_a}][{m}][0:a]"
+    return m
+
+
+def _closing(spec: dict, tmp: Path, g: list[str], src: _Sources) -> list[tuple[str, str]]:
+    """本編の後（お知らせ・ED）。"""
+    e, out = spec["ending"], []
     if spec.get("notice"):  # 本編の後、ED の前（v70）。曲は remix が ED の曲として敷く
-        nv, na, _ = still(tmp / "notice.png", notice_seconds(spec), "n")
-        g.append(f"[{nv}]fade=in:st=0:d={FADE}[nvf]")
-        segs += f"[nvf][{na}]"
-    segs += "[ev][ea]"
+        sec = notice_seconds(spec)
+        n = src.still(tmp / "notice.png", f"{sec}")
+        g.append(f"[{n}:v]{STILL},fps=30,fade=in:st=0:d={FADE}[nv];anullsrc=r=48000:cl=stereo,atrim=0:{sec}[na]")
+        out.append(("nv", "na"))
+    n = src.still(tmp / "ending.png", str(e["seconds"]))
+    g.append(f"[{n}:v]{STILL},fps=30,fade=in:st=0:d={FADE}[ev];"
+             f"anullsrc=r=48000:cl=stereo,atrim=0:{e['seconds']}[ea]")
+    return [*out, ("ev", "ea")]
+
+
+def _up(spec: dict) -> str:
+    """最後に書き出しの大きさへ上げる式（同じ大きさなら空）。"""
     w, h = out_size(spec)
-    tail = f",scale={w}:{h}:flags=lanczos,setsar=1" if (w, h) != (W, H) else ""
-    img = e.get("image")
-    if tail and img:
-        # ED の下絵（endscreen・1920x1080）は、上げた後に元の大きさのまま重ね直す。縮めて上げると字が甘くなる
-        # （第1回 v67〜v72 と同じ。2026-12-11 #124 の upscale をここへ入れた）
-        st = op_l + dur + notice_seconds(spec)
-        inputs += ["-loop", "1", "-framerate", "30", "-t", f"{e['seconds']}", "-i", str(img)]
-        g.append(f"{segs}concat=n={4 if spec.get("notice") else 3}:v=1:a=1[vc][a];[vc]null{tail}[vu];"
-                 f"[{n_in}:v]scale={w}:{h},format=rgba,fade=in:st=0:d={FADE}:alpha=1,setpts=PTS+{st:.3f}/TB[ed];"
-                 f"[vu][ed]overlay=0:0:eof_action=pass,format=yuv420p[v]")
-        return ";".join(g), inputs
-    g.append(f"{segs}concat=n={4 if spec.get("notice") else 3}:v=1:a=1[vc][a];[vc]null{tail}[v]")
-    return ";".join(g), inputs
+    return f"scale={w}:{h}:flags=lanczos,setsar=1" if (w, h) != (W, H) else ""
+
+
+def _raise(spec: dict, clips: list[tuple[str, str]], ed_at: float | None, g: list[str], src: _Sources) -> None:
+    """場面を順につなぎ、書き出しの大きさに上げて [v][a] にする。ed_at は ED の始まる秒（ED を含まなければ None）。"""
+    segs = "".join(f"[{v}][{a}]" for v, a in clips)
+    g.append(f"{segs}concat=n={len(clips)}:v=1:a=1[vc][a]")
+    up, img = _up(spec), spec["ending"].get("image")
+    if not (up and img) or ed_at is None:
+        g.append(f"[vc]{up + ',' if up else ''}{TAGS}[v]")
+        return
+    # ED の下絵（endscreen・1920x1080）は、上げた後に元の大きさのまま重ね直す。縮めて上げると字が甘くなる
+    # （第1回 v67〜v72 と同じ。2026-12-11 #124 の upscale をここへ入れた）
+    w, h = out_size(spec)
+    n = src.still(img, f"{spec['ending']['seconds']}")
+    g.append(f"[vc]{up}[vu];[{n}:v]scale={w}:{h},format=rgba,fade=in:st=0:d={FADE}:alpha=1,setpts=PTS+{ed_at:.3f}/TB[ed];"
+             f"[vu][ed]overlay=0:0:eof_action=pass,format=yuv420p,{TAGS}[v]")
+
+
+def _graph(spec: dict, body, dur: float, tmp: Path) -> tuple[str, list[str]]:
+    g, src = [], _Sources()
+    main_in = src.add("-i", spec["source"])
+    op_v, op_a, op_l = _opening(spec, tmp, g, src)
+    g.append(f"[{main_in}:v]fps=30,format=yuv420p[m0]")
+    m = _decorated(decorations(spec, body, tmp), "m0", g, src)
+    clips = [(op_v, op_a), (m, f"{main_in}:a"), *_closing(spec, tmp, g, src)]
+    _raise(spec, clips, op_l + dur + notice_seconds(spec), g, src)
+    return ";".join(g), src.args
+
+
+ENCODE = ["-c:v", "libx264", "-crf", "20", "-preset", "medium", "-pix_fmt", "yuv420p", "-r", "30"]
+SOUND = ["-c:a", "aac", "-b:a", "160k", "-ar", "48000"]
+
+
+def _by_parts(spec: dict, body, tmp: Path, dst: Path) -> bool:
+    """本編が小分け（render_parts）でできていれば、飾りの掛かり方が変わった小分けだけを作り直してつなぐ。
+
+    OP・お知らせ・ED は短いので毎回作る。小分けの控えが無い本編（人から受け取った完成版など）は False。"""
+    rows = rp.parts_of(Path(spec["source"]))
+    if not rows:
+        return False
+    store = dst.parent / "parts"
+    up = _up(spec)
+    shows = decorations(spec, body, tmp)
+    ink = {png: rp.file_key(png) for png, _, _ in shows}
+
+    def over(p: rp.Part) -> list[tuple[Path, float, float]]:
+        return [s for s in shows if s[1] * rp.FPS < p.end and (s[1] + s[2]) * rp.FPS > p.at]
+
+    def args(p: rp.Part, file: Path) -> list[str]:
+        g, src = [], _Sources()
+        n = src.add("-i", str(file))
+        g.append(f"[{n}:v]setpts=round(PTS+{p.at / rp.FPS:.6f}/TB),fps=30,format=yuv420p[m0]")  # 飾りの秒は本編の秒のまま
+        m = _decorated(over(p), "m0", g, src)
+        g.append(f"[{m}]{up + ',' if up else ''}{TAGS},setpts=round(N/30/TB)[v]")
+        return [*src.args, "-filter_complex", ";".join(g), "-map", "[v]", *ENCODE]
+
+    def side(name: str, clips, ed_at: float | None, g: list[str], src: _Sources) -> tuple[Path, Path, int]:
+        """本編の前と後ろ。映像は小分けと同じ形、音は圧縮しないで置く。"""
+        _raise(spec, clips, ed_at, g, src)
+        v, a = tmp / f"{name}.mp4", tmp / f"{name}.wav"
+        rp.ffmpeg([*src.args, "-filter_complex", ";".join(g), "-map", "[v]", *ENCODE, "-video_track_timescale",
+                   str(rp.TIMESCALE), str(v), "-map", "[a]", "-c:a", "pcm_s16le", str(a)])
+        return v, a, len(rp.frame_times(v))
+
+    keys = [rp.key(stage="decorate", part=k, n=p.n, up=up, tags=TAGS, encode=ENCODE, shows=[
+        [ink[png], round(at * rp.FPS) - p.at, sec] for png, at, sec in over(p)]) for p, k, _ in rows]
+    files, made = rp.make(store, [(k, p.n, lambda p=p, f=f: args(p, f))
+                                  for k, (p, _, f) in zip(keys, rows, strict=True)])
+    g, src = [], _Sources()
+    op_v, op_a, op_l = _opening(spec, tmp, g, src)
+    head = side("head", [(op_v, op_a)], None, g, src)
+    g, src = [], _Sources()
+    tail = side("tail", _closing(spec, tmp, g, src), notice_seconds(spec), g, src)
+    if abs(head[2] / rp.FPS - op_l) > 1.5 / rp.FPS:
+        raise rp.PartsError(f"OP の長さが違います（{head[2]} コマ・決めた長さ {op_l:.3f} 秒）")
+    mid = sum(p.n for p, _, _ in rows)
+    lengths = [head[2], mid, tail[2]]
+    # 音は場面ごとに映像のコマの数ちょうどにそろえてからつなぐ
+    fit = ";".join(f"[{i}:a]aformat=sample_rates=48000:channel_layouts=stereo,apad,atrim=end_sample={n * 48000 // rp.FPS}[a{i}]"
+                   for i, n in enumerate(lengths))
+    sound = tmp / "sound.m4a"
+    rp.ffmpeg(["-i", str(head[1]), "-vn", "-i", spec["source"], "-i", str(tail[1]), "-filter_complex",
+               f"{fit};[a0][a1][a2]concat=n=3:v=0:a=1[a]", "-map", "[a]", *SOUND, str(sound)])
+    rp.join([head[0], *files, tail[0]], sum(lengths), sound, dst)
+    rp.record(dst, store, [p for p, _, _ in rows], keys)
+    print(f"  飾りの小分け {len(rows)} のうち {made} を書き出した（残りは前の物）", flush=True)
+    return True
 
 
 def main(argv: list[str] | None = None) -> int:

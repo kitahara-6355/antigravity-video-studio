@@ -62,8 +62,10 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
+from contextlib import contextmanager
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -492,6 +494,55 @@ def _rules(folder: Path, spec: dict, lock: dict) -> tuple[list[dict], list[str]]
     return found, [f"{f['check']}: {f['text']}（直すか、rules_ok に直さない理由を書く）" for f in found if not f["why"]]
 
 
+LOCK_FILE = ".書き出し中"
+
+
+def left_behind(folder: Path, proc: Path = Path("/proc")) -> list[int]:
+    """回のフォルダの物を扱っている ffmpeg の番号（前の書き出しを強く止めたときに裏へ残った物）。Linux だけ。"""
+    out, here = [], str(folder.resolve()).encode()
+    for d in proc.glob("[0-9]*"):
+        try:
+            args = (d / "cmdline").read_bytes().split(b"\0")
+        except OSError:
+            continue
+        if Path(args[0].decode("utf-8", "replace")).name == "ffmpeg" and any(a.startswith(here + b"/") for a in args[1:]):
+            out.append(int(d.name))
+    return sorted(out)
+
+
+@contextmanager
+def alone(folder: Path):
+    """同じ回の書き出しを1つだけにする。
+
+    2026-12-23、止めた書き出しの ffmpeg が裏に残り、やり直しと同じファイルに2つが書いて壊れた。
+    先に動いている物があれば始めない。途中で止められたら（SIGTERM）、動いている ffmpeg も止めてから終わる。"""
+    folder.mkdir(parents=True, exist_ok=True)
+    with open(folder / LOCK_FILE, "a", encoding="utf-8") as f:
+        try:
+            import fcntl
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except ImportError:  # Windows（予備の PC）。確かめずに進む
+            pass
+        except OSError as e:
+            raise KaiError(f"この回は別の所で書き出し中です（{folder}）。終わるのを待つか、そちらを止めてから") from e
+        left = left_behind(folder)
+        if left:
+            raise KaiError(f"前の書き出しの ffmpeg が裏に残っています（番号 {'・'.join(map(str, left))}）。止めてからもう一度")
+
+        def stop(*_):
+            raise SystemExit("止めました（途中までの小分けは残っていて、次は続きから）")
+
+        try:
+            before = signal.signal(signal.SIGTERM, stop)
+        except ValueError:  # 主の流れでない所から呼ばれた
+            before = None
+        try:
+            yield
+        finally:
+            if before is not None:
+                signal.signal(signal.SIGTERM, before)
+
+
 def run(folder: Path, version: str, music_dir: str | None, *, burn=None, scan=None, finish=None,
         level=None, grab=None) -> dict:
     """回を通す。返り値は仕上げの控え（finish の note）に、place の変更を足したもの。"""
@@ -563,6 +614,21 @@ def run(folder: Path, version: str, music_dir: str | None, *, burn=None, scan=No
             placed["unplaced"].append("OP の名場面: 字幕から候補が出ない（人が決める）")
         if h["missing"] and h["cuts"]:
             notices.append("OP の名場面: 候補が無い枠 " + "・".join(h["missing"]))
+    if not spec.get("telops") and not spec.get("telops_none"):
+        from backend.program_package import telops
+        reading = sub_path(folder, "reading")
+        drafts = json.loads(reading.read_text(encoding="utf-8")).get("telops") if reading.is_file() else None
+        got, unused = telops.ready(lock, drafts)
+        notices += [f"テロップの下書きを使っていない: {u}" for u in unused]
+        if got:
+            spec["telops"] = got
+            spec["auto"] = {**(spec.get("auto") or {}), "テロップ": "・".join(t["head"] for t in got)}
+            spec_path.write_text(json.dumps(spec, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+            placed["changes"].append("テロップ: " + " / ".join(f"{t['at']:.0f} 秒 {t['head']}" for t in got))
+            rest = [c["head"] for c in telops.propose(lock, spec.get("words"), known=[
+                *[p["name"] for p in spec.get("name_pops") or [] if p.get("name")], *[t["head"] for t in got]])]
+            if rest:
+                notices.append(f"テロップの説明が無い言葉: {'・'.join(rest)}（足すなら {SUB['reading']} の telops か telops --take）")
     if not spec.get("telops") and not spec.get("telops_none") and "telop_candidates" not in spec:
         from backend.program_package import telops
         known = [p.get("name", "") for p in spec.get("name_pops") or []]
@@ -754,7 +820,8 @@ def package(folder: Path, version: str, main_at: datetime, deadline: date | None
     program = json.loads(Path(resolve(spec, folder)["program"]).read_text(encoding="utf-8"))
     rows = compare.release(items[0].title, main_at.astimezone(yp.JST), folder / thumb if thumb else None, spec, program)
     problems += [f"{x['label']}: {x['value']}（決まり {x['ref']}）" for x in compare.failed(rows) if x["id"] != "thumb"]
-    now = {"公開日": (spec.get("ending") or {}).get("publish_date"), "タイトル": (spec.get("post") or {}).get("title")}
+    now = {"公開日": (spec.get("ending") or {}).get("publish_date"), "タイトル": (spec.get("post") or {}).get("title"),
+           "テロップ": "・".join(t["head"] for t in spec.get("telops") or [])}
     auto = {k: v for k, v in (spec.get("auto") or {}).items() if now.get(k, v) == v}  # 人が書き直した物は出さない
     if thumb and "サムネ" in auto:
         picked = folder / THUMB_DIR / auto["サムネ"]
@@ -1280,7 +1347,8 @@ def main(argv: list[str] | None = None) -> int:
             if nx["command"]:
                 print(nx["command"])
             return 0
-        note = run(a.folder, a.version, a.music_dir or os.environ.get("AVS_MUSIC_DIR"))
+        with alone(a.folder):
+            note = run(a.folder, a.version, a.music_dir or os.environ.get("AVS_MUSIC_DIR"))
     except KaiError as e:
         print(f"止めました: {e}", file=sys.stderr)
         return 1

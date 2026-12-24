@@ -6,6 +6,9 @@
 回の指定の ``telops`` に移すのは人（または人が OK した Claude）。仕上げの門は、テロップを決めたか
 （``telops`` があるか、``telops_none`` に要らない理由があるか）を確かめる。
 
+説明が決まっている言葉（用語集 backend/config/telop_glossary.json と、通し読みの telops の下書き）は ``ready`` が
+字幕の所に自動で置く。kai はそれを回の指定に入れ、投稿の表に「AI が入れた物」として出す（2026-12-24）。
+
 言葉の見つけ方（強い順）:
 - 「〜っていう／という ○○」で説明している言葉（例: 剣閃っていうフォント → 頭「剣閃」・説明の書き出し「フォント」）
 - かぎかっこ・二重かぎかっこの言葉（「鬼滅の刃」『墨』）
@@ -25,6 +28,8 @@ import re
 import sys
 from pathlib import Path
 
+GLOSSARY = Path(__file__).resolve().parents[1] / "config" / "telop_glossary.json"
+MOST = 8            # 1つの回に出す数の上限（第1回は6つ・第2回は3つ）
 LEAD = 0.2          # 字幕の出だしの何秒前に出すか（第1回: 902.24 の字幕に 902.0）
 APART = 30.0        # 候補どうしをこれ以上離す（同じ話の中で続けて出さない）
 INTRO = 60.0        # 冒頭の名乗りの間は出さない
@@ -106,6 +111,50 @@ def propose(lock: dict, words: list[str] | None = None, n: int = 8, known: list[
         if len(picked) >= n:
             break
     return sorted(picked, key=lambda c: c["at"])
+
+
+def glossary(path: Path = GLOSSARY) -> list[dict]:
+    """用語集: 公開した回で人が OK した説明。次の回からは書き直さない。"""
+    return json.loads(path.read_text(encoding="utf-8"))["terms"] if path.is_file() else []
+
+
+def ready(lock: dict, drafts: list[dict] | None = None, terms_: list[dict] | None = None,
+          n: int = MOST) -> tuple[list[dict], list[str]]:
+    """説明が決まっている言葉を、字幕で最初に出る所に置いたテロップにする。返り値は（テロップ, 使えなかった物と理由）。
+
+    説明の出どころは2つ: 用語集（人が OK した説明）と、通し読みで Claude が書いた下書き ``drafts``。
+    下書きには ``source``（確かめた先の URL か、本人の言葉の秒）が要る。無い物は使わない（説明を作らない）。"""
+    segs = sorted(lock.get("segments") or [], key=lambda s: float(s["start"]))
+    end = float(segs[-1]["end"]) if segs else 0.0
+    left, found = [], []
+    rows = [(d, 1) for d in drafts or []] + [(t, 0) for t in (glossary() if terms_ is None else terms_)]
+    for t, drafted in rows:
+        head, body = str(t.get("head") or "").strip(), str(t.get("body") or "").strip()
+        if not head or not body:
+            left.append(f"{head or '（頭が無い）'}: 説明が無い")
+            continue
+        if drafted and not t.get("source"):
+            left.append(f"{head}: 確かめた先（source）が無い")
+            continue
+        words = t.get("heard") or [head]
+        hit = next((s for s in segs if INTRO <= float(s["start"]) <= end - 60 and any(w in _text(s) for w in words)), None)
+        if hit is None:
+            if drafted:
+                left.append(f"{head}: 字幕に出てこない（冒頭と終わりの1分は除く）")
+            continue
+        found.append({"at": round(max(0.0, float(hit["start"]) - LEAD), 2), "head": head, "body": body,
+                      **({"seconds": t["seconds"]} if t.get("seconds") else {}), "_drafted": drafted})
+    picked: list[dict] = []
+    for c in sorted(found, key=lambda c: (c["_drafted"], c["at"])):  # 人が OK した説明が先
+        if any(c["head"] == p["head"] for p in picked):
+            continue
+        if len(picked) >= n or any(abs(c["at"] - p["at"]) < APART for p in picked):
+            left.append(f"{c['head']}: 近くに別のテロップがあるか、{n} つを超える")
+            continue
+        picked.append(c)
+    for c in picked:
+        del c["_drafted"]
+    return sorted(picked, key=lambda c: c["at"]), left
 
 
 def decided(spec: dict) -> dict:

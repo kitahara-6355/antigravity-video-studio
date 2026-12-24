@@ -895,7 +895,7 @@
       {
         "id": "R2.5-C3",
         "met": false,
-        "verify": "未実装（回ごとの違いの数を数える道具を作る）",
+        "verify": "python -m backend.revenue.caption_effort --gate",
         "condition": "**AI の字幕の案と、人が承認した字幕の違いの数が回ごとに記録され、前の回より減る**",
         "rejudged_2026_11": {
           "date": "2026-11-10",
@@ -907,7 +907,7 @@
           "date": "2026-12-23",
           "judgement": "一部（変わらず）",
           "evidence": "第1回・第2回とも字幕の文字起こしと校閲は Gemini の控えから作った",
-          "remaining": "artifact_gate --ai-effect で AI あり／なしを比べた記録はまだ無い",
+          "remaining": "2026-12-24 に数える道具（caption_effort）を作り、第1回 55.9 枚・第2回 45.2 枚（字幕100枚あたり）と記録した。別の目の判定はまだ",
           "condition_changed": "条件文を改めた（2026-12-23 北原さん承認・決定 0027）"
         },
         "condition_before_2026_12_23": "AI が編集に効いている（AI あり／なしの完成品の指紋が違い、差分が字幕とカットに出る）"
@@ -927,7 +927,7 @@
           "date": "2026-12-23",
           "judgement": "一部（変わらず）",
           "evidence": "第2回の字幕の確かめに、手元の音声認識（sherpa-onnx・ReazonSpeech）を2つ目の聞き取りとして使い、食い違う字幕に印を付けた",
-          "remaining": "判定コマンド transcribe_check はまだ無い。2つ目の聞き取りが Whisper でなくなったので、条件文の案を出した",
+          "remaining": "2026-12-24 に判定コマンド transcribe_check を作り、印の数（第1回 185 枚・第2回 110 枚）を記録した。Gemini が使えないとき手元の音声認識で起こす道も足した。別の目の判定と、その道の実走はまだ",
           "condition_changed": "条件文を改めた（2026-12-23 北原さん承認・決定 0027）"
         },
         "condition_before_2026_12_23": "文字起こしが **Gemini 音声入力**で通り、Whisper との一致率（WER）が記録に残る。基準を下回ったら Whisper に切り替わる（切り替えの事実が記録に残る）"
@@ -1921,7 +1921,7 @@
           {
             "id": "R2.5-C3",
             "met": false,
-            "verify": "未実装（回ごとの違いの数を数える道具を作る）",
+            "verify": "python -m backend.revenue.caption_effort --gate",
             "condition": "**AI の字幕の案と、人が承認した字幕の違いの数が回ごとに記録され、前の回より減る**",
             "rejudged_2026_11": {
               "date": "2026-11-10",
@@ -1933,7 +1933,7 @@
               "date": "2026-12-23",
               "judgement": "一部（変わらず）",
               "evidence": "第1回・第2回とも字幕の文字起こしと校閲は Gemini の控えから作った",
-              "remaining": "artifact_gate --ai-effect で AI あり／なしを比べた記録はまだ無い",
+              "remaining": "2026-12-24 に数える道具（caption_effort）を作り、第1回 55.9 枚・第2回 45.2 枚（字幕100枚あたり）と記録した。別の目の判定はまだ",
               "condition_changed": "条件文を改めた（2026-12-23 北原さん承認・決定 0027）"
             },
             "condition_before_2026_12_23": "AI が編集に効いている（AI あり／なしの完成品の指紋が違い、差分が字幕とカットに出る）"
@@ -1953,7 +1953,7 @@
               "date": "2026-12-23",
               "judgement": "一部（変わらず）",
               "evidence": "第2回の字幕の確かめに、手元の音声認識（sherpa-onnx・ReazonSpeech）を2つ目の聞き取りとして使い、食い違う字幕に印を付けた",
-              "remaining": "判定コマンド transcribe_check はまだ無い。2つ目の聞き取りが Whisper でなくなったので、条件文の案を出した",
+              "remaining": "2026-12-24 に判定コマンド transcribe_check を作り、印の数（第1回 185 枚・第2回 110 枚）を記録した。Gemini が使えないとき手元の音声認識で起こす道も足した。別の目の判定と、その道の実走はまだ",
               "condition_changed": "条件文を改めた（2026-12-23 北原さん承認・決定 0027）"
             },
             "condition_before_2026_12_23": "文字起こしが **Gemini 音声入力**で通り、Whisper との一致率（WER）が記録に残る。基準を下回ったら Whisper に切り替わる（切り替えの事実が記録に残る）"

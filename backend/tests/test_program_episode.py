@@ -259,3 +259,51 @@ def test_kigou_command_exit_codes(tmp_path):
                             ensure_ascii=False), encoding="utf-8")
     assert kigou.main(["check", str(p)]) == 1
     assert kigou.main(["check", str(p), "--span", "0", "10"]) == 0
+
+
+def test_only_the_part_under_a_changed_telop_is_made_again(tmp_path, fonts, monkeypatch):
+    """44分の回でテロップを1つ直すと、1080p の書き出しを全部やり直していた。掛かる小分けだけを作り直す。"""
+    import numpy as np
+
+    from backend import render_parts as rp
+    src = tmp_path / "body.mp4"
+    store = tmp_path / "body.parts"
+    parts = [rp.Part(0, 90, 0), rp.Part(90, 90, 90), rp.Part(180, 90, 180)]
+    for k, p in zip("abc", parts, strict=True):
+        store.mkdir(exist_ok=True)
+        _ff("-f", "lavfi", "-i", f"testsrc2=size=1280x720:rate=30:duration=3,hue=h={p.at}", "-c:v", "libx264", "-preset",
+            "ultrafast", "-pix_fmt", "yuv420p", "-video_track_timescale", "15360", str(store / f"{k}.mp4"))
+    _ff("-f", "lavfi", "-i", "sine=f=440:sample_rate=48000:duration=9", "-ac", "2", "-c:a", "aac", str(tmp_path / "a.m4a"))
+    rp.join([store / f"{k}.mp4" for k in "abc"], 270, tmp_path / "a.m4a", src)
+    rp.record(src, store, parts, list("abc"))
+    monkeypatch.setattr(ep, "ENCODE", ["-c:v", "libx264", "-crf", "20", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-r", "30"])
+    theme = {"light": [214, 178, 196], "deep": [92, 52, 78]}
+    s = {"source": str(src), "opening": {"cuts": [[0.0, 1.0]], "title_seconds": 1.0}, "ending": {"seconds": 1.0},
+         "telops": [{"at": 4.0, "seconds": 1.5, "head": "言葉", "body": "説明"}], "_theme": theme}
+    for name in ("title", "ending"):
+        ep.th.background(theme).save(tmp_path / f"{name}.png")
+
+    def make(body: str, dst: Path) -> dict:
+        s["telops"][0]["body"] = body
+        ep.telop_card("言葉", body).save(tmp_path / "tp00.png")
+        assert ep._by_parts(s, [], tmp_path, dst)
+        return {f.name: f.stat().st_mtime_ns for f in (dst.parent / "parts").glob("*.mp4")}
+
+    out = tmp_path / "out" / "x.mp4"
+    out.parent.mkdir()
+    first = make("説明", out)
+    assert _probe(out)[:2] == (1920, 1080) and len(rp.frame_times(out)) == round((ep.op_length(s) + 9 + 1) * 30)
+    graph, inputs = ep._graph(s, [], 9.0, tmp_path)
+    whole = tmp_path / "whole.mp4"
+    _ff(*inputs, "-filter_complex", graph, "-map", "[v]", "-map", "[a]", *ep.ENCODE, "-c:a", "aac", str(whole))
+
+    def look(path):
+        import subprocess
+        r = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-i", str(path), "-vf", "fps=2,scale=160:90", "-pix_fmt",
+                            "rgb24", "-f", "rawvideo", "-"], capture_output=True, check=True)
+        return np.frombuffer(r.stdout, dtype=np.uint8).reshape(-1, 90, 160, 3).astype(int)
+
+    a, b = look(out), look(whole)
+    assert len(a) == len(b) and max(np.abs(x - y).mean() for x, y in zip(a, b, strict=True)) < 4  # 色も ED も全編と同じ
+    second = make("直した説明", out)
+    assert len(set(second) - set(first)) == 1 and all(second[k] == v for k, v in first.items() if k in second)

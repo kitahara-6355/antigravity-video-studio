@@ -938,3 +938,14 @@ def test_an_unheard_caption_estimated_past_the_scene_stays_before_the_next_ancho
     aligner.interpolate_unaligned(caps)
     assert caps[1]["end"] == pytest.approx(54.0)
     assert caps[1]["start"] == pytest.approx(54.0 - 2 / aligner.SLOW_CPS, abs=1e-3)
+
+
+def test_segments_are_made_from_the_second_listener_alone():
+    """Gemini が使えないときに、手元の音声認識だけで起こす形（R2.5-C4）。"""
+    got = aligner.segments_from_tokens([*toks("こんにちは", 1.0), *toks("書家です", 3.0)])
+    assert [(s["start"], s["text"]) for s in got] == [(1.0, "こんにちは"), (3.0, "書家です")]
+    assert all(a["end"] <= b["start"] for a, b in zip(got, got[1:], strict=False))
+    # 切れ目の無い長い話は、一番間の空いた所で分ける
+    long = [*toks("あ" * 30, 0.0), *toks("い" * 30, 6.3)]
+    assert [set(s["text"]) for s in aligner.segments_from_tokens(long)] == [{"あ"}, {"い"}]
+    assert aligner.segments_from_tokens([]) == []

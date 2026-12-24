@@ -7,7 +7,8 @@ CTranslate2デストラクタ→CUDAクラッシュ回避のためサブプロ�
 
 **エンジンは2つ**（2026-09-26 ユーザー決定: 主は Gemini 音声入力、従は Whisper）。
 `AVS_TRANSCRIBE_ENGINE=gemini` で Gemini（`subtitle_engine.gemini_transcriber`）を使い、
-落ちたら Whisper に切り替える（切り替えた事実は警告と結果に残す）。
+落ちたら2つ目の聞き取り（手元の ReazonSpeech・`subtitle_engine.aligner`）、それも無ければ Whisper に
+切り替える（切り替えた事実は警告と結果に残す）。
 既定は whisper のまま — Gemini は課金経路なので、明示した実走だけが叩く。
 """
 
@@ -269,7 +270,7 @@ class TranscribeWorker(PipelineStageWorker):
 
     async def _execute_gemini(self, ctx: PipelineContext, whisper_checkpoint: str,
                               start: float):
-        """Gemini で起こす。**落ちたら `None`**（呼び出し側が Whisper に切り替える）。"""
+        """Gemini で起こす。落ちたら手元の音声認識、それも無ければ **`None`**（呼び出し側が Whisper に切り替える）。"""
         checkpoint = _gemini_checkpoint(whisper_checkpoint)
         if Path(checkpoint).exists() and Path(checkpoint).stat().st_size > 1000:
             from subtitle_engine import gemini_transcriber
@@ -302,6 +303,9 @@ class TranscribeWorker(PipelineStageWorker):
                       **tx.cache_meta()})
             journal.unlink(missing_ok=True)
         except Exception as e:  # noqa: BLE001 — 主経路の失敗は従経路へ。理由は残す
+            second = await self._second_listener(ctx, start, e)
+            if second is not None:
+                return second
             logger.warning(f"⚠️ Gemini 文字起こしに失敗 → Whisper に切り替えます: {e}")
             ctx.warnings.append(f"文字起こし: Gemini が失敗したため Whisper に切り替えました（{e}）")
             return None
@@ -317,6 +321,26 @@ class TranscribeWorker(PipelineStageWorker):
                   "rechecked": tx.rechecked, "coverage": tx.coverage, "second_pass": fusion},
             duration_seconds=round(time.time() - start, 1),
         )
+
+    async def _second_listener(self, ctx: PipelineContext, start: float, why: Exception):
+        """Gemini が使えないとき、2つ目の聞き取り（手元の音声認識）だけで起こす。用意が無ければ `None`。
+
+        同じ聞き取りとは食い違わないので、機械の要確認は付かない。人が全部を見る前提で警告を残す。"""
+        from subtitle_engine import aligner
+        if not aligner.available():
+            return None
+        tokens = await asyncio.get_running_loop().run_in_executor(None, aligner.tokens_for, ctx.video_path)
+        segments = aligner.segments_from_tokens(tokens or [])
+        if not segments:
+            return None
+        logger.warning(f"⚠️ Gemini 文字起こしに失敗 → 手元の音声認識で起こします: {why}")
+        ctx.warnings.append("文字起こし: Gemini が失敗したため手元の音声認識で起こしました。"
+                            f"2つ目の聞き取りとの照合が無いので、字幕を全部確かめてください（{why}）")
+        ctx.segments = segments
+        return StageResult(
+            stage_name=self.name, success=True, detail=f"{len(segments)}セグメント検出 (手元の音声認識)",
+            data={"segment_count": len(segments), "engine": "local", "model": aligner.MODEL_NAME},
+            duration_seconds=round(time.time() - start, 1))
 
     def _read_gemini_checkpoint(self, checkpoint: str) -> list[dict]:
         from subtitle_engine import gemini_transcriber
