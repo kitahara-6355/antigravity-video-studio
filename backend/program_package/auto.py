@@ -93,6 +93,36 @@ def _marks(folder: Path) -> None:
     note(folder, "要確認の字幕", f"{len(sheet.get('flags') or [])} 枚（読み手の案のまま進めた）")
 
 
+def _frames(folder: Path) -> None:
+    """場面によって黒い縁の幅が違う所を、ほかの場面にそろえる指定を固定に書く。"""
+    from backend.program_package import scene_frame
+    path = folder / kai.NAMES["lock"]
+    lock = _json(path)
+    if lock.get("picture"):
+        return
+    got, left = scene_frame.find(folder / kai.NAMES["raw"], lock["ranges"])
+    if got:
+        from subtitle_engine import edit_lock
+        new = edit_lock.retake(lock, lock["segments"], by="auto", evidence="scene_frame（素材の絵の所を測った）", picture=got)
+        path.write_text(json.dumps(new, ensure_ascii=False, indent=1), encoding="utf-8")
+        note(folder, "絵の枠", " / ".join(f"{p['from']:.1f}〜{p['to']:.1f} 秒の黒い縁を、ほかの場面とそろえた" for p in got))
+    if left:
+        note(folder, "見直す絵の枠", " / ".join(left))
+
+
+def _shorts(folder: Path) -> None:
+    """ショートの場面の候補を、選ぶ画面に出せる形で書く。使える場面が足りなければ、作らないことを残す。"""
+    from backend.program_package import write_up
+    got, dropped = write_up.scenes(_json(folder / kai.NAMES["lock"])["segments"], kai.script_of(folder) or {},
+                                   folder / kai.SUB_DIR / write_up.SCENE_CACHE)
+    if got:
+        (folder / kai.SOLO_CANDIDATES).write_text(json.dumps(got, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        n = sum(len(x["candidates"]) for x in got["shorts"])
+        note(folder, "ショート", f"{len(got['shorts'])} 本分・場面の候補 {n} つを書いた（選ぶのは人）")
+    if dropped:
+        note(folder, "使わなかった場面", " / ".join(dropped))
+
+
 def _chapters(folder: Path) -> None:
     """番組の型の章に、話題の章の案を足す。同じ呼び出しで、空いている要約・ゲストの紹介・サムネの言葉も入れる。"""
     from backend.program_package import chapters as ch
@@ -201,6 +231,7 @@ def advance(folder: Path, step: str, *, out: str, version: str, music: str | Non
         _marks(folder)
     elif step == "lock":
         kai.lock(folder)
+        _frames(folder)
     elif step == "chapters":
         kai.chapters_draft(folder)
     elif step == "chapters_fill":
@@ -213,9 +244,11 @@ def advance(folder: Path, step: str, *, out: str, version: str, music: str | Non
         kai.thumbs(folder)
         note(folder, "サムネ", "候補の1枚目を入れてある")
     elif step in (*SHORTS, "package"):
+        if step == "shorts":
+            kai.shorts(folder, version)
+        if step != "package" and not (folder / kai.SOLO_CANDIDATES).is_file():
+            _shorts(folder)
         got = kai.package(folder, version, kai.planned_at(folder))
-        if step in SHORTS:
-            note(folder, "ショート", "作っていない（場面は後で選ぶ）")
         if got["problems"]:
             raise Stop("package", "投稿の表に足りない物: " + " / ".join(got["problems"]), 1)
     else:

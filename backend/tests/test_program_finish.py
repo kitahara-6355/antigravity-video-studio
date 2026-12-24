@@ -1871,3 +1871,39 @@ def test_auto_は点検で残った字幕の警告を見直す所に並べて進
     spec = json.loads((tmp_path / kai.SPEC_NAME).read_text(encoding="utf-8"))
     assert [x["check"] for x in spec["rules_ok"]] == ["台本の言葉"]
     assert "揮毫" in json.loads((tmp_path / auto.DECIDED).read_text(encoding="utf-8"))["見直す所"]
+
+
+def test_黒い縁の広い場面を_ふだんの枠にそろえる指定を作る():
+    from pathlib import Path
+
+    from backend.program_package import scene_frame as sf
+    usual, small = [100, 0, 1180, 720], [24, 73, 1165, 645]
+
+    def boxes(video, start, seconds, fps):   # 素材の 30 秒までは小さい絵、1 秒で溶けて替わる。50〜55 秒は手元の大きい絵
+        def at(t):
+            if t < 30:
+                return small
+            if t < 31:
+                return [40, 0, 1180, 720]
+            return [0, 0, 1280, 720] if 50 <= t < 55 else usual
+        return [(start + k / fps, at(start + k / fps)) for k in range(int(seconds * fps))]
+    got, left = sf.find(Path("raw.mp4"), [[10.0, 40.0], [45.0, 100.0]], boxes=boxes)
+    assert left == [] and len(got) == 1 and got[0]["place"] == usual
+    p = got[0]
+    assert p["from"] == 0.0 and 19.8 < p["to"] < 20.0 and 1.0 < p["fade"] < 1.4
+    a, b, c, d = p["crop"]
+    assert small[0] < a and small[1] < b and c < small[2] and d < small[3] and abs((c - a) / (d - b) - 1.5) < 0.01
+    assert sf.find(Path("raw.mp4"), [[60.0, 100.0]], boxes=boxes) == ([], [])
+
+
+def test_ショートの場面の案は_長さとキャッチを確かめ_強い場面を1本に1つずつ配る(tmp_path):
+    from backend.program_package import write_up
+    segs = [{"start": k * 10.0, "end": k * 10.0 + 9, "text": x} for k, x in enumerate(["筆の話です", "竹で作ります", "旅の話", "海へ行った"] * 5)]
+    scenes = [{"from": k, "to": k + 1, "hook": "格言", "catch": ["筆の話", "竹で作ります"] if k % 4 == 0 else ["旅の話", "海へ行った"],
+               "title": "竹で作る筆の話"} for k in range(0, 18, 2)]
+    scenes += [{"from": 0, "to": 9, "catch": ["筆", "竹"]}, {"from": 1, "to": 3, "catch": ["宇宙旅行", "竹"]}, {"from": "x"}]
+    (tmp_path / "案.json").write_text(json.dumps({"scenes": scenes}), encoding="utf-8")
+    got, dropped = write_up.scenes(segs, {}, tmp_path / "案.json")
+    assert [len(s["candidates"]) for s in got["shorts"]] == [3, 3, 3]
+    assert [s["candidates"][0]["parts"][0][0] for s in got["shorts"]] == [0.0, 20.0, 40.0]
+    assert got["shorts"][0]["candidates"][0]["titles"] == ["竹で作る筆の話"] and len(dropped) == 2
