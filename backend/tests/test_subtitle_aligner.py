@@ -1044,3 +1044,16 @@ def test_3つ目の耳は聞けなかった区切りだけを次に聞き直す(
     assert [g["text"] for g in got] == ["こん", ""]
     got = fr.listen("r", tmp_path / "b.json", client=t.SimpleNamespace(models=M([answer("にちは")])), **kw)
     assert [g["text"] for g in got] == ["こん", "にちは"]
+
+
+def test_見せる前に_台本の名前と読めない速さと一瞬の映像を直す():
+    from subtitle_engine import tidy
+    assert tidy.right_name("本日は山川太朗先生と", "山川太郎", "山川") == "本日は山川太郎先生と"
+    assert tidy.right_name("山川花子さんでした", "山川太郎", "山川") == "山川太郎さんでした"
+    assert tidy.right_name("山川先生は、山川太郎先生です", "山川太郎", "山川") == "山川先生は、山川太郎先生です"
+    segs = [{"start": 0.0, "end": 3.0, "text": "ゆっくり話しています"}, {"start": 3.0, "end": 3.9, "text": "あ" * 20},
+            {"start": 3.9, "end": 6.0, "text": "そうですね"}]
+    assert tidy.pace(segs) == [1]
+    assert 20 / (segs[1]["end"] - segs[1]["start"]) < 18 and segs[0]["end"] <= segs[1]["start"] and segs[1]["end"] <= segs[2]["start"]
+    late = [{"start": 1.0, "end": 9.0, "text": "a"}, {"start": 10.5, "end": 12.0, "text": "b"}]
+    assert tidy.slivers([[0, 10], [20, 20.4], [30, 40]], late) == ([[0, 10], [30, 40]], 1) and late[1]["start"] == 10.1

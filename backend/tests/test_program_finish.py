@@ -1820,3 +1820,41 @@ def test_揮毫の途中のカットを戻し_短い声の字幕を消す():
     assert kigou.check(new)["ng"] == [] and new["ranges"] == [[0.0, 80.0]] and len(said) == 2
     assert [(s["start"], s["end"]) for s in new["segments"]] == [(1.0, 4.0), (28.0, 37.0), (45.0, 47.0)]
     assert side["segments"][3]["start"] == 40.0
+
+
+def test_章と要約の案は_話していない言葉と近すぎる章を落とす(tmp_path):
+    import types as t
+
+    from backend.program_package import auto, kai, write_up
+    texts = ["はい、みなさんこんにちは", "道具の話を聞かせてください", "筆は二十本あります", "次は旅の話です", "北海道へ行きました", "最後に"]
+    segs = [{"start": k * 60.0, "end": k * 60.0 + 20, "text": x} for k, x in enumerate(texts)]
+    answer = {"chapters": [{"i": 1, "title": "二十本の筆と道具の話"}, {"i": 3, "title": "旅で行った北海道"},
+                           {"i": 3, "title": "旅の話をもう一度"}, {"i": 4, "title": "ニューヨークの個展"}, {"i": 99, "title": "外"}],
+              "summary": ["道具と旅の話です", "パリで賞を取りました"], "line1": "筆は", "line2": "二十本"}
+    client = t.SimpleNamespace(models=t.SimpleNamespace(
+        generate_content=lambda **kw: t.SimpleNamespace(text=json.dumps(answer, ensure_ascii=False), model_version="m")))
+    got = write_up.draft(segs, [(0.0, "オープニング・ゲスト紹介")], {}, tmp_path / "案.json", client=client)
+    assert [x for _, x in got["chapters"]] == ["オープニング・ゲスト紹介", "二十本の筆と道具の話", "旅で行った北海道"]
+    assert got["summary"] == "道具と旅の話です" and (got["line1"], got["line2"]) == ("筆は", "二十本") and len(got["dropped"]) == 3
+    # auto は控えの案を読み、空いている所にだけ入れる
+    (tmp_path / kai.SUB_DIR).mkdir()
+    (tmp_path / "案.json").rename(tmp_path / kai.SUB_DIR / write_up.CACHE)
+    (tmp_path / kai.NAMES["lock"]).write_text(json.dumps({"segments": segs}), encoding="utf-8")
+    (tmp_path / kai.SPEC_NAME).write_text(json.dumps({"post": {"summary": "人が書いた"}, "title": {"tag": "見出し"}}), encoding="utf-8")
+    (tmp_path / kai.CHAPTER_DRAFT).write_text("# 案\n0:00 オープニング・ゲスト紹介\n", encoding="utf-8")
+    auto.advance(tmp_path, "chapters_fill", out="", version="v1", music=None)
+    spec = json.loads((tmp_path / kai.SPEC_NAME).read_text(encoding="utf-8"))
+    assert spec["post"]["summary"] == "人が書いた" and spec["thumb_text"] == {"tag": "見出し", "line1": "筆は", "line2": "二十本"}
+    assert "2:00" not in (tmp_path / "chapters.txt").read_text() and "3:00 旅で行った北海道" in (tmp_path / "chapters.txt").read_text()
+
+
+def test_auto_は点検で残った字幕の警告を見直す所に並べて進む(tmp_path):
+    from backend.program_package import auto, kai
+    (tmp_path / "out").mkdir()
+    (tmp_path / kai.SPEC_NAME).write_text("{}", encoding="utf-8")
+    rows = [{"check": "台本の言葉", "text": "「揮毫」が出てこない", "why": ""}, {"check": "音", "text": "割れている", "why": ""}]
+    (tmp_path / "out" / kai.RULES_NAME).write_text(json.dumps(rows, ensure_ascii=False), encoding="utf-8")
+    assert auto._excuse(tmp_path) == ["「揮毫」が出てこない"]
+    spec = json.loads((tmp_path / kai.SPEC_NAME).read_text(encoding="utf-8"))
+    assert [x["check"] for x in spec["rules_ok"]] == ["台本の言葉"]
+    assert "揮毫" in json.loads((tmp_path / auto.DECIDED).read_text(encoding="utf-8"))["見直す所"]

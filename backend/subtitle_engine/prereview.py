@@ -141,9 +141,10 @@ def merge_cuts(reading_cuts: list[dict], auto: list[dict]) -> list[dict]:
     return out
 
 
-def build(sidecar: dict, sheet: dict, reading: dict, answers: dict, tokens: list | None = None) -> tuple[dict, dict, dict]:
-    """(新しい字幕の sidecar, 新しい確認の控え, 何をしたかの集計) を返す。"""
-    from subtitle_engine import review_sheet
+def build(sidecar: dict, sheet: dict, reading: dict, answers: dict, tokens: list | None = None,
+          people: list[tuple[str, str]] | None = None) -> tuple[dict, dict, dict]:
+    """(新しい字幕の sidecar, 新しい確認の控え, 何をしたかの集計) を返す。people は台本の（名前, 名字）。"""
+    from subtitle_engine import review_sheet, tidy
 
     segs = copy.deepcopy(sidecar["segments"])
     # 候補の無い印（音声認識とだけ比べた控え）もある
@@ -213,6 +214,8 @@ def build(sidecar: dict, sheet: dict, reading: dict, answers: dict, tokens: list
 
     segs, where = split_long(segs, tokens)
     log["split"] = [k for k, v in where.items() if len(v) > 1]
+    log["names"] = tidy.names(segs, people or [])
+    log["paced"] = tidy.pace(segs)
     out_sidecar = dict(sidecar, segments=segs)
     out_sheet = review_sheet.export(out_sidecar, sheet.get("run", ""), sheet.get("label", ""), sheet.get("video", ""))
     out_sheet["flags"] = []
@@ -294,7 +297,11 @@ def apply_marks(sidecar: dict, marks: list[dict]) -> tuple[dict, dict]:
             continue
         shift = sum(b - a for a, b in spans if b <= float(s["start"]) + 1e-6)
         out_segs.append(dict(s, start=round(float(s["start"]) - shift, 3), end=round(float(s["end"]) - shift, 3)))
-    out = dict(sidecar, segments=out_segs, ranges=remove_spans(sidecar.get("ranges") or [], spans))
+    from subtitle_engine import tidy
+    ranges = remove_spans(sidecar.get("ranges") or [], spans)
+    if spans:  # 切った後に残った、字幕の無い一瞬の映像（第2回は最後に 0.15 秒残った）
+        ranges, log["slivers"] = tidy.slivers(ranges, out_segs)
+    out = dict(sidecar, segments=out_segs, ranges=ranges)
     out.pop("cut_points", None)
     log["seconds_before"] = round(total, 2)
     log["seconds_after"] = round(sum(b - a for a, b in out["ranges"]), 2)

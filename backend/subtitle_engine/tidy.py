@@ -1,0 +1,103 @@
+"""見せる前の点検（qc_rules）で毎回止まる所のうち、決まりだけで直せる物を先に直す（AI なし・0円）。
+
+- 名前: 台本にある名前の1字違いと、名字の後の下の名前だけが違う物（「さん」「先生」などが続くとき）
+- 読めない速さの字幕: 前後の字幕の余っている時間を、合わせて 0.5 秒ずつまで借りる
+- カットの後に残った、字幕の無い1秒に満たない映像: 落として、後ろの字幕の時刻を詰める
+
+聞き違いの直しは仕上げの読み手（``final_reader``）と人の仕事。ここでは言葉の中身を変えない。
+"""
+from __future__ import annotations
+
+import re
+
+SHORT_RANGE = 1.0     # qc_rules.SHORTEST_RANGE と同じ
+READ_CHARS = 16.5     # 1秒に読む字。点検の線（18）より少し余裕を持つ
+SPARE_CHARS = 12.0    # 時間を貸す側に残す速さ
+SPARE_SEC = 1.0       # 時間を貸す側に残す秒
+BORROW = 0.5
+FAST_MIN = 8          # これより短い字幕は速さを問わない
+AFTER_NAME = r"(?=先生|さん|さま|様|氏|です|でした|と申)"
+
+
+def _flat(text: str) -> str:
+    return re.sub(r"[\s　]", "", text)
+
+
+def right_name(text: str, name: str, family: str = "") -> str:
+    """名前の聞き違いを台本の字にする。改行や空白をまたぐ名前は触らない。"""
+    if len(name) < 4:
+        return text
+    for i in range(len(text) - len(name) + 1):
+        w = text[i:i + len(name)]
+        if w != name and sum(x != y for x, y in zip(w, name, strict=True)) == 1:
+            text = text[:i] + name + text[i + len(name):]
+    if family and name.startswith(family) and len(name) > len(family):
+        text = re.sub(re.escape(family) + rf"(?!先生)[一-龥々]{{{len(name) - len(family)}}}{AFTER_NAME}", name, text)
+    return text
+
+
+def names(segments: list[dict], people: list[tuple[str, str]]) -> list[str]:
+    """字幕の名前を直す（segments を書き換える）。直した所の説明を返す。"""
+    said = []
+    for s in segments:
+        new = s["text"]
+        for name, family in people:
+            new = right_name(new, name, family)
+        if new != s["text"]:
+            said.append(f"{s['start']:.1f} 秒 {_flat(s['text'])} → {_flat(new)}")
+            s["text"] = new
+    return said
+
+
+def pace(segments: list[dict]) -> list[int]:
+    """読めない速さの字幕に、前後の余っている時間を足す（segments を書き換える）。足りた字幕の番号を返す。"""
+    done = []
+    for i, s in enumerate(segments):
+        chars = len(_flat(s["text"]))
+        short = chars / READ_CHARS - (s["end"] - s["start"])
+        if chars < FAST_MIN or short <= 0:
+            continue
+        for k, side in ((i + 1, "end"), (i - 1, "start")):   # 声の後に延ばす方が、先に出すより見やすい
+            if short <= 0:
+                break
+            other = segments[k] if 0 <= k < len(segments) else None
+            if other is None:
+                free = BORROW if side == "end" else min(BORROW, s["start"])
+                gap = free
+            else:
+                gap = max(0.0, other["start"] - s["end"] if side == "end" else s["start"] - other["end"])
+                keep = max(SPARE_SEC, len(_flat(other["text"])) / SPARE_CHARS)
+                free = min(BORROW, gap + max(0.0, other["end"] - other["start"] - keep))
+            take = min(short, free)
+            if take <= 0:
+                continue
+            into = max(0.0, take - gap)
+            if side == "end":
+                s["end"] = round(s["end"] + take, 3)
+                if other is not None and into:
+                    other["start"] = round(other["start"] + into, 3)
+            else:
+                s["start"] = round(s["start"] - take, 3)
+                if other is not None and into:
+                    other["end"] = round(other["end"] - into, 3)
+            short -= take
+        if short <= 1e-6:
+            done.append(i)
+    return done
+
+
+def slivers(ranges: list, segments: list[dict]) -> tuple[list[list[float]], int]:
+    """字幕の無い、1秒に満たない映像を落とす（segments の時刻を詰める）。返り値は（残す区間, 落とした数）。"""
+    kept, at, gone = [], 0.0, 0
+    for a, b in ranges:
+        size = float(b) - float(a)
+        if size < SHORT_RANGE and len(ranges) > 1 and not any(
+                s["start"] < at + size and s["end"] > at + 0.05 for s in segments):
+            for s in segments:
+                if s["start"] >= at:
+                    s["start"], s["end"] = round(s["start"] - size, 3), round(s["end"] - size, 3)
+            gone += 1
+            continue
+        kept.append([a, b])
+        at += size
+    return kept, gone

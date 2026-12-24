@@ -9,7 +9,7 @@
   理由つきで残し、最後に並べて見せる。人が先に書いた物（通し読み.json・確認の印.json・chapters.txt・テロップ）は変えない
   - 通し読み: 仕上げの読み手（``final_reader``）の直しと、決まりの点検だけで進む
   - カット: 決まり S32 の候補（撮り直す前・「オッケーです」の後）のうち「切る」がおすすめの物だけを切る
-  - チャプター: 番組の型の章だけで進む。話題の章は後から足せる
+  - チャプター・要約・サムネの言葉: 字幕から案を書き、話していない言葉が入った案は落とす（``write_up``）
   - テロップ: 用語集にある言葉だけ
 - 門を通らない・決まりの点検が残る・ED の言葉が無いときは、足りない物を1つずつ言って止まる。直して同じ命令を
   もう一度打つと、続きから進む
@@ -94,22 +94,80 @@ def _marks(folder: Path) -> None:
 
 
 def _chapters(folder: Path) -> None:
-    lines = [x for x in (folder / kai.CHAPTER_DRAFT).read_text(encoding="utf-8").splitlines()
-             if x.strip() and not x.startswith("#")]
-    if len(lines) < 3:
-        raise Stop("chapters_fill", f"番組の型の章が {len(lines)} つしか見つからない（YouTube は3つ以上）。"
+    """番組の型の章に、話題の章の案を足す。同じ呼び出しで、空いている要約・ゲストの紹介・サムネの言葉も入れる。"""
+    from backend.program_package import chapters as ch
+    from backend.program_package import write_up
+    have = ch.parse((folder / kai.CHAPTER_DRAFT).read_text(encoding="utf-8"))
+    plan = kai.script_of(folder) or {}
+    lock = folder / kai.NAMES["lock"]
+    segments = _json(lock)["segments"] if lock.is_file() else []
+    got = {"chapters": have, "dropped": [], "model": "", "summary": "", "line1": "", "line2": ""}
+    if segments:
+        got = write_up.draft(segments, [(float(t), x) for t, x in have], plan, folder / kai.SUB_DIR / write_up.CACHE)
+    if len(got["chapters"]) < 3:
+        raise Stop("chapters_fill", f"章が {len(got['chapters'])} つしか見つからない（YouTube は3つ以上）。"
                                     f"{kai.CHAPTER_DRAFT} に話題の章を足して {kai.NAMES['package']} として置く")
+    lines = [f"{ch.stamp(t)} {x}" for t, x in got["chapters"]]
     (folder / kai.NAMES["package"]).write_text("\n".join(lines) + "\n", encoding="utf-8")
-    note(folder, "チャプター", f"番組の型の章 {len(lines)} つだけ（話題の章は足していない）")
+    more = f"・話題の章 {len(lines) - len(have)}（{got['model']} の案）" if got["model"] else "（話題の章は足していない）"
+    note(folder, "チャプター", f"番組の型の章 {len(have)}{more}")
+    path = folder / kai.SPEC_NAME
+    spec = _json(path) if path.is_file() else {}
+    post = spec.setdefault("post", {})
+    for key, value, label in (("summary", got["summary"], "要約"),
+                              ("intro", "、".join(plan["titles"]) + "の" if plan.get("titles") else "", "ゲストの紹介")):
+        if value and not str(post.get(key) or "").strip():
+            post[key] = value
+            note(folder, label, value.replace("\n", " / "))
+    if got["line1"] and not spec.get("thumb_text"):
+        spec["thumb_text"] = {"tag": (spec.get("title") or {}).get("tag", ""), "line1": got["line1"], "line2": got["line2"]}
+        note(folder, "サムネの言葉", f"{got['line1']}／{got['line2']}")
+    if path.is_file():
+        path.write_text(json.dumps(spec, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    if got["dropped"]:
+        note(folder, "使わなかった案", " / ".join(got["dropped"]))
+
+
+# 直すか決めるかしないと書き出せない点検のうち、言葉の聞き直しが要る物。止めずに進め、見直す所として並べる
+LATER = {"字幕の時刻", "台本の言葉", "同じ字幕", "書き方の混ざり", "サムネの言葉"}
+
+
+def _excuse(folder: Path) -> list[str]:
+    """点検で残った物のうち LATER を、見直す所として控えに残し、書き出しへ進めるようにする。残した文を返す。"""
+    kept = folder / "out" / kai.RULES_NAME
+    left = [x for x in _json(kept) if not x["why"] and x["check"] in LATER] if kept.is_file() else []
+    if left:
+        path = folder / kai.SPEC_NAME
+        spec = _json(path)
+        spec["rules_ok"] = [*(spec.get("rules_ok") or []),
+                            *({"check": x["check"], "has": x["text"], "why": "自動: 見せる前に Claude が見直す"} for x in left)]
+        path.write_text(json.dumps(spec, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        note(folder, "見直す所", " / ".join(f"{x['check']}: {x['text']}" for x in left))
+    return [x["text"] for x in left]
 
 
 def _run(folder: Path, version: str, music: str | None) -> None:
     with kai.alone(folder):
-        got = kai.run(folder, version, music)
+        try:
+            got = kai.run(folder, version, music)
+        except kai.KaiError:
+            spec = _json(folder / kai.SPEC_NAME)
+            undecided = "telop_candidates" in spec and not spec.get("telops") and not spec.get("telops_none")
+            if undecided:
+                heads = "・".join(c["head"] for c in spec["telop_candidates"])
+                _no_telops(folder, f"。説明を付けられる言葉: {heads}" if heads else "")
+            if not _excuse(folder) and not undecided:
+                raise
+            got = kai.run(folder, version, music)
     for x in got["kai"]["placed"]:
         print("決めた: " + x, flush=True)
     if not got.get("review"):
         raise Stop("run", "門を通らない: " + " / ".join(f"{c['label']}（{c['detail']}）" for c in got["checks"] if not c["ok"]), 1)
+
+
+def _no_telops(folder: Path, more: str = "") -> None:
+    kai.telops(folder, [], "自動: 用語集にある言葉が出てこない（足すときは kai telops）")
+    note(folder, "テロップ", "用語集にある言葉が無いので、入れていない" + more)
 
 
 def from_script(folder: Path) -> bool:
@@ -148,8 +206,7 @@ def advance(folder: Path, step: str, *, out: str, version: str, music: str | Non
     elif step == "chapters_fill":
         _chapters(folder)
     elif step == "telops":
-        kai.telops(folder, [], "自動: 用語集にある言葉が出てこない（足すときは kai telops）")
-        note(folder, "テロップ", "用語集にある言葉が無いので、入れていない")
+        _no_telops(folder)
     elif step == "run":
         _run(folder, version, music)
     elif step == "thumbs":
