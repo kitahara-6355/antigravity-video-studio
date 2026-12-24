@@ -146,7 +146,8 @@ def build(sidecar: dict, sheet: dict, reading: dict, answers: dict, tokens: list
     from subtitle_engine import review_sheet
 
     segs = copy.deepcopy(sidecar["segments"])
-    flags = {f["i"]: copy.deepcopy(f) for f in sheet.get("flags") or []}
+    # 候補の無い印（音声認識とだけ比べた控え）もある
+    flags = {f["i"]: {"options": [], **copy.deepcopy(f)} for f in sheet.get("flags") or []}
     items = {x["i"]: x for x in reading.get("items", [])}
     glossary = reading.get("glossary", [])
     log = {"fix_claude": [], "ok_claude": [], "fix_relisten": [], "ok_relisten": [], "asked": [], "para": [],

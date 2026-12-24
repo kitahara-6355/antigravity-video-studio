@@ -120,6 +120,34 @@ def check(lock: dict, spans: list[dict] | None = None, grace: float = GRACE_SEC)
     return {"spans": spans, "ng": ng, "unsure": unsure}
 
 
+def mend(side: dict) -> tuple[dict, list[str]]:
+    """揮毫の途中のカットを戻し（後ろの字幕の時刻をその分ずらす）、短い声の字幕を消す。直した所の説明も返す。
+
+    第2回は人が見つけて手で戻した（2026-12-17）。決まりどおりに直せる所なので、人に聞かずに直す。"""
+    side = {**side, "ranges": [[float(a), float(b)] for a, b in side.get("ranges") or []],
+            "segments": [dict(s) for s in side.get("segments") or []]}
+    said: list[str] = []
+    if not side["ranges"]:
+        return side, said
+    while cut := next((x for x in check(side)["ng"] if x["kind"] == "cut"), None):
+        at, (gone_from, gone_to) = cut["at"], cut["raw"]
+        k = next(i for i, (_, b) in enumerate(side["ranges"]) if abs(b - gone_from) < 0.02)
+        size = side["ranges"][k + 1][0] - side["ranges"][k][1]
+        side["ranges"][k:k + 2] = [[side["ranges"][k][0], side["ranges"][k + 1][1]]]
+        for s in side["segments"]:
+            for key in ("start", "end"):
+                if float(s[key]) > at + 0.01 or (key == "start" and float(s[key]) >= at - 0.01):
+                    s[key] = round(float(s[key]) + size, 3)
+        side.pop("cut_points", None)
+        said.append(f"揮毫の途中のカット {size:.1f} 秒を戻した（素材 {gone_from:.1f}〜{gone_to:.1f} 秒）")
+    voices = {(x["at"], x["text"]) for x in check(side)["ng"] if x["kind"] == "voice"}
+    if voices:
+        side["segments"] = [s for s in side["segments"] if (round(float(s["start"]), 2), str(s.get("text", ""))
+                                                            .replace("\n", "").strip()) not in voices]
+        said.append(f"揮毫の途中の短い声の字幕を {len(voices)} 枚消した")
+    return side, said
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description="揮毫の途中のカット・短い声の字幕を止める")
     sub = p.add_subparsers(dest="cmd", required=True)

@@ -626,7 +626,7 @@ def test_kai_lock_は確認の印を当てて素材に結び付けた固定を�
     assert kai.next_step(f)["step"] == "init"  # 指定がまだ無い
 
 
-def test_kai_pre_は_job_の出力を写し_通し読みと決まりを当てて_lock_の既定の入力を作る(tmp_path):
+def test_kai_pre_は_job_の出力を写し_通し読みと決まりを当てて_lock_の既定の入力を作る(tmp_path, monkeypatch):
     """第2回は prereview に8つの引数を手で渡し、出力の置き場も手で決めた（12-08）。"""
     from backend.program_package import kai
     f = tmp_path / "回"
@@ -647,8 +647,15 @@ def test_kai_pre_は_job_の出力を写し_通し読みと決まりを当てて
         kai.pre(f)
     (f / "raw.mp4").write_bytes(b"material")
     (f / "job.json").write_text(json.dumps({"out": str(out)}), encoding="utf-8")
-    got = kai.pre(f)
+    monkeypatch.setenv("AVS_CAPTION_EXAMPLES", str(tmp_path / "手本"))
+
+    def reader(side, raw, tokens, cache, **kw):
+        assert kw["skip"] == "" and raw == f / "raw.mp4"
+        return (dict(side, segments=[dict(s, text=s["text"].replace("テイク1です", "テイク1ですね")) for s in side["segments"]]),
+                {"edits": {"0": "テイク1ですね"}, "pending": [], "lines": 3, "dropped": [], "models": ["m"]})
+    got = kai.pre(f, reader=reader)
     assert got["need"] == "reading" and got["copied"] == ["ゼロ.subtitles.json", "ゼロ_確認の控え.json"]
+    assert len(got["read"]["edits"]) == 1
     assert kai.next_step(f)["step"] == "init"  # 指定がまだ無い回でも pre だけは回る
     reading = {"glossary": [{"term": "上野雅巳", "wrong": ["上野正美"]}], "items": [{"i": 2, "act": "ok"}],
                "cuts": [{"from_i": 0, "to_i": 0, "rec": "cut", "why": "撮り直す前"}]}
@@ -662,7 +669,7 @@ def test_kai_pre_は_job_の出力を写し_通し読みと決まりを当てて
     (f / "episode.json").unlink()
     kai.pre(f)
     pre = json.loads((f / "字幕" / "仕上げた.subtitles.json").read_text(encoding="utf-8"))
-    assert [s["text"] for s in pre["segments"]][1:] == ["上野雅巳先生です", "よろしくお願いします"]
+    assert [s["text"] for s in pre["segments"]] == ["テイク1ですね", "上野雅巳先生です", "よろしくお願いします"]
     assert json.loads((f / "字幕" / "仕上げた_確認の控え.json").read_text(encoding="utf-8"))["overlay"] is True
     seen = {}
     got = kai.pack(f, "drive-folder", cut=lambda raw, ranges, out: (seen.update(ranges=ranges), video(out, 3)),
@@ -1723,3 +1730,93 @@ def test_peek_は場面ごとの絵の枠の直しも前後だけの秒に直し
     a = peek.picture_at(pic, 10.0, 30.0)[0]
     assert (a["from"], round(a["to"], 1), a["fade"]) == (0.0, 8.9, 1.0)
     assert peek.picture_at(pic, 0.0, 10.0)[0]["fade"] == 0  # 溶け替わりは範囲の外
+
+
+def test_auto_は次の段を自分で進め_足りない物で止まる(tmp_path, monkeypatch):
+    from backend.program_package import auto, kai
+    steps = iter(["take", "reading", "pre", "pack", "lock", "ending"])
+    monkeypatch.setattr(kai, "next_step", lambda f, v: {"step": next(steps), "why": "なぜ", "command": ""})
+    seen = []
+    with pytest.raises(auto.Stop) as e:
+        auto.go(tmp_path, act=lambda f, step, **kw: seen.append(step), say=lambda x: None)
+    assert seen == ["take", "reading", "pre", "pack", "lock"] and e.value.step == "ending" and e.value.code == 2
+    monkeypatch.setattr(kai, "next_step", lambda f, v: {"step": "run", "why": "なぜ", "command": ""})
+    with pytest.raises(auto.Stop, match="同じ所"):
+        auto.go(tmp_path, act=lambda *a, **kw: None, say=lambda x: None)
+
+
+def test_auto_は切るがおすすめのカットだけを切り_決めた所を控えに残す(tmp_path):
+    from backend.program_package import auto, kai
+    (tmp_path / "字幕").mkdir()
+    sheet = {"flags": [{"i": 1}], "cuts": [
+        {"first": 0, "last": 2, "s": 0.0, "e": 9.0, "rec": "cut", "why": "撮り直す前"},
+        {"first": 5, "last": 6, "s": 20.0, "e": 25.0, "rec": "ask", "why": "長い"}]}
+    kai.sub_path(tmp_path, "pre_sheet").write_text(json.dumps(sheet, ensure_ascii=False), encoding="utf-8")
+    auto.advance(tmp_path, "review", out="", version="v1", music=None)
+    marks = json.loads(kai.sub_path(tmp_path, "marks").read_text(encoding="utf-8"))
+    assert [(m["cap"], m["cutTo"], m["cut"]) for m in marks] == [(0, 2, True)]
+    book = json.loads((tmp_path / auto.DECIDED).read_text(encoding="utf-8"))
+    assert "撮り直す前" in book["カット"] and book["要確認の字幕"].startswith("1 枚")
+    (tmp_path / kai.CHAPTER_DRAFT).write_text("# 案\n0:00 オープニング\n1:00 揮毫\n", encoding="utf-8")
+    with pytest.raises(auto.Stop, match="2 つしか"):
+        auto.advance(tmp_path, "chapters_fill", out="", version="v1", music=None)
+
+
+def test_remake_は入力をそろえて比べ_名前の無い結果と決まった終了コードを返す(tmp_path, monkeypatch, capsys):
+    from backend.program_package import remake
+    f, out = tmp_path / "回", tmp_path / "結果"
+    (f / "out").mkdir(parents=True)
+    (f / "episode.json").write_text(json.dumps({"recording": "R1"}), encoding="utf-8")
+    (f / "out" / "R1_remake.mp4").write_bytes(b"x")
+    data = {"files": {}, "ref": "ref.mp4", "music": "曲"}
+
+    def diff(made, ref, spec):
+        return {"made": "山田さん.mp4", "counts": {"要確認": level, "幅の中": 1, "決めた変更": 0}, "numbers": [],
+                "picture": [{"from": 1.0, "to": 2.0, "worst": 30.0, "worst_at": 1.5, "where": "左の上", "level": "要確認",
+                             "part": "本編", "why": "山田さんの帯"}], "sound": []}
+    kw = {"make": lambda *a: {"checks": [{"ok": True}, {"ok": False}]}, "compare": diff, "gather_": lambda a, b: data}
+    level = 1
+    assert remake.run(f, out, {}, **kw) == 1
+    level = 0
+    assert remake.run(f, out, {}, **kw) == 0
+    text = (out / "比較.json").read_text(encoding="utf-8") + (out / "まとめ.md").read_text(encoding="utf-8")
+    assert "山田" not in text and json.loads((out / "比較.json").read_text(encoding="utf-8"))["gates_ok"] == 1
+    monkeypatch.delenv(remake.INPUTS_ENV, raising=False)
+    assert remake.main([str(tmp_path / "空"), str(out)]) == 2
+    assert remake.INPUTS_ENV in capsys.readouterr().err
+
+
+def test_remake_は足りない入力だけを取り_回のフォルダの外には置かない(tmp_path, monkeypatch):
+    from backend import raw_source
+    from backend.program_package import remake
+    f = tmp_path / "回"
+    f.mkdir()
+    (f / "raw.mp4").write_bytes(b"x")
+    (f / "episode.json").write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(raw_source, "_list_files", lambda *a: [{"name": "入力.json", "id": "1"}, {"name": "v.mp4", "id": "2"}])
+    places = {"episode.json": "episode.json", "ref/v.mp4": "v.mp4"}
+    got = []
+
+    def fetch(service, rows, name, dest):
+        got.append(name)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(json.dumps({"files": places, "ref": "ref/v.mp4"}) if name == "入力.json" else "v", encoding="utf-8")
+    env = {remake.INPUTS_ENV: "id"}
+    assert remake.gather(f, env, drive=lambda: None, fetch=fetch)["ref"] == "ref/v.mp4"
+    assert got == ["入力.json", "v.mp4"]
+    places = {"../外.mp4": "v.mp4"}
+    (f / "入力.json").unlink()
+    with pytest.raises(remake.InputError, match="外"):
+        remake.gather(f, env, drive=lambda: None, fetch=fetch)
+
+
+def test_揮毫の途中のカットを戻し_短い声の字幕を消す():
+    from backend.program_package import kigou
+    side = {"ranges": [[0.0, 30.0], [35.0, 80.0]], "segments": [
+        {"start": 1.0, "end": 4.0, "text": "書いていただきたいと思います"}, {"start": 20.0, "end": 21.0, "text": "あっ"},
+        {"start": 28.0, "end": 32.0, "text": "この線は"}, {"start": 40.0, "end": 42.0, "text": "書きました"}]}
+    assert {x["kind"] for x in kigou.check(side)["ng"]} == {"cut", "voice"}
+    new, said = kigou.mend(side)
+    assert kigou.check(new)["ng"] == [] and new["ranges"] == [[0.0, 80.0]] and len(said) == 2
+    assert [(s["start"], s["end"]) for s in new["segments"]] == [(1.0, 4.0), (28.0, 37.0), (45.0, 47.0)]
+    assert side["segments"][3]["start"] == 40.0

@@ -949,3 +949,98 @@ def test_segments_are_made_from_the_second_listener_alone():
     long = [*toks("あ" * 30, 0.0), *toks("い" * 30, 6.3)]
     assert [set(s["text"]) for s in aligner.segments_from_tokens(long)] == [{"あ"}, {"い"}]
     assert aligner.segments_from_tokens([]) == []
+
+
+# ---- 仕上げの読み手（final_reader） ----
+
+def _side():
+    words = ["今日は手帳を書きます", "はい", "なんで料理を始めたのか", "毎日続けています"]
+    return {"ranges": [[0.0, 40.0]],
+            "segments": [{"start": i * 5.0, "end": i * 5.0 + 4, "text": w} for i, w in enumerate(words)]}
+
+
+class _Models:
+    def __init__(self, answers):
+        self.answers, self.calls = list(answers), []
+
+    def generate_content(self, *, model, contents, config):
+        import types as t
+        self.calls.append((model, contents))
+        a = self.answers.pop(0)
+        if isinstance(a, Exception):
+            raise a
+        return t.SimpleNamespace(text=a, model_version=model)
+
+
+def _read(tmp_path, answers, **kw):
+    import types as t
+
+    from subtitle_engine import final_reader as fr
+    m = _Models(answers)
+    got = fr.read(_side(), "raw.mp4", ["今日は揮毫を書きますなぜ料理をはじめたのか毎日続けています"], tmp_path / "控え",
+                  client=t.SimpleNamespace(models=m), sound=lambda *a: b"mp3", sleep=lambda s: None, workers=1,
+                  order=["A", "B"], **kw)
+    return got, m
+
+
+def test_読み手は音と聞き取りを渡し_直した行だけを当てる(tmp_path):
+    from subtitle_engine import final_reader as fr
+    answer = '[{"i": 0, "text": "今日は揮毫を書きます。"}, {"i": 2, "text": "なぜ料理をはじめたのか"}, {"i": 9, "text": "x"}]'
+    got, m = _read(tmp_path, [answer])
+    assert got["edits"] == {0: "今日は揮毫を書きます", 2: "なぜ料理をはじめたのか"} and got["pending"] == []
+    assert "聞B: 今日は揮毫を書きます" in m.calls[0][1][1]
+    new = fr.apply(_side(), {**got["edits"], 3: ""})
+    assert [s["text"].replace("\n", "") for s in new["segments"]] == ["今日は揮毫を書きます", "はい", "なぜ料理をはじめたのか"]
+    again, m2 = _read(tmp_path, [])   # 控えがあれば呼ばない
+    assert again["edits"] == got["edits"] and m2.calls == []
+
+
+def test_読み手は混んでいれば別のモデルに替え_だめなら案のまま残す(tmp_path):
+    got, m = _read(tmp_path, [OSError("503"), "[]"])
+    assert [c[0] for c in m.calls] == ["A", "B"] and got["models"] == ["B"]
+    got, m = _read(tmp_path / "2", [OSError("PerDay"), OSError("PerDay")])
+    assert got["pending"] == [[0, 3]] and got["edits"] == {} and len(m.calls) == 2
+
+
+def test_読み手の直しは_隣の行の文と長すぎる書き足しを弾く():
+    from subtitle_engine import final_reader as fr
+    assert fr.check_edit("あ", "あいうえおかきくけこさしすせそ", []) == "足しすぎ"
+    assert fr.check_edit("今日は", "今日は毎日続けています", ["毎日続けています"]) == "隣の行の文"
+    assert fr.check_edit("手帳を", "揮毫を", ["次の行"]) == ""
+    assert fr.lay("はい　あの今日は\nいい天気", "今日はいい天気") == "今日は\nいい天気"
+
+
+def test_読み手の手本は_切った場面を除き_その回自身の手本を使わない(tmp_path):
+    import json
+
+    from subtitle_engine import final_reader as fr
+    good = {"ranges": [[0.0, 14.0]], "segments": [{"start": 0.0, "end": 4.0, "text": "今日は揮毫を書きます"},
+                                                  {"start": 10.0, "end": 13.0, "text": "なぜ料理をはじめたのか"}]}
+    pairs = fr.make_examples(_side(), good)
+    assert pairs == [{"draft": "今日は手帳を書きます", "approved": "今日は揮毫を書きます"},
+                     {"draft": "なんで料理を始めたのか", "approved": "なぜ料理をはじめたのか"}]
+    (tmp_path / "回1.json").write_text(json.dumps(pairs), encoding="utf-8")
+    assert "→ 今日は揮毫を書きます" in fr.pick_examples(fr.load_examples(tmp_path))
+    assert fr.load_examples(tmp_path, "回1") == [] and fr.pick_examples([]) == ""
+
+
+def test_3つ目の耳は聞けなかった区切りだけを次に聞き直す(tmp_path):
+    import types as t
+
+    from subtitle_engine import final_reader as fr
+
+    def answer(text):
+        return t.SimpleNamespace(candidates=[t.SimpleNamespace(content=t.SimpleNamespace(parts=[t.SimpleNamespace(text=text)]))])
+
+    class M:
+        def __init__(self, xs): self.xs = list(xs)
+        def generate_content(self, **kw):
+            x = self.xs.pop(0)
+            if isinstance(x, Exception):
+                raise x
+            return x
+    kw = {"plan": [(0.0, 5.0), (5.0, 5.0)], "sound": lambda *a: b"", "sleep": lambda s: None, "tries": 1}
+    got = fr.listen("r", tmp_path / "b.json", client=t.SimpleNamespace(models=M([answer("こん"), OSError("x")])), **kw)
+    assert [g["text"] for g in got] == ["こん", ""]
+    got = fr.listen("r", tmp_path / "b.json", client=t.SimpleNamespace(models=M([answer("にちは")])), **kw)
+    assert [g["text"] for g in got] == ["こん", "にちは"]

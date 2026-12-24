@@ -225,7 +225,12 @@ def job(folder: Path, out: str) -> dict:
 SUB_DIR = "字幕"
 SUB = {"zero": "ゼロ.subtitles.json", "zero_sheet": "ゼロ_確認の控え.json", "reading": "通し読み.json",
        "answers": "聞き直し.json", "pre": "仕上げた.subtitles.json", "pre_sheet": "仕上げた_確認の控え.json",
-       "pre_log": "仕上げの記録.json", "marks": "確認の印.json"}
+       "pre_log": "仕上げの記録.json", "marks": "確認の印.json", "read": "読んだ.subtitles.json",
+       "read_sheet": "読んだ_確認の控え.json", "read_log": "読み手の記録.json"}
+READ_CACHE = "読み手"
+EXAMPLES_ENV = "AVS_CAPTION_EXAMPLES"
+# 直し方の手本（案 → 承認した字幕）。字幕の文が入るので、リポジトリの外に置く
+EXAMPLES_DIR = Path("/mnt/project-files/outputs/caption_examples")
 
 
 def sub_path(folder: Path, key: str) -> Path:
@@ -238,7 +243,49 @@ def _asr_name(raw: Path) -> str:
     return f"_align_rz_{content_digest(raw)[:8]}.json"
 
 
-def pre(folder: Path) -> dict:
+def examples_dir() -> Path:
+    return Path(os.environ.get(EXAMPLES_ENV) or EXAMPLES_DIR)
+
+
+def _about(spec: dict, plan: dict | None = None) -> str:
+    """読み手に渡す、番組と出る人と言葉（台本があれば、その名前・肩書き・流れ）。名前の字はここが正。"""
+    plan = plan or {}
+    pops = "、".join("（".join([p["name"], "・".join(p.get("lines") or [])]).rstrip("（") + ("）" if p.get("lines") else "")
+                    for p in spec.get("name_pops") or [] if p.get("name"))
+    names = "・".join(plan.get("terms") or [])
+    flow = " → ".join(plan.get("flow") or [])
+    return "書家・北原美麗の対談番組「美麗の書道対談」。" + (f"出る人: {pops}。" if pops else "") + (
+        f"出てくる言葉: {names}。" if names else "") + (f"話の流れ: {flow}。" if flow else "")
+
+
+def read_through(folder: Path, *, reader=None) -> dict:
+    """ゼロの字幕を、仕上げの読み手（音と3つの聞き取り・ほかの回の手本）で読み直して 字幕/読んだ… を作る。
+
+    モデルが混んでいて読めなかったまとまりは案のまま残る（記録の pending）。もう一度回すと残りだけを読む。
+    通し読み.json を書いた後は、字幕の番号がずれるので読み直さない。"""
+    from subtitle_engine import aligner, final_reader, review_sheet
+    raw = folder / NAMES["raw"]
+    side = json.loads(sub_path(folder, "zero").read_text(encoding="utf-8"))
+    asr = folder / SUB_DIR / _asr_name(raw)
+    tokens = aligner.cached_tokens(str(asr)) if asr.is_file() else []
+    spec_path = folder / SPEC_NAME
+    spec = json.loads(spec_path.read_text(encoding="utf-8")) if spec_path.is_file() else {}
+    try:
+        new, log = (reader or final_reader.run)(side, raw, tokens, folder / SUB_DIR / READ_CACHE, about=_about(spec, script_of(folder)),
+                                                examples=examples_dir(), skip=spec.get("recording", ""))
+    except final_reader.NoClient as e:  # 鍵が無い所でも先へ進める。案のまま残し、読んでいないことを記録に出す
+        n = len(side["segments"])
+        new, log = side, {"edits": {}, "dropped": [], "pending": [[0, n - 1]], "models": [], "lines": n, "error": str(e)}
+    from backend.program_package import kigou
+    new, log["mended"] = kigou.mend(new)
+    old = json.loads(sub_path(folder, "zero_sheet").read_text(encoding="utf-8"))
+    sheet = review_sheet.export(new, old.get("run", ""), old.get("label", ""), old.get("video", ""), tokens or None)
+    for key, data in (("read", new), ("read_sheet", sheet), ("read_log", log)):
+        sub_path(folder, key).write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    return log
+
+
+def pre(folder: Path, *, reader=None) -> dict:
     """人に見せる前の仕上げ（prereview）を、回のフォルダの決まった名前で通す。
 
     第2回は、edit_job の出力（ゼロの字幕・確認の控え・音声認識の控え）を探して、prereview に8つの引数を
@@ -277,9 +324,10 @@ def pre(folder: Path) -> dict:
             shutil.copy2(a, asr)
             copied.append(asr.name)
     if not sub_path(folder, "reading").is_file():
-        return {"copied": copied, "need": "reading"}
-    side = json.loads(sub_path(folder, "zero").read_text(encoding="utf-8"))
-    sheet = json.loads(sub_path(folder, "zero_sheet").read_text(encoding="utf-8"))
+        return {"copied": copied, "need": "reading", "read": read_through(folder, reader=reader)}
+    base = "read" if sub_path(folder, "read").is_file() else "zero"
+    side = json.loads(sub_path(folder, base).read_text(encoding="utf-8"))
+    sheet = json.loads(sub_path(folder, f"{base}_sheet").read_text(encoding="utf-8"))
     reading = json.loads(sub_path(folder, "reading").read_text(encoding="utf-8"))
     ans_path = sub_path(folder, "answers")
     answers = json.loads(ans_path.read_text(encoding="utf-8")) if ans_path.is_file() else {}
@@ -1251,7 +1299,11 @@ def main(argv: list[str] | None = None) -> int:
             if got["copied"]:
                 print(f"写しました（{SUB_DIR}/）: " + "・".join(got["copied"]))
             if got["need"] == "reading":
-                print(f"次: 字幕を通しで読んで {a.folder / SUB_DIR / SUB['reading']} を書く（caption-review 手順1〜2）")
+                rd = got["read"]
+                print(f"読み手が直した字幕 {len(rd['edits'])} / {rd['lines']} 枚")
+                if rd["pending"]:
+                    print(f"知らせ: モデルが混んでいて読めなかったまとまりが {len(rd['pending'])} つ（もう一度 pre で残りだけ読む）")
+                print(f"次: 字幕（{SUB['read']}）を通しで読んで {a.folder / SUB_DIR / SUB['reading']} を書く（caption-review 手順1〜2）")
                 return 0
             print(f"仕上げました: {a.folder / SUB_DIR / SUB['pre']}（要確認 {got['flags']} か所・カットの候補 {got['cuts']}）")
             if got["standards_failed"]:
