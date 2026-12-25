@@ -205,6 +205,226 @@
       "created_at": "2026-01-17T20:07:00Z"
     },
     {
+      "id": "pn_216",
+      "incorrect": "固形墨",
+      "correct": "固形墨",
+      "type": "term",
+      "context_hint": "書道用語。こけいぼく。磨って使う固まりの墨（表記の固定・字幕の切れ目で割らない）。2026-12-25",
+      "confirmed": true,
+      "usage_count": 0,
+      "created_at": "2026-12-25T05:00:00Z"
+    },
+    {
+      "id": "pn_217",
+      "incorrect": "液体墨",
+      "correct": "液体墨",
+      "type": "term",
+      "context_hint": "書道用語。えきたいぼく。磨らずに使える墨（表記の固定・字幕の切れ目で割らない）。2026-12-25",
+      "confirmed": true,
+      "usage_count": 0,
+      "created_at": "2026-12-25T05:00:00Z"
+    },
+    {
+      "id": "pn_218",
+      "incorrect": "油煙墨",
+      "correct": "油煙墨",
+      "type": "term",
+      "context_hint": "書道用語。ゆえんぼく。油を燃やした煤の墨（表記の固定・字幕の切れ目で割らない）。2026-12-25",
+      "confirmed": true,
+      "usage_count": 0,
+      "created_at": "2026-12-25T05:00:00Z"
+    },
+    {
+      "id": "pn_219",
+      "incorrect": "松煙墨",
+      "correct": "松煙墨",
+      "type": "term",
+      "context_hint": "書道用語。しょうえんぼく。松を燃やした煤の墨（表記の固定・字幕の切れ目で割らない）。2026-12-25",
+      "confirmed": true,
+      "usage_count": 0,
+      "created_at": "2026-12-25T05:00:00Z"
+    },
+    {
+      "id": "pn_220",
+      "incorrect": "油煙",
+      "correct": "油煙",
+      "type": "term",
+      "context_hint": "書道用語。ゆえん。油を燃やして取る煤（表記の固定・字幕の切れ目で割らない）。2026-12-25",
+      "confirmed": true,
+      "usage_count": 0,
+      "created_at": "2026-12-25T05:00:00Z"
+    },
+    {
+      "id": "pn_221",
+      "incorrect": "松煙",
+      "correct": "松煙",
+      "type": "term",
+      "context_hint": "書道用語。しょうえん。松を燃やして取る煤（表記の固定・字幕の切れ目で割らない）。2026-12-25",
+      "confirmed": true,
+      "usage_count": 0,
+      "created_at": "2026-12-25T05:00:00Z"
+    },
+    {
+      "id": "pn_222",
+      "incorrect": "彩煙墨",
+      "correct": "彩煙墨",
+      "type": "term",
+      "context_hint": "書道用語。さいえんぼく。色の付いた固形の墨。「採煙」と同じ音（表記の固定・字幕の切れ目で割らない）。2026-12-25",
+      "confirmed": true,
+      "usage_count": 0,
+      "created_at": "2026-12-25T05:00:00Z"
+    },
+    {
+      "id": "pn_223",
+      "incorrect": "採煙",
+      "correct": "採煙",
+      "type": "term",
+      "context_hint": "書道用語。さいえん。煤を取る作業。「彩煙墨」と同じ音（表記の固定・字幕の切れ目で割らない）。2026-12-25",
+      "confirmed": true,
+      "usage_count": 0,
+      "created_at": "2026-12-25T05:00:00Z"
+    },
+    {
+      "id": "pn_224",
+      "incorrect": "青墨",
+      "correct": "青墨",
+      "type": "term",
+      "context_hint": "書道用語。せいぼく。青みのある墨（表記の固定・字幕の切れ目で割らない）。2026-12-25",
+      "confirmed": true,
+      "usage_count": 0,
+      "created_at": "2026-12-25T05:00:00Z"
+    },
+    {
+      "id": "pn_225",
+      "incorrect": "宿墨",
+      "correct": "宿墨",
+      "type": "term",
+      "context_hint": "書道用語。しゅくぼく。磨ってから時間のたった墨（表記の固定・字幕の切れ目で割らない）。2026-12-25",
+      "confirmed": true,
+      "usage_count": 0,
+      "created_at": "2026-12-25T05:00:00Z"
+    },
+    {
+      "id": "pn_226",
+      "incorrect": "膠",
+      "correct": "膠",
+      "type": "term",
+      "context_hint": "書道用語。にかわ。墨の材料の天然ののり（表記の固定・字幕の切れ目で割らない）。2026-12-25",
+      "confirmed": true,
+      "usage_count": 0,
+      "created_at": "2026-12-25T05:00:00Z"
+    },
+    {
+      "id": "pn_227",
+      "incorrect": "煤",
+      "correct": "煤",
+      "type": "term",
+      "context_hint": "書道用語。すす。墨の材料（表記の固定・字幕の切れ目で割らない）。2026-12-25",
+      "confirmed": true,
+      "usage_count": 0,
+      "created_at": "2026-12-25T05:00:00Z"
+    },
+    {
+      "id": "pn_228",
+      "incorrect": "龍脳",
+      "correct": "龍脳",
+      "type": "term",
+      "context_hint": "書道用語。りゅうのう。墨の香料（表記の固定・字幕の切れ目で割らない）。2026-12-25",
+      "confirmed": true,
+      "usage_count": 0,
+      "created_at": "2026-12-25T05:00:00Z"
+    },
+    {
+      "id": "pn_229",
+      "incorrect": "樟脳",
+      "correct": "樟脳",
+      "type": "term",
+      "context_hint": "書道用語。しょうのう。香料（表記の固定・字幕の切れ目で割らない）。2026-12-25",
+      "confirmed": true,
+      "usage_count": 0,
+      "created_at": "2026-12-25T05:00:00Z"
+    },
+    {
+      "id": "pn_230",
+      "incorrect": "菜種油",
+      "correct": "菜種油",
+      "type": "term",
+      "context_hint": "書道用語。なたねあぶら。油煙のもとになる油（表記の固定・字幕の切れ目で割らない）。2026-12-25",
+      "confirmed": true,
+      "usage_count": 0,
+      "created_at": "2026-12-25T05:00:00Z"
+    },
+    {
+      "id": "pn_231",
+      "incorrect": "灯芯",
+      "correct": "灯芯",
+      "type": "term",
+      "context_hint": "書道用語。とうしん。油に火をつける芯（表記の固定・字幕の切れ目で割らない）。2026-12-25",
+      "confirmed": true,
+      "usage_count": 0,
+      "created_at": "2026-12-25T05:00:00Z"
+    },
+    {
+      "id": "pn_232",
+      "incorrect": "生墨",
+      "correct": "生墨",
+      "type": "term",
+      "context_hint": "書道用語。なまずみ。練りたてのやわらかい墨（表記の固定・字幕の切れ目で割らない）。2026-12-25",
+      "confirmed": true,
+      "usage_count": 0,
+      "created_at": "2026-12-25T05:00:00Z"
+    },
+    {
+      "id": "pn_233",
+      "incorrect": "木型",
+      "correct": "木型",
+      "type": "term",
+      "context_hint": "書道用語。きがた。墨の形を作る木の型（表記の固定・字幕の切れ目で割らない）。2026-12-25",
+      "confirmed": true,
+      "usage_count": 0,
+      "created_at": "2026-12-25T05:00:00Z"
+    },
+    {
+      "id": "pn_234",
+      "incorrect": "型入れ",
+      "correct": "型入れ",
+      "type": "term",
+      "context_hint": "書道用語。かたいれ。型に入れる作業（表記の固定・字幕の切れ目で割らない）。2026-12-25",
+      "confirmed": true,
+      "usage_count": 0,
+      "created_at": "2026-12-25T05:00:00Z"
+    },
+    {
+      "id": "pn_235",
+      "incorrect": "灰乾燥",
+      "correct": "灰乾燥",
+      "type": "term",
+      "context_hint": "書道用語。はいかんそう。灰に入れて水分を抜く作業（表記の固定・字幕の切れ目で割らない）。2026-12-25",
+      "confirmed": true,
+      "usage_count": 0,
+      "created_at": "2026-12-25T05:00:00Z"
+    },
+    {
+      "id": "pn_236",
+      "incorrect": "木簡",
+      "correct": "木簡",
+      "type": "term",
+      "context_hint": "書道用語。もっかん。字を書いた昔の木の札（表記の固定・字幕の切れ目で割らない）。2026-12-25",
+      "confirmed": true,
+      "usage_count": 0,
+      "created_at": "2026-12-25T05:00:00Z"
+    },
+    {
+      "id": "pn_237",
+      "incorrect": "千字文",
+      "correct": "千字文",
+      "type": "term",
+      "context_hint": "書道用語。せんじもん。習字の手本にも使う、千の字の詩（表記の固定・字幕の切れ目で割らない）。2026-12-25",
+      "confirmed": true,
+      "usage_count": 0,
+      "created_at": "2026-12-25T05:00:00Z"
+    },
+    {
       "id": "pn_021",
       "incorrect": "加藤文彦",
       "correct": "加藤文彦",
