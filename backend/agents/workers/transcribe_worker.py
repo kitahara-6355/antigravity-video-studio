@@ -7,7 +7,8 @@ CTranslate2デストラクタ→CUDAクラッシュ回避のためサブプロ�
 
 **エンジンは2つ**（2026-09-26 ユーザー決定: 主は Gemini 音声入力、従は Whisper）。
 `AVS_TRANSCRIBE_ENGINE=gemini` で Gemini（`subtitle_engine.gemini_transcriber`）を使い、
-落ちたら Whisper に切り替える（切り替えた事実は警告と結果に残す）。
+落ちたら2つ目の聞き取り（手元の ReazonSpeech・`subtitle_engine.aligner`）、それも無ければ Whisper に
+切り替える（切り替えた事実は警告と結果に残す）。
 既定は whisper のまま — Gemini は課金経路なので、明示した実走だけが叩く。
 """
 
@@ -104,6 +105,13 @@ class TranscribeWorker(PipelineStageWorker):
             state["thread_exception"] = e
             logger.error(f"stdout読取スレッドで予期しない例外が発生: {e}", exc_info=True)
 
+    def _read_stderr_worker(self, proc: subprocess.Popen, state: dict) -> None:
+        """stderr を読み続ける。**読まないとパイプ（64KB）が埋まり、子プロセスが止まる。**"""
+        try:
+            state["stderr"] = (proc.stderr.read() if proc.stderr else "") or ""
+        except (OSError, ValueError) as e:
+            logger.debug(f"stderr読取スレッド終了 (想定内): {e}")
+
     def _handle_timeout(self, proc: subprocess.Popen, checkpoint_path: str, model_size: str, timeout: int) -> dict:
         """タイムアウト発生時の後処理とリカバリを試みる"""
         logger.error(f"⏰ Whisperサブプロセスがタイムアウト({timeout}秒) — 強制終了")
@@ -135,35 +143,22 @@ class TranscribeWorker(PipelineStageWorker):
             errors="replace"
         )
 
-        state = {"last_result": None, "thread_exception": None}
-        reader_thread = threading.Thread(
-            target=self._read_stdout_worker,
-            args=(proc, state),
-            daemon=True
-        )
-        reader_thread.start()
+        state = {"last_result": None, "thread_exception": None, "stderr": ""}
+        readers = [threading.Thread(target=work, args=(proc, state), daemon=True)
+                   for work in (self._read_stdout_worker, self._read_stderr_worker)]
+        for reader in readers:
+            reader.start()
 
-        stderr_out = ""
         try:
             # タイムアウト付きで完了を待つ
             try:
                 proc.wait(timeout=TIMEOUT)
             except subprocess.TimeoutExpired:
-                try:
-                    stderr_out = proc.stderr.read() if proc.stderr else ""
-                except OSError:
-                    pass
+                # 先に止める。動いている子の stderr を読み切ろうとすると、終わるまで戻らない
                 return self._handle_timeout(proc, checkpoint_path, model_size, TIMEOUT)
             finally:
-                # 読込スレッドの終了を待つ
-                if reader_thread.is_alive():
-                    reader_thread.join(timeout=5)
-                # エラー出力の先取り (パイプを閉じる前)
-                if proc.returncode != 0:
-                    try:
-                        stderr_out = proc.stderr.read() if proc.stderr else ""
-                    except (OSError, ValueError):
-                        pass
+                for reader in readers:
+                    reader.join(timeout=5)
         finally:
             # 1. パイプのクローズ
             for pipe in (proc.stdout, proc.stderr):
@@ -197,7 +192,7 @@ class TranscribeWorker(PipelineStageWorker):
             return {"status": "completed", "device": "unknown", "model": model_size}
 
         # **末尾を出す。** 先頭は起動時の INFO ログで埋まり、原因（例外）が切れて見えなかった
-        raise RuntimeError(f"Whisperサブプロセス失敗: exit={proc.returncode}, stderr=…{stderr_out[-800:]}")
+        raise RuntimeError(f"Whisperサブプロセス失敗: exit={proc.returncode}, stderr=…{state['stderr'][-800:]}")
 
     async def execute(self, ctx: PipelineContext) -> StageResult:
         """文字起こしを実行
@@ -250,6 +245,13 @@ class TranscribeWorker(PipelineStageWorker):
             # チェックポイントからセグメントを読み込み
             logger.info(f"📖 チェックポイントからセグメント読み込み: {checkpoint_path}")
             segments = self._load_segments_from_checkpoint(checkpoint_path)
+            failed = result.get("failed_ranges") or []
+            if failed:
+                # 起こせなかった区間がある結果は次の実行で使い回さない（欠けたまま「完了」になる）
+                where = "、".join(f"{int(a) // 60}:{int(a) % 60:02d}〜{int(b) // 60}:{int(b) % 60:02d}"
+                                 for a, b in failed)
+                ctx.warnings.append(f"文字起こし: Whisper が起こせなかった区間があります（{where}）")
+                Path(checkpoint_path).unlink(missing_ok=True)
             ctx.segments = segments
             logger.info(f"📊 [T-013] TranscribeWorker出口: ctx.segments={len(ctx.segments)}件")
 
@@ -269,7 +271,7 @@ class TranscribeWorker(PipelineStageWorker):
 
     async def _execute_gemini(self, ctx: PipelineContext, whisper_checkpoint: str,
                               start: float):
-        """Gemini で起こす。**落ちたら `None`**（呼び出し側が Whisper に切り替える）。"""
+        """Gemini で起こす。落ちたら手元の音声認識、それも無ければ **`None`**（呼び出し側が Whisper に切り替える）。"""
         checkpoint = _gemini_checkpoint(whisper_checkpoint)
         if Path(checkpoint).exists() and Path(checkpoint).stat().st_size > 1000:
             from subtitle_engine import gemini_transcriber
@@ -302,6 +304,9 @@ class TranscribeWorker(PipelineStageWorker):
                       **tx.cache_meta()})
             journal.unlink(missing_ok=True)
         except Exception as e:  # noqa: BLE001 — 主経路の失敗は従経路へ。理由は残す
+            second = await self._second_listener(ctx, start, e)
+            if second is not None:
+                return second
             logger.warning(f"⚠️ Gemini 文字起こしに失敗 → Whisper に切り替えます: {e}")
             ctx.warnings.append(f"文字起こし: Gemini が失敗したため Whisper に切り替えました（{e}）")
             return None
@@ -317,6 +322,26 @@ class TranscribeWorker(PipelineStageWorker):
                   "rechecked": tx.rechecked, "coverage": tx.coverage, "second_pass": fusion},
             duration_seconds=round(time.time() - start, 1),
         )
+
+    async def _second_listener(self, ctx: PipelineContext, start: float, why: Exception):
+        """Gemini が使えないとき、2つ目の聞き取り（手元の音声認識）だけで起こす。用意が無ければ `None`。
+
+        同じ聞き取りとは食い違わないので、機械の要確認は付かない。人が全部を見る前提で警告を残す。"""
+        from subtitle_engine import aligner
+        if not aligner.available():
+            return None
+        tokens = await asyncio.get_running_loop().run_in_executor(None, aligner.tokens_for, ctx.video_path)
+        segments = aligner.segments_from_tokens(tokens or [])
+        if not segments:
+            return None
+        logger.warning(f"⚠️ Gemini 文字起こしに失敗 → 手元の音声認識で起こします: {why}")
+        ctx.warnings.append("文字起こし: Gemini が失敗したため手元の音声認識で起こしました。"
+                            f"2つ目の聞き取りとの照合が無いので、字幕を全部確かめてください（{why}）")
+        ctx.segments = segments
+        return StageResult(
+            stage_name=self.name, success=True, detail=f"{len(segments)}セグメント検出 (手元の音声認識)",
+            data={"segment_count": len(segments), "engine": "local", "model": aligner.MODEL_NAME},
+            duration_seconds=round(time.time() - start, 1))
 
     def _read_gemini_checkpoint(self, checkpoint: str) -> list[dict]:
         from subtitle_engine import gemini_transcriber

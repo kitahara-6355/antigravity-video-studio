@@ -98,6 +98,9 @@ _OPENING = re.compile(r"始まりました|始まります")
 _GREETING = re.compile(r"こんにちは|こんばんは")
 _COUNT = re.compile(r"^[\s　]*([0-9０-９一二三四五]\s*　?){2,}[\s　]*$|よーい|スタート")
 _OK_END = re.compile(r"^(はい[\s　]*)?(オッケー|OK|ＯＫ|カット)(です)?[!！]?$", re.IGNORECASE)
+_STAFF = re.compile(r"これでいい(かな|ですか|でしょうか)|こんな感じ(で|でいい|$)")
+_OK_LINE = re.compile(r"(^|[\s　\n。?？!！])(オッケー|OK|ＯＫ)(です)?[!！。]?$", re.IGNORECASE)
+STAFF_GAP, STAFF_MAX = 1.5, 20.0   # 段取りの確かめのやり取りを、前後の間（秒）で切り出す。これより長ければ候補にしない
 OPENING_SPAN = 0.3   # 頭から全体の 3 割の中でオープニングを探す
 ENDING_SPAN = 0.3    # 終わりから全体の 3 割の中で「オッケーです」を探す
 
@@ -132,6 +135,32 @@ def auto_cuts(segments: list[dict]) -> list[dict]:
     return out
 
 
+def staff_talk(segments: list[dict], ranges: list | None = None) -> list[dict]:
+    """本編の途中の段取りの確かめ（「こんな感じ。これでいいかな？」「オッケー」）をカットの候補にする。
+
+    第2回では、揮毫の用意の 9.6 秒がこれだった。人が切った所のうち、機械が残したのはここだけ（2026-12-24）。
+    話の中の「オッケーって言ったら」は、行の終わりの「オッケー」ではないので拾わない。
+    前後の間は、無音を詰める前の素材の秒（``ranges``）で見る。"""
+    from subtitle_engine import review_sheet
+    at = [(review_sheet.source_time(float(s["start"]), ranges or []), review_sheet.source_time(float(s["end"]), ranges or []))
+          for s in segments]
+    out = []
+    for i, s in enumerate(segments):
+        if not _OK_LINE.search(s["text"].strip()):
+            continue
+        a = b = i
+        while a > 0 and at[a][0] - at[a - 1][1] < STAFF_GAP:
+            a -= 1
+        while b + 1 < len(segments) and at[b + 1][0] - at[b][1] < STAFF_GAP:
+            b += 1
+        if at[b][1] - at[a][0] > STAFF_MAX:
+            continue
+        if any(_STAFF.search(x["text"].replace("\n", "")) for x in segments[a:i + 1]):
+            out.append({"from_i": a, "to_i": b, "rec": "cut", "auto": True,
+                        "why": "本編の途中の、段取りの確かめのやり取り（自動の候補）"})
+    return out
+
+
 def merge_cuts(reading_cuts: list[dict], auto: list[dict]) -> list[dict]:
     """Claude の候補を先に、重ならない自動の候補を後に足す。"""
     out = list(reading_cuts)
@@ -141,17 +170,20 @@ def merge_cuts(reading_cuts: list[dict], auto: list[dict]) -> list[dict]:
     return out
 
 
-def build(sidecar: dict, sheet: dict, reading: dict, answers: dict, tokens: list | None = None) -> tuple[dict, dict, dict]:
-    """(新しい字幕の sidecar, 新しい確認の控え, 何をしたかの集計) を返す。"""
-    from subtitle_engine import review_sheet
+def build(sidecar: dict, sheet: dict, reading: dict, answers: dict, tokens: list | None = None,
+          people: list[tuple[str, str]] | None = None,
+          titles: list[str] | None = None, words: list[str] | None = None) -> tuple[dict, dict, dict]:
+    """(新しい字幕の sidecar, 新しい確認の控え, 何をしたかの集計) を返す。people は台本の（名前, 名字）、titles は肩書き、words は大切な言葉。"""
+    from subtitle_engine import review_sheet, tidy
 
     segs = copy.deepcopy(sidecar["segments"])
-    flags = {f["i"]: copy.deepcopy(f) for f in sheet.get("flags") or []}
+    # 候補の無い印（音声認識とだけ比べた控え）もある
+    flags = {f["i"]: {"options": [], **copy.deepcopy(f)} for f in sheet.get("flags") or []}
     items = {x["i"]: x for x in reading.get("items", [])}
     glossary = reading.get("glossary", [])
     log = {"fix_claude": [], "ok_claude": [], "fix_relisten": [], "ok_relisten": [], "asked": [], "para": [],
            "glossary": [], "punct": [], "split": []}
-    cuts = merge_cuts(reading.get("cuts", []), auto_cuts(segs))
+    cuts = merge_cuts(merge_cuts(reading.get("cuts", []), auto_cuts(segs)), staff_talk(segs, sidecar.get("ranges")))
     cut_rec = set()
     for c in cuts:
         if c.get("rec") == "cut":
@@ -212,6 +244,9 @@ def build(sidecar: dict, sheet: dict, reading: dict, answers: dict, tokens: list
 
     segs, where = split_long(segs, tokens)
     log["split"] = [k for k, v in where.items() if len(v) > 1]
+    log["names"] = tidy.names(segs, people or [], titles)
+    log["words"] = tidy.spelling(segs, words or [], medical=any(re.search("病院|医", t) for t in titles or []))
+    log["paced"] = tidy.pace(segs)
     out_sidecar = dict(sidecar, segments=segs)
     out_sheet = review_sheet.export(out_sidecar, sheet.get("run", ""), sheet.get("label", ""), sheet.get("video", ""))
     out_sheet["flags"] = []
@@ -293,7 +328,15 @@ def apply_marks(sidecar: dict, marks: list[dict]) -> tuple[dict, dict]:
             continue
         shift = sum(b - a for a, b in spans if b <= float(s["start"]) + 1e-6)
         out_segs.append(dict(s, start=round(float(s["start"]) - shift, 3), end=round(float(s["end"]) - shift, 3)))
-    out = dict(sidecar, segments=out_segs, ranges=remove_spans(sidecar.get("ranges") or [], spans))
+    from subtitle_engine import tidy
+    ranges = remove_spans(sidecar.get("ranges") or [], spans)
+    if spans:  # 切った後に残った、字幕の無い一瞬の映像（第2回は最後に 0.15 秒残った）
+        ranges, log["slivers"] = tidy.slivers(ranges, out_segs)
+    out = dict(sidecar, segments=out_segs, ranges=ranges)
+    if sidecar.get("gone"):   # 外した字幕の控えも同じだけ詰める（ずれると、前後の字幕でくり返している言葉を欠落と数える）
+        kept = [g for g in sidecar["gone"] if not any(a <= float(g.get("start", 0)) < b for a, b in spans)]
+        out["gone"] = [dict(g, **{k: round(float(g[k]) - sum(b - a for a, b in spans if b <= float(g[k]) + 1e-6), 3)
+                                  for k in ("start", "end") if k in g}) for g in kept]
     out.pop("cut_points", None)
     log["seconds_before"] = round(total, 2)
     log["seconds_after"] = round(sum(b - a for a, b in out["ranges"]), 2)

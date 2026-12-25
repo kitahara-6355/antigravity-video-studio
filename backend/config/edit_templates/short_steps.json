@@ -1,0 +1,86 @@
+{
+ "id": "short_steps",
+ "order": 9,
+ "name": "3つの手順",
+ "line": "コツを順番に",
+ "like": "料理や勉強の縦の短い動画",
+ "status": "使える",
+ "engine": "template",
+ "shape": "縦",
+ "length": "15〜45秒",
+ "shoot": [
+  {
+   "icon": "✍️",
+   "text": "真上から手元"
+  },
+  {
+   "icon": "🔢",
+   "text": "手順は3つ"
+  },
+  {
+   "icon": "🏁",
+   "text": "最後に完成の字"
+  }
+ ],
+ "pace": {
+  "head": 0.08,
+  "tail": 0.15,
+  "pause_max": 0.3
+ },
+ "hand": {
+  "speed": 1.8,
+  "seconds": 9.0,
+  "mode": "steps"
+ },
+ "zoom": {
+  "from": 1.0,
+  "to": 1.0
+ },
+ "join": {
+  "kind": "cut"
+ },
+ "grade": "eq=contrast=1.03:brightness=0.02",
+ "layout": {
+  "pic": [
+   60,
+   400,
+   960,
+   960
+  ],
+  "bg": "#F6F1E7"
+ },
+ "caption": {
+  "font": "gothic",
+  "size": 70,
+  "fill": "#2B2A28",
+  "shadow": 0,
+  "y": 0.785,
+  "chars": 12,
+  "strong": "color",
+  "strong_fill": "#C8402F",
+  "strong_scale": 1.0,
+  "anim": "none",
+  "lines": 3
+ },
+ "side": {
+  "kind": "number",
+  "font": "gothic",
+  "size": 78,
+  "title_size": 100,
+  "fill": "#2B2A28",
+  "accent": "#C8402F",
+  "y": 0.09,
+  "chars": 10,
+  "dots_y": 0.178,
+  "name_y": 0.765
+ },
+ "audio": {
+  "lufs": -14,
+  "bgm": "white_cocktail",
+  "bgm_db": -18,
+  "duck_db": -6,
+  "sfx": [
+   "tick"
+  ]
+ }
+}

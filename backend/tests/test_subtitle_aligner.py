@@ -938,3 +938,183 @@ def test_an_unheard_caption_estimated_past_the_scene_stays_before_the_next_ancho
     aligner.interpolate_unaligned(caps)
     assert caps[1]["end"] == pytest.approx(54.0)
     assert caps[1]["start"] == pytest.approx(54.0 - 2 / aligner.SLOW_CPS, abs=1e-3)
+
+
+def test_segments_are_made_from_the_second_listener_alone():
+    """Gemini が使えないときに、手元の音声認識だけで起こす形（R2.5-C4）。"""
+    got = aligner.segments_from_tokens([*toks("こんにちは", 1.0), *toks("書家です", 3.0)])
+    assert [(s["start"], s["text"]) for s in got] == [(1.0, "こんにちは"), (3.0, "書家です")]
+    assert all(a["end"] <= b["start"] for a, b in zip(got, got[1:], strict=False))
+    # 切れ目の無い長い話は、一番間の空いた所で分ける
+    long = [*toks("あ" * 30, 0.0), *toks("い" * 30, 6.3)]
+    assert [set(s["text"]) for s in aligner.segments_from_tokens(long)] == [{"あ"}, {"い"}]
+    assert aligner.segments_from_tokens([]) == []
+
+
+# ---- 仕上げの読み手（final_reader） ----
+
+def _side():
+    words = ["今日は手帳を書きます", "はい", "なんで料理を始めたのか", "毎日続けています"]
+    return {"ranges": [[0.0, 40.0]],
+            "segments": [{"start": i * 5.0, "end": i * 5.0 + 4, "text": w} for i, w in enumerate(words)]}
+
+
+class _Models:
+    def __init__(self, answers):
+        self.answers, self.calls = list(answers), []
+
+    def generate_content(self, *, model, contents, config):
+        import types as t
+        self.calls.append((model, contents))
+        a = self.answers.pop(0)
+        if isinstance(a, Exception):
+            raise a
+        return t.SimpleNamespace(text=a, model_version=model)
+
+
+def _read(tmp_path, answers, ears=("今日は揮毫を書きますなぜ料理をはじめたのか毎日続けています",), **kw):
+    import types as t
+
+    from subtitle_engine import final_reader as fr
+    m = _Models(answers)
+    got = fr.read(_side(), "raw.mp4", list(ears), tmp_path / "控え",
+                  client=t.SimpleNamespace(models=m), sound=lambda *a: b"mp3", sleep=lambda s: None, workers=1,
+                  order=["A", "B"], **kw)
+    return got, m
+
+
+def test_読み手は音と聞き取りを渡し_直した行だけを当てる(tmp_path):
+    from subtitle_engine import final_reader as fr
+    answer = '[{"i": 0, "text": "今日は揮毫を書きます。"}, {"i": 2, "text": "なぜ料理をはじめたのか"}, {"i": 9, "text": "x"}]'
+    got, m = _read(tmp_path, [answer])
+    assert got["edits"] == {0: "今日は揮毫を書きます", 2: "なぜ料理をはじめたのか"} and got["pending"] == []
+    assert "聞B: 今日は揮毫を書きます" in m.calls[0][1][1]
+    new = fr.apply(_side(), {**got["edits"], 3: ""})
+    assert [s["text"].replace("\n", "") for s in new["segments"]] == ["今日は揮毫を書きます", "はい", "なぜ料理をはじめたのか"]
+    again, m2 = _read(tmp_path, [])   # 控えがあれば呼ばない
+    assert again["edits"] == got["edits"] and m2.calls == []
+    heard, m3 = _read(tmp_path, [], ears=["聞き直して字が変わった聞き取り"])   # 耳だけ変わっても、1日の枠を使い直さない
+    assert heard["edits"] == got["edits"] and m3.calls == []
+
+
+def test_読み手は混んでいれば別のモデルに替え_だめなら案のまま残す(tmp_path):
+    got, m = _read(tmp_path, [OSError("503"), OSError("503"), "[]"])   # 先のモデルのほうが良く直すので2回頼む
+    assert [c[0] for c in m.calls] == ["A", "A", "B"] and got["models"] == ["B"]
+    got, m = _read(tmp_path / "2", [OSError("PerDay"), OSError("PerDay")])
+    assert got["pending"] == [[0, 3]] and got["edits"] == {} and len(m.calls) == 2
+
+
+def test_読み手の直しは_隣の行の文と長すぎる書き足しを弾く():
+    from subtitle_engine import final_reader as fr
+    assert fr.check_edit("あ", "あいうえおかきくけこさしすせそ", []) == "足しすぎ"
+    assert fr.check_edit("今日は", "今日は毎日続けています", ["毎日続けています"]) == "隣の行の文"
+    assert fr.check_edit("手帳を", "揮毫を", ["次の行"]) == ""
+    assert fr.check_edit("それは2004年までのことです", "", ["次の行"]) == "消しすぎ"
+    assert fr.check_edit("それは2004年まで", "", ["はいそれは2004年までで"]) == "" == fr.check_edit("はいはい", "", ["次の行"])
+    assert fr.lay("はい　あの今日は\nいい天気", "今日はいい天気") == ["今日はいい天気"]
+
+
+def test_読み手の直しは_決まりの行の形に折り直し_入らなければ字幕を分ける():
+    from subtitle_engine import final_reader as fr
+    from subtitle_engine import text_formatter as tf
+    old = "担当の先生は朝早くから\n準備をしています"
+    new = "担当の先生は朝早くから教室の準備をして道具を机に並べて生徒さんが来るのを楽しみに待っています"
+    parts = fr.lay(old, new)
+    assert len(parts) >= 2 and "".join(parts).replace("\n", "").replace("　", "") == new
+    assert all(len(p.split("\n")) <= 2 and all(tf.display_width(x) <= 18 for x in p.split("\n")) for p in parts)
+    got = fr.apply({"segments": [{"start": 1.0, "end": 9.0, "text": old}]}, {0: new})["segments"]
+    assert [s["text"] for s in got] == parts and (got[0]["start"], got[-1]["end"]) == (1.0, 9.0)
+    assert all(a["end"] == b["start"] and a["start"] < a["end"] for a, b in zip(got, got[1:]))
+    assert fr.lay("はい　今日は", "はい今日も") == ["はい　今日も"]
+
+
+def test_読み手の手本は_切った場面を除き_その回自身の手本を使わない(tmp_path):
+    import json
+
+    from subtitle_engine import final_reader as fr
+    good = {"ranges": [[0.0, 14.0]], "segments": [{"start": 0.0, "end": 4.0, "text": "今日は揮毫を書きます"},
+                                                  {"start": 10.0, "end": 13.0, "text": "なぜ料理をはじめたのか"}]}
+    pairs = fr.make_examples(_side(), good)
+    assert pairs == [{"draft": "今日は手帳を書きます", "approved": "今日は揮毫を書きます"},
+                     {"draft": "なんで料理を始めたのか", "approved": "なぜ料理をはじめたのか"}]
+    (tmp_path / "回1.json").write_text(json.dumps(pairs), encoding="utf-8")
+    assert "→ 今日は揮毫を書きます" in fr.pick_examples(fr.load_examples(tmp_path))
+    assert fr.load_examples(tmp_path, "回1") == [] and fr.pick_examples([]) == ""
+
+
+def test_3つ目の耳は聞けなかった区切りだけを次に聞き直す(tmp_path):
+    import types as t
+
+    from subtitle_engine import final_reader as fr
+
+    def answer(text):
+        return t.SimpleNamespace(candidates=[t.SimpleNamespace(content=t.SimpleNamespace(parts=[t.SimpleNamespace(text=text)]))])
+
+    class M:
+        def __init__(self, xs): self.xs = list(xs)
+        def generate_content(self, **kw):
+            x = self.xs.pop(0)
+            if isinstance(x, Exception):
+                raise x
+            return x
+    kw = {"plan": [(0.0, 5.0), (5.0, 5.0)], "sound": lambda *a: b"", "sleep": lambda s: None, "tries": 1}
+    got = fr.listen("r", tmp_path / "b.json", client=t.SimpleNamespace(models=M([answer("こん"), OSError("x")])), **kw)
+    assert [g["text"] for g in got] == ["こん", ""]
+    got = fr.listen("r", tmp_path / "b.json", client=t.SimpleNamespace(models=M([answer("にちは")])), **kw)
+    assert [g["text"] for g in got] == ["こん", "にちは"]
+
+
+def test_見せる前に_台本の名前と読めない速さと一瞬の映像を直す():
+    from subtitle_engine import tidy
+    assert tidy.right_name("本日は山川太朗先生と", "山川太郎", "山川") == "本日は山川太郎先生と"
+    assert tidy.right_name("山川花子さんでした", "山川太郎", "山川") == "山川太郎さんでした"
+    assert tidy.right_name("山川先生は、山川太郎先生です", "山川太郎", "山川") == "山川先生は、山川太郎先生です"
+    title = "掘川記念病院 院長"
+    assert tidy.right_title("そして堀川記念病院院長の", title) == "そして掘川記念病院院長の"
+    assert tidy.right_title("ゲストは掘川記念病院委員長の", title) == "ゲストは掘川記念病院院長の"
+    assert tidy.right_title("掘川記念病院理事長と、町の委員長", title) == "掘川記念病院理事長と、町の委員長"
+    segs = [{"start": 0.0, "end": 3.0, "text": "ゆっくり話しています"}, {"start": 3.0, "end": 3.9, "text": "あ" * 20},
+            {"start": 3.9, "end": 6.0, "text": "そうですね"}]
+    assert tidy.pace(segs) == [1]
+    assert 20 / (segs[1]["end"] - segs[1]["start"]) < 18 and segs[0]["end"] <= segs[1]["start"] and segs[1]["end"] <= segs[2]["start"]
+    late = [{"start": 1.0, "end": 9.0, "text": "a"}, {"start": 10.5, "end": 12.0, "text": "b"}]
+    assert tidy.slivers([[0, 10], [20, 20.4], [30, 40]], late) == ([[0, 10], [30, 40]], 1) and late[1]["start"] == 10.1
+
+
+def test_番組で答えが決まっている同音の字を直し_違う意味の所は触らない():
+    from subtitle_engine import tidy
+
+    def fixed(*texts, medical=False):
+        segs = [{"start": float(i), "end": i + 1.0, "text": t} for i, t in enumerate(texts)]
+        tidy.spelling(segs, ["一生懸命"], medical)
+        return [s["text"] for s in segs]
+    assert fixed("筆で\n描いてって", "似顔絵を描いて", "一所懸命やった") == ["筆で\n書いてって", "似顔絵を描いて", "一生懸命やった"]
+    assert fixed("すぐに見てもらえる", "定期検診") == ["すぐに見てもらえる", "定期検診"]
+    assert fixed("病院ならすぐに見てもらえる", "皆さんに見てもらう", "健診の日", "健診は大事", "定期検診", "がん検診", medical=True) == \
+        ["病院ならすぐに診てもらえる", "皆さんに見てもらう", "健診の日", "健診は大事", "定期健診", "がん検診"]
+
+
+def test_読み手は長音と疑問符とかぎかっこを落とさない(tmp_path):
+    import types as t
+
+    from subtitle_engine import final_reader as fr
+    side = {"segments": [{"start": 0.0, "end": 4.0, "text": "救命センターの\n心造ですか？"}, {"start": 5.0, "end": 8.0, "text": "「スタート」です。"}]}
+    assert [r["text"] for r in fr.readable(side)] == ["救命センターの心造ですか？", "「スタート」です"]
+    m = _Models(['[{"i": 0, "text": "救命センタの心臓ですか？"}]'])
+    got = fr.read(side, "raw.mp4", ["救命センターの心臓ですか？スタートです"], tmp_path, client=t.SimpleNamespace(models=m),
+                  sound=lambda *a: b"mp3", sleep=lambda s: None, workers=1, order=["A"])
+    assert got["edits"] == {0: "救命センターの心臓ですか？"}
+    assert "救命センターの心造ですか？" in m.calls[0][1][1]
+    assert fr.keep_long("まあー今日は", "まあ今日は") == "まあ今日は"
+    good = fr.make_examples(side, {"segments": [{"start": 0.0, "end": 8.0, "text": "救命センターの心臓ですか？\n「スタート」です"}]})
+    assert good[0]["approved"] == "救命センターの心臓ですか？"
+
+
+def test_前の語に付く頭の字を_次の行に落とさない():
+    from subtitle_engine import final_reader as fr
+    for text, bad in (("40歳から45歳くらいの間学校の先生として働いてました", "\n間"),
+                      ("駅前の病院のねやっぱり大きな柱はお医者さんの数で", "\nね"),
+                      ("すごくこう近寄りがたいね雰囲気の方が多いんですけど", "\nたい"),
+                      ("いい先生が育っていくということのための段取り役みたいなもんですね", "\nため")):
+        got = "\n".join(fr.lay(text, text))
+        assert bad not in got and got.replace("\n", "").replace("　", "") == text, got

@@ -18,7 +18,7 @@ from theme_telop import ThemeTelopGenerator
 
 # Progressive Preview System (憲法 9.1 視覚確認プロトコル)
 from progressive_preview import ProgressivePreview
-from services.preview_report_generator import PreviewReportGenerator
+from progressive_preview_report import PreviewReportGenerator
 
 from path_resolver import raw_videos_dir
 

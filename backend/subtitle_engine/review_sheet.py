@@ -46,12 +46,13 @@ def source_time(t: float, ranges: list) -> float:
 
 
 def export(sidecar: dict, run: str, label: str, video: str, tokens: list | None = None,
-           readings: dict | None = None) -> dict:
+           readings: dict | None = None, ear: list[dict] | None = None, unread: list | None = None) -> dict:
     """画面が読む字幕の控え。``captions`` の ``src`` は字幕の真ん中の素材の秒（直しの ``at`` になる）。
 
     ``tokens``（別の音声認識の ``[字, 素材の秒]``）があれば、食い違う字幕に機械の要確認（``flags``）を付ける。
     ``readings``（名前 → 文字起こしの行）もあれば、それとも並べ、印にほかの聞き取りの字を候補として付ける
-    （``review_flags.flag_with_readings``）。
+    （``review_flags.flag_with_readings``）。``ear``（仕上げの読み手が使った聞き取りの行）があれば、2つの耳で印を付ける。
+    ``unread`` は、読み手がまだ読んでいない素材の秒の区間。
     """
     ranges = sidecar.get("ranges") or []
     caps = []
@@ -66,7 +67,11 @@ def export(sidecar: dict, run: str, label: str, video: str, tokens: list | None 
         from subtitle_engine import review_flags
         spans = [{"i": c["i"], "t": c["t"], "a": source_time(c["s"], ranges), "b": source_time(c["e"], ranges)}
                  for c in caps]
-        if readings:
+        if ear:
+            sheet["flags"] = review_flags.flag_two_ears(
+                spans, tokens, review_flags.reading_tokens(ear),
+                lambda c: not any(a <= (c["a"] + c["b"]) / 2 <= b for a, b in unread or []))
+        elif readings:
             sources = {review_flags.RECOGNISER: tokens,
                        **{name: review_flags.reading_tokens(segs) for name, segs in readings.items()}}
             sheet["flags"] = review_flags.flag_with_readings(spans, sources)

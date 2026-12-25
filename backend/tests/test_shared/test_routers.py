@@ -502,7 +502,7 @@ class TestUsageRouterDashboard:
         """POST /select-option (force)"""
         mock_quota = MagicMock()
         mock_quota.get_model_with_wait_option.return_value = {"available": False, "options": {"force": {"available": True}}}
-        mock_quota.MODEL_TIERS = {"premium": {"model": "gemini-2.5-pro"}}
+        mock_quota.model_tiers = {"premium": {"model": "gemini-2.5-pro"}}
 
         with patch.dict("sys.modules", {"usage_tracker": MagicMock(quota_manager=mock_quota)}):
             client = self._get_client()
@@ -516,8 +516,8 @@ class TestUsageRouterDashboard:
         """POST /select-option (fallback)"""
         mock_quota = MagicMock()
         mock_quota.get_model_with_wait_option.return_value = {"available": False}
-        mock_quota.MODEL_TIERS = {"premium": {"model": "gemini-2.5-pro"}}
-        mock_quota.FALLBACK_CHAIN = {"gemini-2.5-pro": "gemini-2.5-flash"}
+        mock_quota.model_tiers = {"premium": {"model": "gemini-2.5-pro"}}
+        mock_quota.fallback_chain = {"gemini-2.5-pro": "gemini-2.5-flash"}
 
         with patch.dict("sys.modules", {"usage_tracker": MagicMock(quota_manager=mock_quota)}):
             client = self._get_client()

@@ -29,9 +29,13 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import logging
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
+
+logger = logging.getLogger(__name__)
 
 VERSION = 1
 
@@ -135,8 +139,92 @@ def picture_filter(picture: list[dict]) -> str:
     return f"null[pic_in];{''.join(out)}{src}null"
 
 
-def render(lock: dict, material: str | Path, out: str | Path, ffmpeg=None) -> Path:
-    """素材を固定の区間で切り、固定の字幕を焼いて ``out`` に書く。返り値は横に置いた字幕の場所。"""
+def _in_window(picture: list[dict], a: float, b: float) -> list[dict]:
+    """本編の a〜b 秒に掛かる絵の枠の直しだけ。溶け替わりが後ろの小分けにある物は、溶ける所を外す。"""
+    out = []
+    for p in picture:
+        if float(p["from"]) < b and float(p["to"]) + float(p.get("fade", 0)) > a:
+            out.append(p if float(p["to"]) < b else {**p, "fade": 0})
+    return out
+
+
+def _render_parts(lock: dict, material: Path, out: Path, ffmpeg) -> bool:
+    """本編を小分け（render_parts）で作る。前に作った小分けは使い回す。できない素材なら False（全編を1本で作る）。
+
+    素材から1回の圧縮で字幕まで焼く（切ってから焼くと2回圧縮して画質が落ちる）。"""
+    import render_parts as rp
+    import smart_cut_engine as sce
+    from cut_plan import read_rates
+
+    rate, sample_rate = read_rates(material)
+    # コマの番号で切るので、30コマ・頭が 0 秒の素材だけ
+    if rate != rp.FPS or not sample_rate or abs(float(rp.probe(material, "stream=start_time") or 1)) > 1e-3:
+        return False
+    picture = lock.get("picture") or []
+    parts = rp.plan(lock["ranges"], keep=[(float(p["to"]) - 0.1, float(p["to"]) + float(p["fade"]) + 0.1)
+                                          for p in picture if p.get("fade")])
+    store = out.with_name(out.stem + ".parts")
+    store.mkdir(parents=True, exist_ok=True)
+    enc = ffmpeg._get_encode_args("balanced")
+    if "-c:a" in enc:
+        i = enc.index("-c:a")
+        enc = enc[:i] + enc[i + 2:]
+    raw_key = lock["material"]["key"]
+    style = sce._burn_filter(Path("SRT"))
+    logo = rp.file_key(style[0]) if style[0] else ""
+
+    def shown(p: "rp.Part") -> list[dict]:
+        return [s for s in lock["segments"] if float(s["start"]) * rp.FPS < p.end and float(s["end"]) * rp.FPS > p.at]
+
+    def key(p: "rp.Part") -> str:
+        a, b = p.at / rp.FPS, p.end / rp.FPS
+        rows = [[s["text"], max(0, round(float(s["start"]) * rp.FPS) - p.at),
+                 min(p.n, round(float(s["end"]) * rp.FPS) - p.at)] for s in shown(p)]
+        pics = [{**q, "from": max(0, round(float(q["from"]) * rp.FPS) - p.at),
+                 "to": min(p.n, round(float(q["to"]) * rp.FPS) - p.at)} for q in _in_window(picture, a, b)]
+        return rp.key(stage="burn", raw=raw_key, src=p.src, n=p.n, rows=rows, pics=pics, style=style[3], logo=logo, enc=enc)
+
+    with tempfile.TemporaryDirectory(dir=store) as d:
+        def args(p: "rp.Part") -> list[str]:
+            """素材の時刻のまま読み（-copyts）、コマの番号で切り、本編の時刻にしてから字幕を焼く。"""
+            srt = Path(d) / f"{p.at}.srt"
+            srt.write_text("\n".join(sce._srt_lines(shown(p))[0]) or "", encoding="utf-8")
+            pics = _in_window(picture, p.at / rp.FPS, p.end / rp.FPS)
+            # setpts はコマ数の情報を落とし、溶け替わりを伸ばす tpad が何も足さない。もう一度 fps で付ける
+            cut = (f"[0:v]fps={rp.FPS},select='gte(t,{(p.src - 0.5) / rp.FPS:.6f})*lt(t,{(p.src + p.n - 0.5) / rp.FPS:.6f})',"
+                   f"setpts=round((N+{p.at})/{rp.FPS}/TB),fps={rp.FPS}[cut];[cut]")
+            _, logo_in, flag, vf = sce._burn_filter(srt, picture_filter(pics) if pics else "")
+            if not srt.stat().st_size:  # 字幕の無い所。空の SRT は読めない
+                vf = vf.split("subtitles='", 1)[0] + "null"
+            graph = vf.replace("[0:v]", cut) if flag == "-filter_complex" else cut + vf
+            # つなぎ目の欠けたコマは前のコマで埋めるので、少し手前から読む
+            seek = max(0.0, p.src / rp.FPS - 5.0)
+            return ["-copyts", "-ss", f"{seek:.3f}", "-to", f"{(p.src + p.n) / rp.FPS + 1.0:.3f}", "-i", str(material), *logo_in,
+                    "-filter_complex", f"{graph},setpts=round(N/{rp.FPS}/TB)[v]", "-map", "[v]", "-r", str(rp.FPS), *enc]
+
+        keys = [key(p) for p in parts]
+        files, made = rp.make(store, [(k, p.n, lambda p=p: args(p)) for k, p in zip(keys, parts, strict=True)])
+        frames = sum(p.n for p in parts)
+        audio = store / f"{rp.key(stage='audio', raw=raw_key, ranges=lock['ranges'])}.m4a"
+        if not audio.is_file():
+            graph = sce._frame_cut_graph([(float(a), float(b)) for a, b in lock["ranges"]], rate, sample_rate).split(";", 1)[1]
+            tmp = Path(d) / "a.m4a"
+            rp.ffmpeg(["-vn", "-i", str(material), "-filter_complex", graph, "-map", "[a]", "-c:a", "aac", "-b:a", "192k", str(tmp)])
+            tmp.replace(audio)
+        rp.join(files, frames, audio, out)
+    rp.record(out, store, parts, keys)
+    for old in store.glob("*.m4a"):
+        if old != audio:
+            old.unlink()
+    logger.info(f"本編の小分け {len(parts)} のうち {made} を書き出しました（残りは前の物）")
+    return True
+
+
+def render(lock: dict, material: str | Path, out: str | Path, ffmpeg=None, parts: bool = True) -> Path:
+    """素材を固定の区間で切り、固定の字幕を焼いて ``out`` に書く。返り値は横に置いた字幕の場所。
+
+    ``parts`` なら小分けで作り、前に作った所を使い回す。小分けでできなければ全編を1本で作る。"""
+    import render_parts as rp
     import smart_cut_engine as sce
 
     check(lock, material)
@@ -145,19 +233,29 @@ def render(lock: dict, material: str | Path, out: str | Path, ffmpeg=None) -> Pa
         ffmpeg = video_editor.ffmpeg
     out = Path(out)
     out.parent.mkdir(parents=True, exist_ok=True)
+    side = sce.subtitle_sidecar_path(out)
+    if parts and getattr(ffmpeg, "use_gpu", False) is False:
+        try:
+            if _render_parts(lock, Path(material), out, ffmpeg):
+                side.write_text(json.dumps(sidecar_of(lock), ensure_ascii=False, indent=1), encoding="utf-8")
+                return side
+        except (rp.PartsError, OSError, subprocess.SubprocessError) as e:
+            logger.warning(f"小分けで作れなかったので、全編を1本で作ります: {e}")
     cut = out.with_name(out.stem + ".cut.tmp.mp4")
+    burnt = out.with_name(out.stem + ".burn.tmp.mp4")   # 途中で止まった物を、焼き上がった本編と取り違えないように
     ranges = [(float(a), float(b)) for a, b in lock["ranges"]]
     try:
         if not sce._cut_kept_ranges_exact(ffmpeg, Path(material), ranges, cut):
             raise LockError("残す区間で切れませんでした（ffmpeg）")
         # 焼けなければ字幕なしでコピーして "fallback_no_subtitle" を返す作りなので、True だけを成功とみる
         extra = {"picture_vf": picture_filter(lock["picture"])} if lock.get("picture") else {}
-        if sce._burn_subtitles_ffmpeg(str(cut), [dict(s) for s in lock["segments"]], str(out), ffmpeg,
+        if sce._burn_subtitles_ffmpeg(str(cut), [dict(s) for s in lock["segments"]], str(burnt), ffmpeg,
                                       **extra) is not True:
             raise LockError("字幕を焼けませんでした（ffmpeg）")
+        burnt.replace(out)
     finally:
         cut.unlink(missing_ok=True)
-    side = sce.subtitle_sidecar_path(out)
+        burnt.unlink(missing_ok=True)
     side.write_text(json.dumps(sidecar_of(lock), ensure_ascii=False, indent=1), encoding="utf-8")
     return side
 

@@ -67,14 +67,18 @@ class VisionError(RuntimeError):
 # ---- 動画を読む ----
 
 def probe(video: Path) -> tuple[int, int, float]:
-    """(横, 縦, 長さ秒)。"""
+    """(横, 縦, 長さ秒)。スマホの縦の動画（横の絵＋回す印）は、ffmpeg が回した後の縦横で返す。"""
     out = subprocess.run(
         ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
-         "stream=width,height:format=duration", "-of", "json", str(video)],
+         "stream=width,height:stream_side_data=rotation:format=duration", "-of", "json", str(video)],
         capture_output=True, text=True, check=True).stdout
     j = json.loads(out)
     s = j["streams"][0]
-    return int(s["width"]), int(s["height"]), float(j["format"]["duration"])
+    w, h = int(s["width"]), int(s["height"])
+    turn = next((float(d["rotation"]) for d in s.get("side_data_list") or [] if "rotation" in d), 0.0)
+    if round(turn / 90) % 2:
+        w, h = h, w
+    return w, h, float(j["format"]["duration"])
 
 
 def frames(video: Path, fps: float, width: int = SCAN_WIDTH, start: float = 0.0,
@@ -1195,6 +1199,20 @@ def board_clean(img, box: list[int]) -> np.ndarray | None:
 SIDE_WIDE = 0.9   # 切り抜き枠を、頭の幅のこの倍だけ左右に広げる（肩とメガネのつるまで）
 SIDE_UP = 0.5     # 頭の高さのこの倍だけ上に広げる
 SIDE_DOWN = 2.2   # 頭の下から、頭の高さのこの倍まで（胸まで）
+
+
+def same_place(cands: list[dict]) -> list[dict]:
+    """顔がいつもの場所にある候補だけ（真ん中の値から頭1つ分より離れた物を外す）。
+
+    切り抜き枠は候補ぜんぶの頭が入る四角なので、引きの絵や、書くために乗り出したコマが1枚あるだけで、
+    枠がほかの全部のコマに合わなくなる（第2回の素材を自動で通したとき、左の8枚が全部切れた）。"""
+    if len(cands) < 3:
+        return cands
+    b = np.array([c["box"] for c in cands], dtype=float)
+    mid = np.column_stack([(b[:, 0] + b[:, 2]) / 2, (b[:, 1] + b[:, 3]) / 2])
+    wide = np.median(b[:, 2] - b[:, 0])
+    off = np.abs(mid - np.median(mid, axis=0)).max(axis=1)
+    return [c for c, d in zip(cands, off, strict=True) if d <= wide] or cands
 
 
 def thumb_sides(left: list[dict], right: list[dict], source_size: tuple[int, int],

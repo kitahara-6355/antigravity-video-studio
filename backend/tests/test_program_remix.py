@@ -71,6 +71,15 @@ def test_the_limiter_alone_stops_the_clipping_and_copies_the_picture(tmp_path, e
     assert abs(remix.duration(dst) - remix.duration(episode)) < 0.1
 
 
+def test_a_peak_over_the_line_after_encoding_is_written_again_lower(tmp_path, episode, monkeypatch):
+    seen, real = [1.2, -0.1], remix.graph
+    limits = []
+    monkeypatch.setattr(remix, "peak_of", lambda p: seen.pop(0))
+    monkeypatch.setattr(remix, "graph", lambda audio, *a: limits.append(audio["peak_db"]) or real(audio, *a))
+    remix.remix(SPEC, episode, {"op_music": None, "bgm": None}, "v67", tmp_path / "out")
+    assert not seen and limits[0] == -1.5 and limits[1] < -1.5 - 0.7
+
+
 def test_the_op_music_is_replaced_only_in_the_program_opening(tmp_path, episode, tone):
     dst = remix.remix(SPEC, episode, {"op_music": {"path": str(tone(1000, "op.m4a")), "volume": 0.5}}, "v67",
                       tmp_path / "out")

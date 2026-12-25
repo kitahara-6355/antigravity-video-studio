@@ -30,6 +30,8 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
 
+logger = logging.getLogger(__name__)
+
 # Model Registry (SSoT: model_config.json)
 try:
     from model_registry import get_model
@@ -37,7 +39,6 @@ except Exception as e:
     logger.warning(f"model_registryの読み込み失敗 (フォールバックを使用): {e}")
     def get_model(task): return "gemini-3.6-flash"
 
-logger = logging.getLogger(__name__)
 
 # ============================================================
 # 定数

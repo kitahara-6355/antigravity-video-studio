@@ -185,3 +185,68 @@ def test_retake_drops_only_the_flashes_from_the_cut():
     for bad in ([[0.5, 2.5]], [[0.5, 1.5], [3.5, 5.5]], [[0.5, 3.1], [3.0, 5.5]]):
         with pytest.raises(edit_lock.LockError, match="区間"):
             edit_lock.retake(lock, new, by="Claude", evidence="x", ranges=bad)
+
+
+# --- 直した所だけを焼き直す（render_parts・2026-12-24） -------------------------------------------
+
+
+@pytest.fixture
+def long_material(tmp_path):
+    path = tmp_path / "long.mp4"
+    subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=30",
+                    "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000", "-t", "50", "-c:v", "libx264", "-preset",
+                    "ultrafast", "-g", "60", "-pix_fmt", "yuv420p", "-c:a", "aac", str(path)], check=True, timeout=120)
+    return path
+
+
+LONG = {"segments": [{"start": 1.0, "end": 3.0, "text": "はじめの字幕"}, {"start": 18.0, "end": 21.0, "text": "またぐ字幕"},
+                     {"start": 30.0, "end": 33.0, "text": "あとの字幕"}],
+        "ranges": [[0.5, 24.5], [26.0, 46.0]], "cut_points": [24.0]}
+
+
+def _pictures(path, every=15):
+    import numpy as np
+    r = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-i", str(path), "-vf", f"select='not(mod(n,{every}))',scale=160:90",
+                        "-fps_mode", "passthrough", "-pix_fmt", "gray", "-f", "rawvideo", "-"], capture_output=True, check=True)
+    return np.frombuffer(r.stdout, dtype=np.uint8).reshape(-1, 90, 160).astype(int)
+
+
+def test_the_plan_cuts_at_source_times_so_a_trim_near_the_head_leaves_the_rest_alone():
+    import render_parts as rp
+    a = rp.plan([[0.5, 24.5], [26.0, 46.0]])
+    assert [(p.src, p.n) for p in a] == [(15, 585), (600, 135), (780, 420), (1200, 180)]
+    assert [p.at for p in a] == [0, 585, 720, 1140]
+    b = rp.plan([[2.5, 24.5], [26.0, 46.0]])  # 頭を 2 秒詰める
+    assert [(p.src, p.n) for p in b][1:] == [(p.src, p.n) for p in a][1:]
+    assert len(rp.plan([[0.5, 24.5]], keep=[(19.0, 20.0)])) == 1  # 溶け替わりの途中では切らない
+
+
+def test_the_parts_make_the_same_picture_as_the_whole_and_only_the_fixed_one_is_made_again(tmp_path, long_material):
+    import numpy as np
+    import render_parts as rp
+    lock = edit_lock.make(LONG, long_material, run="r1", label="1回目")
+    out, whole = tmp_path / "body.mp4", tmp_path / "whole.mp4"
+    edit_lock.render(lock, long_material, out)
+    edit_lock.render(lock, long_material, whole, parts=False)
+    assert len(rp.frame_times(out)) == len(rp.frame_times(whole)) == 44 * 30  # 時刻の切り捨てでコマを落とさない
+    every = _pictures(out, 1)
+    assert min(np.abs(x - y).sum() for x, y in zip(every, every[1:], strict=False)) > 0  # 止まるコマが無い
+    a, b = _pictures(out), _pictures(whole)
+    assert len(a) == len(b) and max(np.abs(x - y).mean() for x, y in zip(a, b, strict=True)) < 4
+    before = {f.name: f.stat().st_mtime_ns for f in (tmp_path / "body.parts").glob("*.mp4")}
+    assert len(rp.parts_of(out)) == len(before) == 4
+    new = edit_lock.amend(lock, [{"at": 31.0, "from": "あと", "to": "うしろ"}], by="北原", evidence="試験")
+    edit_lock.render(new, long_material, out)
+    after = {f.name: f.stat().st_mtime_ns for f in (tmp_path / "body.parts").glob("*.mp4")}
+    assert len(set(after) - set(before)) == 1 and all(after[k] == v for k, v in before.items())  # 1つだけ新しい
+    c = _pictures(out)
+    moved = [i / 2 for i, (x, y) in enumerate(zip(a, c, strict=True)) if np.abs(x - y).max() > 60]
+    assert moved and min(moved) >= 29.5 and max(moved) <= 33.5
+
+
+def test_a_video_changed_after_the_note_is_not_taken_as_parts(tmp_path, long_material):
+    import render_parts as rp
+    out = tmp_path / "body.mp4"
+    edit_lock.render(edit_lock.make(LONG, long_material, run="r1", label="1回目"), long_material, out)
+    out.write_bytes(out.read_bytes() + b"x")
+    assert rp.parts_of(out) == []

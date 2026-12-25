@@ -62,10 +62,11 @@ def detect_silence(video_path: str, noise_db: int = -40, duration_limit: float =
         raise SilenceDetectionError(f"Failed to execute FFmpeg command: {e}") from e
 
     silences = []
-    start_matches = list(re.finditer(r"silence_start: (\d+\.?\d*)", output))
+    start_matches = list(re.finditer(r"silence_start: (-?\d+\.?\d*)", output))
     end_matches = list(re.finditer(r"silence_end: (\d+\.?\d*) \| silence_duration: (\d+\.?\d*)", output))
 
-    starts = [float(m.group(1)) for m in start_matches]
+    # 頭から無音の素材では「silence_start: -0.00133」と少し負の秒が出る。読み飛ばすと後ろの組が全部ずれる
+    starts = [max(0.0, float(m.group(1))) for m in start_matches]
     ends_durations = [(float(m.group(1)), float(m.group(2))) for m in end_matches]
 
     # start と end-duration がペアになるよう処理
@@ -161,7 +162,7 @@ def trim_silence_and_srt(
     a_select = "+".join(f"between(t,{start:.3f},{end:.3f})" for start, end in keep_ranges)
 
     # タイムスタンプ再構築
-    vf = f"select='{v_select}',setpts=N/FRAME_RATE/TB"
+    vf = f"select='{v_select}',setpts=round(N/FRAME_RATE/TB)"
     af = f"aselect='{a_select}',asetpts=N/SR/TB"
 
     cmd = [

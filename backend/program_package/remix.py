@@ -36,12 +36,14 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
 
 from backend.program_package import episode as ep
 
+PEAK_MAX, PEAK_TRIES = 0.5, 3   # 書いた後に測った山がこれ（dBFS）を超えたら書き直す（品質の門の線は +1.0）
 FADE = ep.FADE
 
 
@@ -183,6 +185,14 @@ def output_name(spec: dict, audio: dict, version: str) -> str:
     return f"{spec['recording']}_{version}{'_仮曲入り' if prov else ''}.mp4"
 
 
+def peak_of(path: str | Path) -> float | None:
+    """音の山（トゥルーピーク、dBFS）。測れなければ None。"""
+    r = subprocess.run(["ffmpeg", "-nostdin", "-hide_banner", "-nostats", "-i", str(path), "-vn", "-af",
+                        "ebur128=peak=true:framelog=quiet", "-f", "null", "-"], capture_output=True, text=True, check=False)
+    got = re.findall(r"Peak:\s+(-?[\d.]+) dBFS", r.stderr)
+    return float(got[-1]) if got else None
+
+
 def remix(spec: dict, video: str | Path, audio: dict, version: str, out: str | Path) -> Path:
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
@@ -190,11 +200,19 @@ def remix(spec: dict, video: str | Path, audio: dict, version: str, out: str | P
     tl = timeline(spec)
     if audio.get("bgm") and Path(audio["bgm"]["path"]).exists():
         audio = {**audio, "bgm": {**audio["bgm"], "_len": duration(audio["bgm"]["path"])}}
-    extra, g = graph(audio, tl, total)
     dst = out / output_name(spec, audio, version)
-    subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", str(video), *extra, "-filter_complex", g,
-                    "-map", "0:v:0", "-map", "[a]", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
-                    "-t", f"{total:.3f}", "-movflags", "+faststart", str(dst)], check=True)
+    limit = float(audio.get("peak_db", -1.5))
+    for _ in range(PEAK_TRIES):
+        extra, g = graph({**audio, "peak_db": limit}, tl, total)
+        subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", str(video), *extra, "-filter_complex", g,
+                        "-map", "0:v:0", "-map", "[a]", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
+                        "-t", f"{total:.3f}", "-movflags", "+faststart", str(dst)], check=True)
+        got = peak_of(dst)
+        if got is None or got <= PEAK_MAX:
+            break
+        # 上限を掛けても、圧縮（AAC）で山がはみ出す。はみ出し方は回ごとに違う（同じ第1回で -0.5 と +1.2）ので、
+        # 測って、超えた分だけ上限を下げて音を書き直す（品質の門で止まってから人が直すのを無くす）
+        limit = round(limit - (got - PEAK_MAX) - 0.3, 2)
     return dst
 
 

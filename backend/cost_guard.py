@@ -455,7 +455,8 @@ def _format_status() -> str:
         # 原価の合計にも入れない。入れると回数が水増しされ、`cost_jpy` を
         # 二重計上して台帳と budget.json が食い違って見える。
         summaries = [r for r in all_rows if r.get("kind") == "run_summary"]
-        rows = [r for r in all_rows if r.get("kind") != "run_summary"]
+        # 降格の記録（fallback）も同じ。料金もトークンも持たないので、数えると「不明」が増えて見える
+        rows = [r for r in all_rows if r.get("kind") not in ("run_summary", "fallback")]
         lines.append(f"  呼び出し: {len(rows)} 件")
         # **0 件でも必ず出す。** 黙っていると「出ていない」のか
         # 「0 だった」のか読み手に区別がつかず、不在が「問題なし」に

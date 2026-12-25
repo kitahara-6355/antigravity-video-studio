@@ -128,6 +128,91 @@ def test_handle_timeout(tmp_path):
     assert result == {"status": "completed", "device": "timeout_partial", "model": "small"}
 
 
+def _fake_whisper(tmp_path, monkeypatch, body: str, limit: int):
+    """本物の子プロセスを、短い偽のスクリプトと短い上限（limit 秒）で動かす。"""
+    import sys as _sys
+    import agents.workers.transcribe_worker as tw
+    script = tmp_path / "fake_whisper.py"
+    script.write_text(body, encoding="utf-8")
+    real, real_wait = subprocess.Popen, subprocess.Popen.wait
+    monkeypatch.setattr(real, "wait", lambda self, timeout=None: real_wait(self, limit if timeout == 3600 else timeout))
+    monkeypatch.setattr(tw.subprocess, "Popen",
+                        lambda cmd, **kw: real([_sys.executable, str(script), *cmd[2:]], **kw))
+    return tw
+
+
+def test_時間切れなら終わるのを待たずに止める(tmp_path, monkeypatch):
+    """止める前に stderr を読み切ろうとして、子が終わるまで戻らなかった（60分の上限が効かない）。"""
+    import time as _time
+    tw = _fake_whisper(tmp_path, monkeypatch, "import time\ntime.sleep(20)\n", limit=1)
+    t0 = _time.time()
+    with pytest.raises(RuntimeError, match="タイムアウト"):
+        tw.TranscribeWorker()._run_whisper_subprocess("in.mp4", str(tmp_path / "cp.jsonl"), "small")
+    assert _time.time() - t0 < 10
+
+
+def test_子の記録が多くても止まらない(tmp_path, monkeypatch):
+    """stderr を読まないとパイプが埋まり、子が書き込みで止まっていた。"""
+    tw = _fake_whisper(tmp_path, monkeypatch,
+                       "import json, sys\n"
+                       "sys.stderr.write('x' * 300_000)\n"
+                       "sys.stderr.flush()\n"
+                       "print(json.dumps({'status': 'completed', 'device': 'cpu'}))\n", limit=8)
+    r = tw.TranscribeWorker()._run_whisper_subprocess("in.mp4", str(tmp_path / "cp.jsonl"), "small")
+    assert r["status"] == "completed"
+
+
+def test_起こせない区間がある結果は知らせて控えを残さない(tmp_path, monkeypatch):
+    import asyncio
+    import agents.workers.transcribe_worker as tw
+    from agents.pipeline_types import PipelineContext
+    from subtitle_engine.video_hash import get_checkpoint_path
+    video = tmp_path / "in.mp4"
+    video.write_bytes(b"0" * 100)
+    cp = get_checkpoint_path(str(video))
+    monkeypatch.setattr(tw, "transcribe_engine", lambda: "whisper")
+
+    def fake_run(self, video_path, checkpoint_path, model_size):
+        with open(checkpoint_path, "w", encoding="utf-8") as f:
+            for i in range(40):
+                f.write('{"start": %d, "end": %d, "text": "あいうえお"}\n' % (i, i + 1))
+        return {"status": "completed", "device": "cpu", "failed_ranges": [[300.0, 600.0]]}
+
+    monkeypatch.setattr(tw.TranscribeWorker, "_run_whisper_subprocess", fake_run)
+    ctx = PipelineContext(video_path=str(video))
+    r = asyncio.run(tw.TranscribeWorker().execute(ctx))
+    assert r.success and len(ctx.segments) == 40
+    assert any("5:00〜10:00" in w for w in ctx.warnings)
+    from pathlib import Path as _P
+    assert not _P(cp).exists()
+
+
+def test_途中で止まった音声ファイルを使い回さない(tmp_path, monkeypatch):
+    from subtitle_engine import whisper_subprocess as ws
+    video = tmp_path / "in.mp4"
+    video.write_bytes(b"0" * 100)
+
+    def cut_off(cmd, **kw):
+        with open(cmd[-1], "wb") as f:
+            f.write(b"0" * 5000)
+        raise subprocess.TimeoutExpired(cmd, kw.get("timeout"))
+
+    monkeypatch.setattr(subprocess, "run", cut_off)
+    with pytest.raises(subprocess.TimeoutExpired):
+        ws.extract_audio_wav(str(video), str(tmp_path))
+    assert not list(tmp_path.glob("*.wav"))
+
+
+def test_落ちたチャンクと声の無いチャンクを分ける():
+    from subtitle_engine.whisper_subprocess import transcribe_chunk
+    quiet, broken = MagicMock(), MagicMock()
+    quiet.transcribe.return_value = (iter([]), None)
+    broken.transcribe.side_effect = RuntimeError("GPU")
+    failed = []
+    assert transcribe_chunk(quiet, "a.wav", 0.0, "ja", 0, 2, failed=failed) == [] and failed == []
+    assert transcribe_chunk(broken, "b.wav", 0.0, "ja", 1, 2, failed=failed) == [] and failed == [1]
+
+
 @patch("agents.workers.transcribe_worker.subprocess.Popen")
 def test_run_whisper_subprocess_success(mock_popen, tmp_path):
     worker = TranscribeWorker()
@@ -459,3 +544,21 @@ def test_an_unknown_engine_fails_the_stage(tmp_path, monkeypatch):
 
     assert not result.success
     assert "AVS_TRANSCRIBE_ENGINE" in result.detail
+
+
+def test_a_failed_gemini_uses_the_local_listener_when_it_is_ready(tmp_path, monkeypatch):
+    from subtitle_engine import aligner, gemini_transcriber
+    monkeypatch.setenv("AVS_TRANSCRIBE_ENGINE", "gemini")
+
+    def boom(path, **kw):
+        raise gemini_transcriber.TranscriptionError("枠切れ")
+    monkeypatch.setattr(gemini_transcriber, "transcribe", boom)
+    monkeypatch.setattr(aligner, "available", lambda: True)
+    monkeypatch.setattr(aligner, "tokens_for", lambda media: [("あ", 1.0), ("い", 1.2), ("う", 4.0)])
+    ctx = PipelineContext(video_path=str(_video(tmp_path)))
+
+    result = asyncio.run(TranscribeWorker().execute(ctx))
+
+    assert result.success and result.data["engine"] == "local"
+    assert [s["text"] for s in ctx.segments] == ["あい", "う"]
+    assert any("手元の音声認識で起こしました" in w and "枠切れ" in w for w in ctx.warnings)

@@ -881,3 +881,45 @@ def test_モデル欄の段の名前を見つける():
 
     assert kinds("standard") == ["model_is_tier"]
     assert kinds("gemini-3.6-flash") == []
+
+
+# --- 字幕の記録（R2.5-C3・C4・2026-12-24） ----------------------------------------------------
+
+
+def _side(*rows, ranges=((0.0, 100.0),)):
+    return {"ranges": [list(r) for r in ranges], "segments": [{"start": a, "end": a + 2.0, "text": t} for a, t in rows]}
+
+
+def test_only_changed_words_in_the_kept_scenes_are_counted():
+    from backend.revenue import caption_effort as ce
+    draft = _side((1, "こんにちは、\n書家です"), (10, "青い山の話"), (20, "切った場面"), (40, "おわり です"))
+    approved = _side((1, "こんにちは　書家です"), (10, "赤い川の話"), (25, "おわりです"), ranges=((0, 15), (30, 60)))
+    m = ce.measure(draft, approved)
+    assert (m["captions"], m["changed"], m["cut_captions"]) == (3, 1, 1)  # 句読点・改行・切った場面は数えない
+    assert m["per_100"] == 33.3 and ce.measure(approved, approved)["changed"] == 0
+
+
+def test_the_effort_gate_needs_two_episodes_and_a_smaller_number():
+    from backend.revenue import caption_effort as ce
+    row = lambda n, v: {"episode": n, "effort": {"per_100": v}}  # noqa: E731
+    assert not ce.gate({"episodes": [row(1, 50.0)]})[0]
+    assert ce.gate({"episodes": [row(1, 50.0), row(2, 40.0)]})[0]
+    assert not ce.gate({"episodes": [row(1, 50.0), row(2, 40.0), row(3, 41.0)]})[0]
+
+
+def test_the_transcription_record_needs_gemini_and_the_second_listener():
+    from backend.revenue import transcribe_check as tc
+    side = _side((1, "白い花が咲く"), (10, "書を書きます"))
+    tokens = [[c, 1 + i * 0.2] for i, c in enumerate("黒い鳥が咲く")] + [[c, 10 + i * 0.2] for i, c in enumerate("書を書きます")]
+    m = tc.measure(side, tokens, {"models_used": ["gemini-3.6-flash", "local:ffmpeg"]}, "reazon")
+    assert (m["captions"], m["flagged"], m["engine"], m["models"]) == (2, 1, "gemini", ["gemini-3.6-flash"])
+    assert tc.gate({"episodes": [{"episode": 1, "transcription": m}]})[0]
+    assert not tc.gate({"episodes": [{"episode": 1, "transcription": {**m, "engine": "", "models": []}}]})[0]
+    assert not tc.gate({"episodes": []})[0]
+
+
+def test_the_record_in_the_repository_holds_numbers_only():
+    from backend.revenue import caption_effort as ce
+    for e in ce.load()["episodes"]:
+        assert set(e) <= {"episode", "recorded_on", "effort", "effort_machine", "transcription"}
+        assert "segments" not in json.dumps(e)

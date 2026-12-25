@@ -1,0 +1,97 @@
+{
+ "id": "short_before",
+ "order": 17,
+ "name": "ビフォーアフター",
+ "line": "変わったのが分かる",
+ "like": "掃除や片付け、髪型の前と後",
+ "status": "準備中",
+ "shape": "縦",
+ "length": "10〜20秒",
+ "shoot": [
+  {
+   "icon": "1️⃣",
+   "text": "はじめの様子"
+  },
+  {
+   "icon": "🔧",
+   "text": "途中を少し"
+  },
+  {
+   "icon": "2️⃣",
+   "text": "同じ場所で後"
+  }
+ ],
+ "engine": "template",
+ "pace": {
+  "head": 0.05,
+  "tail": 0.1,
+  "pause_max": 0.2
+ },
+ "hand": {
+  "speed": 1.0,
+  "seconds": 3.0,
+  "mode": "whole"
+ },
+ "zoom": {
+  "from": 1.0,
+  "to": 1.05
+ },
+ "join": {
+  "kind": "flash",
+  "seconds": 0.17
+ },
+ "grade": "eq=contrast=1.05:saturation=1.06",
+ "caption": {
+  "font": "gothic",
+  "size": 84,
+  "fill": "#FFFFFF",
+  "outline": [
+   "#1B1B1B",
+   12
+  ],
+  "shadow": 0.4,
+  "y": 0.74,
+  "chars": 11,
+  "strong": "color",
+  "strong_fill": "#FFE94A",
+  "strong_scale": 1.15,
+  "anim": "pop",
+  "lines": 3
+ },
+ "side": {
+  "kind": "plate",
+  "font": "gothic",
+  "size": 84,
+  "fill": "#FFFFFF",
+  "bg": "#1F3A5F",
+  "y": 0.045,
+  "chars": 9
+ },
+ "label": {
+  "font": "gothic",
+  "size": 92,
+  "fill": "#FFFFFF",
+  "bg": "#E08A1E",
+  "x": 0.05,
+  "y": 0.16
+ },
+ "close": {
+  "seconds": 2.0,
+  "font": "gothic",
+  "sub": "gothic",
+  "size": 130,
+  "fill": "#FFFFFF",
+  "bg": "#1F3A5FEB",
+  "accent": "#E08A1E",
+  "chars": 7
+ },
+ "audio": {
+  "lufs": -14,
+  "bgm": "colorful_na_seikatsu",
+  "bgm_db": -14,
+  "duck_db": -6,
+  "sfx": [
+   "whoosh"
+  ]
+ }
+}

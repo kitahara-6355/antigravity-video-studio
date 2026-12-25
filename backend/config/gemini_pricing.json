@@ -65,6 +65,36 @@
       "output_usd_per_1m": 12.0,
       "free_tier": false,
       "note": "200Kトークン超は倍（$4/$24）。超過帯は未登録なので最高単価で見積もられる。**Pro は 2026-04-01 に無料枠から外れた。** **2026-08-18 に実 API の models.list で実測: ID は `gemini-3.1-pro` ではなく `gemini-3.1-pro-preview` だった。** 単価は旧 ID のときに拾った二次情報のままなので、preview の実価格とズレている可能性がある（実測は昇格を1回やったときに取る）"
+    },
+    "gemini-transcribe-1": {
+      "input_usd_per_1m": 1.25,
+      "output_usd_per_1m": 7.5,
+      "free_tier": true,
+      "note": "文字起こし専用。2026-12-24 に公式の料金表（https://aistudio.google.com/docs/pricing ）で確認。無料枠は Free of charge"
+    },
+    "gemini-3.5-transcribe": {
+      "input_usd_per_1m": 2.0,
+      "output_usd_per_1m": 12.0,
+      "free_tier": true,
+      "note": "文字起こし専用の前の世代。2026-12-24 に公式の料金表（https://aistudio.google.com/docs/pricing ）で確認。無料枠は Free of charge"
+    },
+    "gemini-3.8-flash": {
+      "input_usd_per_1m": 1.5,
+      "output_usd_per_1m": 7.5,
+      "free_tier": true,
+      "note": "2027-01-01 からの通常価格を置く（2026-12-31 までは半額）。2026-12-24 に公式の料金表（https://aistudio.google.com/docs/pricing ）で確認。無料枠は Free of charge"
+    },
+    "gemini-4-hydrogen": {
+      "input_usd_per_1m": 1.5,
+      "output_usd_per_1m": 7.5,
+      "free_tier": true,
+      "note": "2026-12-24 に公式の料金表（https://aistudio.google.com/docs/pricing ）で確認。無料枠は Free of charge。無料枠は1日 20 回（同日に gemini-helium の 429 で確かめた）"
+    },
+    "gemini-helium": {
+      "input_usd_per_1m": 1.5,
+      "output_usd_per_1m": 7.5,
+      "free_tier": true,
+      "note": "2026-12-24 に公式の料金表（https://aistudio.google.com/docs/pricing ）で確認。無料枠は Free of charge。無料枠は1日 20 回（同日に gemini-helium の 429 で確かめた）"
     }
   },
   "billing_model": {

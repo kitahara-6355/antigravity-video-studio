@@ -273,8 +273,16 @@ class Client:
             raise RuntimeError(f"Apps Script API {method} {path} が {r.status_code}: {msg}")
         return r.json() if r.content else {}
 
-    def get_content(self, script_id: str) -> list[dict[str, Any]]:
-        return self._call("GET", f"/projects/{script_id}/content").get("files", [])
+    def get_content(self, script_id: str, version: int | None = None) -> list[dict[str, Any]]:
+        """version を渡すとその版の中身、無ければ今（保存済み・未公開を含む）の中身。"""
+        query = f"?versionNumber={version}" if version else ""
+        return self._call("GET", f"/projects/{script_id}/content{query}").get("files", [])
+
+    def deployed_version(self, script_id: str, deployment_id: str) -> int | None:
+        """公開が今どの版を指しているか。"""
+        got = self._call("GET", f"/projects/{script_id}/deployments/{deployment_id}")
+        version = (got.get("deploymentConfig") or {}).get("versionNumber")
+        return int(version) if version else None
 
     def put_content(self, script_id: str, files: Sequence[Mapping[str, Any]]) -> None:
         self._call("PUT", f"/projects/{script_id}/content", {"files": list(files)})
@@ -352,14 +360,38 @@ def push(client: Client, entry: Mapping[str, Any], *, dry_run: bool = False,
     return version
 
 
+def _version_behind(client: Client, entry: Mapping[str, Any], deployment_id: str, *, dry_run: bool = False,
+                    label: str | None = None, root: Path = ROOT, say: Callable[[str], None] = print,
+                    **_: Any) -> int | None:
+    """送る物が無いときに、公開が古い版のままなら新しい版を作ってその番号を返す（同じなら None）。"""
+    script_id = str(entry["scriptId"])
+    local = collect_files(resolve_source(entry, root), entry.get("include"))
+    if not plan_push(local, client.get_content(script_id)).empty:
+        return None  # dry-run で、まだ送っていない変更がある
+    live = client.deployed_version(script_id, deployment_id)
+    if live is not None and plan_push(local, client.get_content(script_id, live)).empty:
+        say(f"  公開（版 {live}）も同じ中身です")
+        return None
+    say(f"  公開は古い中身のまま（版 {live or '不明'}）")
+    if dry_run:
+        say("  dry-run なので公開は上げていません")
+        return None
+    return client.create_version(script_id, f"Claude（クラウド）が公開・{label or git_label(root)}")
+
+
 def deploy(client: Client, entry: Mapping[str, Any], **kwargs: Any) -> int | None:
-    """送り込み、公開（deploymentId）を今の版に上げる。URL は変わらない。"""
+    """送り込み、公開（deploymentId）を今の版に上げる。URL は変わらない。
+
+    先に push だけしてあると送る物は無いが、公開は古い版のままなので、公開中の版の中身とも比べる。
+    """
     say = kwargs.get("say", print)
     _require_script_id(entry)
     deployment_id = entry.get("deploymentId")
     if not deployment_id:
         raise GuardError(f"{entry['name']} は台帳に deploymentId が無いので公開できません（push だけ使う）")
     version = push(client, entry, **kwargs)
+    if version is None:
+        version = _version_behind(client, entry, str(deployment_id), **kwargs)
     if version is None:
         return None
     client.update_deployment(str(entry["scriptId"]), str(deployment_id), version,

@@ -327,11 +327,13 @@ def fetch_snapshot(yt: Any, *, videos: int = DEFAULT_VIDEOS, lottery: Sequence[s
                     via=via)
 
     pl = yt.playlistItems().list(part="snippet,contentDetails,status", playlistId=uploads,
-                                 maxResults=min(max(videos, 1), 50)).execute()
+                                 maxResults=50).execute()
     lottery_ids = set(lottery)
     for it in pl.get("items") or []:
         if (it.get("status") or {}).get("privacyStatus") == "private":
             continue  # 予約中・非公開はコメントが付かない
+        if len(snap.videos) >= max(videos, 1):
+            break  # 本数は公開中の動画で数える（予約が並んでも、公開済みの回を見落とさない）
         sn = it.get("snippet") or {}
         vid = (it.get("contentDetails") or {}).get("videoId") or \
             (sn.get("resourceId") or {}).get("videoId", "")

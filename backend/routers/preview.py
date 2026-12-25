@@ -73,15 +73,15 @@ async def generate_preview(req: PreviewRequest):
             source = validate_video_path(req.source_video)
             bgm = validate_video_path(req.bgm_path, allow_none=True)
             
-            result = preview_engine.generate(
-                source_video=str(source),
-                bgm_path=str(bgm) if bgm else None,
-                duration=req.duration,
-                subtitles=[s.dict() for s in req.subtitles] if req.subtitles else None,
-                color_preset=req.color_preset
-            )
-            
-            return result
+            common = {"source_video": str(source), "bgm_path": str(bgm) if bgm else None, "duration": req.duration}
+            if req.subtitles or req.color_preset:
+                preview_id = preview_engine.generate_preview_with_subtitles(
+                    subtitles=[s.model_dump() for s in req.subtitles or []],
+                    color_preset=req.color_preset, **common)
+            else:
+                preview_id = preview_engine.generate_preview(**common)
+
+            return {"preview_id": preview_id}
             
         except ValueError as e:
             return {"error": str(e), "type": "validation_error"}
@@ -109,8 +109,7 @@ async def get_preview(preview_id: str):
 async def cleanup_old_previews(days: int = 7):
     """Clean up preview files older than specified days."""
     from preview_engine import preview_engine
-    result = preview_engine.cleanup_old(days=days)
-    return result
+    return {"cleaned": preview_engine.cleanup_old_previews(days=days)}
 
 
 # === Audio & Video Enhancement Endpoints (Phase 28) ===
@@ -157,7 +156,7 @@ async def apply_color_grading(
         validated_path = validate_video_path(video_path)
         
         result = color_grading.apply_preset(
-            input_path=str(validated_path),
+            video_path=str(validated_path),
             preset=preset
         )
         

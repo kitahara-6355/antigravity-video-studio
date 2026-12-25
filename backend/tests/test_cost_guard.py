@@ -826,3 +826,18 @@ def test_fallback_rows_are_not_counted_as_spend(tmp_path, monkeypatch):
     row = json.loads(guard.ledger_path.read_text(encoding="utf-8").splitlines()[0])
     assert row["budget_id"] == "B"
     assert cost_guard.reconcile_ledger() == 0.0
+
+
+def test_降格の記録は呼び出しの件数に入れない(tmp_path, monkeypatch):
+    ledger = tmp_path / "ledger.jsonl"
+    ledger.write_text("\n".join(json.dumps(r) for r in (
+        {"kind": "fallback", "requested": "a", "model": "b", "budget_id": "test"},
+        {"budget_id": "test", "jpy": 0.5, "metered": True, "known_price": True})) + "\n", encoding="utf-8")
+    path = tmp_path / "budget.json"
+    path.write_text(json.dumps({"budgets": [
+        {"id": "test", "limit_jpy": 100, "spent_jpy": 0.5, "status": "active"}]}), encoding="utf-8")
+    monkeypatch.setattr(cost_guard, "BUDGET_PATH", path)
+    monkeypatch.setattr(cost_guard, "LEDGER_PATH", ledger)
+    status = cost_guard._format_status()
+    assert "呼び出し: 1 件" in status
+    assert "トークンを読めなかった呼び出し: 0 件" in status and "単価が未登録のモデル: 0 件" in status

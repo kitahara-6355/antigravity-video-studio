@@ -48,6 +48,100 @@ def _get_logo_path() -> str | None:
     return None
 
 
+def _srt_lines(segments: list) -> tuple[list[str], int]:
+    """焼き込む字幕の SRT（行の並び）と、相づちなので出さない字幕の数。"""
+    try:
+        import subtitle_font as _sf
+    except ImportError:
+        from backend import subtitle_font as _sf
+
+    # SRT ファイルを一時生成
+    # 相づちだけの字幕（「はい。」）は出さない。音声とカットはそのまま（2026-10-06 ユーザー指摘）
+    try:
+        from subtitle_engine.text_formatter import is_standalone_omittable, _omit_words
+        standalone = _omit_words("omit_standalone_words")
+    except ImportError:
+        is_standalone_omittable, standalone = None, []
+    srt_lines = []
+    hidden = 0
+    for i, s in enumerate(segments, 1):
+        start = s.get("start", 0)
+        end = s.get("end", 0)
+        text = s.get("text", "").strip()
+        if not text:
+            continue
+        if standalone and is_standalone_omittable(text, standalone):
+            hidden += 1
+            continue
+        
+        def _fmt_srt(sec):
+            h = int(sec // 3600)
+            m = int((sec % 3600) // 60)
+            s_val = int(sec % 60)
+            ms = int((sec % 1) * 1000)
+            return f"{h:02d}:{m:02d}:{s_val:02d},{ms:03d}"
+        
+        srt_lines.append(f"{i}")
+        srt_lines.append(f"{_fmt_srt(start)} --> {_fmt_srt(end)}")
+        srt_lines.append(_sf.spaced_lines(text))
+        srt_lines.append("")
+    return srt_lines, hidden
+
+
+def _burn_filter(temp_srt: Path, picture_vf: str = "") -> tuple[str | None, list[str], str, str]:
+    """字幕とロゴを焼くフィルター。返り値は（ロゴ, ロゴの入力の引数, -vf か -filter_complex, 式）。"""
+    try:
+        import subtitle_font as _sf
+    except ImportError:
+        from backend import subtitle_font as _sf
+
+    # FFmpeg で字幕焼き込み（Windows パスのエスケープ対応）
+    srt_path_escaped = str(temp_srt).replace("\\", "/").replace(":", "\\:")
+    
+    # テンプレート基準の字幕スタイルを適用（ハードコード廃止）
+    try:
+        from template_config import template_config
+        subtitle_style = template_config.get_subtitle_style()
+    except (ImportError, AttributeError):
+        # A-1: NHK準拠字幕スタイル（フォールバック）
+        # FontSize=16: 720pで適正サイズ（画面高の約2.2%）
+        # MarginV=10: 画面最下部に配置
+        # Alignment=2: 下部中央揃え
+        # BorderStyle=4: 半透明背景帯（NHKテロップ風）
+        # BackColour=&H80000000: 50%透明度の黒背景
+        subtitle_style = f"FontSize={_sf.size(16)},PrimaryColour=&HFFFFFF,OutlineColour=&H000000,BackColour=&H80000000,Outline=1,BorderStyle=4,FontName={_sf.family()},MarginV=10,Alignment=2"
+    
+    # ━━━ FIX-6A: ロゴオーバーレイ統合 ━━━
+    logo_path = _get_logo_path()
+    logo_input_args = []
+    
+    if logo_path:
+        # ロゴ高さ（テンプレートから取得 or デフォルト45px）
+        logo_height = 45
+        try:
+            from template_config import template_config as _tc
+            if _tc.is_active:
+                logo_height = _tc.get_branding_config().get("logo_height", 45)
+        except (ImportError, AttributeError, TypeError) as e:
+            logger.debug(f"テンプレートロゴ高さ取得スキップ: {e}")
+
+        logo_input_args = ["-i", logo_path]
+        # フィルターチェーン: ロゴリサイズ → オーバーレイ → 字幕
+        vf_arg = (
+            f"[1:v]scale=-1:{logo_height}[logo];"
+            f"[0:v]{picture_vf or 'null'}[pic];"
+            f"[pic][logo]overlay=10:10:format=auto[with_logo];"
+            f"[with_logo]subtitles='{srt_path_escaped}'{_sf.fontsdir_option()}:force_style='{subtitle_style}'"
+        )
+        filter_flag = "-filter_complex"
+        logger.info(f"🏷️ ロゴ重畳有効: {Path(logo_path).name} (h={logo_height}px)")
+    else:
+        vf_arg = f"{picture_vf + ',' if picture_vf else ''}subtitles='{srt_path_escaped}'{_sf.fontsdir_option()}:force_style='{subtitle_style}'"
+        filter_flag = "-vf"
+        logger.info("🏷️ ロゴなし — 字幕のみ焼き込み")
+    return logo_path, logo_input_args, filter_flag, vf_arg
+
+
 def _burn_subtitles_ffmpeg(video_path: str, segments: list, output_path: str, ffmpeg_editor,
                            picture_vf: str = "") -> bool:
     """FFmpeg の subtitles + overlay フィルターで字幕とロゴを焼き込む
@@ -84,37 +178,8 @@ def _burn_subtitles_ffmpeg(video_path: str, segments: list, output_path: str, ff
     except (FileNotFoundError, _sp.SubprocessError, _json.JSONDecodeError, ValueError, TypeError) as e:
         logger.warning(f"入力動画duration取得失敗: {e}")
     
-    # SRT ファイルを一時生成
-    # 相づちだけの字幕（「はい。」）は出さない。音声とカットはそのまま（2026-10-06 ユーザー指摘）
-    try:
-        from subtitle_engine.text_formatter import is_standalone_omittable, _omit_words
-        standalone = _omit_words("omit_standalone_words")
-    except ImportError:
-        is_standalone_omittable, standalone = None, []
-    srt_lines = []
-    hidden = 0
-    for i, s in enumerate(segments, 1):
-        start = s.get("start", 0)
-        end = s.get("end", 0)
-        text = s.get("text", "").strip()
-        if not text:
-            continue
-        if standalone and is_standalone_omittable(text, standalone):
-            hidden += 1
-            continue
-        
-        def _fmt_srt(sec):
-            h = int(sec // 3600)
-            m = int((sec % 3600) // 60)
-            s_val = int(sec % 60)
-            ms = int((sec % 1) * 1000)
-            return f"{h:02d}:{m:02d}:{s_val:02d},{ms:03d}"
-        
-        srt_lines.append(f"{i}")
-        srt_lines.append(f"{_fmt_srt(start)} --> {_fmt_srt(end)}")
-        srt_lines.append(_sf.spaced_lines(text))
-        srt_lines.append("")
-    
+    srt_lines, hidden = _srt_lines(segments)
+
     # BUG-PV02: SRT末尾のタイムスタンプをログ出力
     if srt_lines:
         max_end = max((s.get("end", 0) for s in segments), default=0)
@@ -136,52 +201,9 @@ def _burn_subtitles_ffmpeg(video_path: str, segments: list, output_path: str, ff
     try:
         temp_srt.write_text(srt_content, encoding="utf-8")
         
-        # FFmpeg で字幕焼き込み（Windows パスのエスケープ対応）
-        srt_path_escaped = str(temp_srt).replace("\\", "/").replace(":", "\\:")
-        
         encode_args = ffmpeg_editor._get_encode_args("balanced")
-        # テンプレート基準の字幕スタイルを適用（ハードコード廃止）
-        try:
-            from template_config import template_config
-            subtitle_style = template_config.get_subtitle_style()
-        except (ImportError, AttributeError):
-            # A-1: NHK準拠字幕スタイル（フォールバック）
-            # FontSize=16: 720pで適正サイズ（画面高の約2.2%）
-            # MarginV=10: 画面最下部に配置
-            # Alignment=2: 下部中央揃え
-            # BorderStyle=4: 半透明背景帯（NHKテロップ風）
-            # BackColour=&H80000000: 50%透明度の黒背景
-            subtitle_style = f"FontSize={_sf.size(16)},PrimaryColour=&HFFFFFF,OutlineColour=&H000000,BackColour=&H80000000,Outline=1,BorderStyle=4,FontName={_sf.family()},MarginV=10,Alignment=2"
-        
-        # ━━━ FIX-6A: ロゴオーバーレイ統合 ━━━
-        logo_path = _get_logo_path()
-        logo_input_args = []
-        
-        if logo_path:
-            # ロゴ高さ（テンプレートから取得 or デフォルト45px）
-            logo_height = 45
-            try:
-                from template_config import template_config as _tc
-                if _tc.is_active:
-                    logo_height = _tc.get_branding_config().get("logo_height", 45)
-            except (ImportError, AttributeError, TypeError) as e:
-                logger.debug(f"テンプレートロゴ高さ取得スキップ: {e}")
+        logo_path, logo_input_args, filter_flag, vf_arg = _burn_filter(temp_srt, picture_vf)
 
-            logo_input_args = ["-i", logo_path]
-            # フィルターチェーン: ロゴリサイズ → オーバーレイ → 字幕
-            vf_arg = (
-                f"[1:v]scale=-1:{logo_height}[logo];"
-                f"[0:v]{picture_vf or 'null'}[pic];"
-                f"[pic][logo]overlay=10:10:format=auto[with_logo];"
-                f"[with_logo]subtitles='{srt_path_escaped}'{_sf.fontsdir_option()}:force_style='{subtitle_style}'"
-            )
-            filter_flag = "-filter_complex"
-            logger.info(f"🏷️ ロゴ重畳有効: {Path(logo_path).name} (h={logo_height}px)")
-        else:
-            vf_arg = f"{picture_vf + ',' if picture_vf else ''}subtitles='{srt_path_escaped}'{_sf.fontsdir_option()}:force_style='{subtitle_style}'"
-            filter_flag = "-vf"
-            logger.info("🏷️ ロゴなし — 字幕のみ焼き込み")
-        
         # BUG-PV02: -t オプションで出力尺を入力動画尺に制限
         duration_limit = ["-t", str(video_duration)] if video_duration else []
 
@@ -328,6 +350,9 @@ def _frame_cut_graph(ranges, rate, sample_rate) -> str:
     1枠に1フレーム（つなぎ目の欠けたフレームは前を繰り返し、重なったフレームは1つ捨てる）、音は
     時刻どおりに並べる（つなぎ目で欠けた音は無音で埋める）。音を詰めて並べると、素材の 29分58秒の
     つなぎ目より後ろで音が映像より 65ms 早く出た（2026-10-17 実測）。
+
+    時刻は round で整数にする。付けないと 124/30 秒が「123.9999」と計算されて切り捨てられ、前のコマと同じ
+    時刻になって落ちる。第2回では 33,287 コマのうち 633 コマ（1.9%）が消えて、動きが細かく止まっていた（2026-12-24）。
     """
     from media_timeline import TIMELINE_FILTER
     per_frame = Fraction(sample_rate) / rate
@@ -335,7 +360,7 @@ def _frame_cut_graph(ranges, rate, sample_rate) -> str:
     block = per_frame.numerator if per_frame.denominator == 1 else max(1, round(sample_rate / 1000))
     expr = "+".join(f"gte(t,{(round(a * rate) - 0.5) / rate:.6f})*lt(t,{(round(b * rate) - 0.5) / rate:.6f})"
                     for a, b in ranges)
-    return (f"[0:v]fps={rate.numerator}/{rate.denominator},select='{expr}',setpts=N/FRAME_RATE/TB[v];"
+    return (f"[0:v]fps={rate.numerator}/{rate.denominator},select='{expr}',setpts=round(N/FRAME_RATE/TB)[v];"
             f"[0:a]{TIMELINE_FILTER},asetnsamples=n={block}:p=0,"
             f"aselect='{expr}',asetpts=N/SR/TB[a]")
 
@@ -360,7 +385,7 @@ def _cut_kept_ranges_exact(ffmpeg, input_path, ranges, out_path) -> bool:
         # 終わりは含めない（gte・lt）。between は両端を含むので、区間ごとに1フレーム余分に
         # 入り、179 区間で映像が音声より 3 秒長くなった（2026-10-06 実測）
         expr = "+".join(f"gte(t,{a:.3f})*lt(t,{b:.3f})" for a, b in ranges)
-        graph = (f"[0:v]select='{expr}',setpts=N/FRAME_RATE/TB[v];"
+        graph = (f"[0:v]select='{expr}',setpts=round(N/FRAME_RATE/TB)[v];"
                  f"[0:a]asetnsamples=n=480:p=0,aselect='{expr}',asetpts=N/SR/TB[a]")
     script = Path(out_path).with_suffix(".filter.txt")
     try:

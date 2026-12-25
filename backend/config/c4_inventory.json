@@ -5296,6 +5296,24 @@
    ]
   },
   {
+   "id": "backend/program_package/hand_steps.py::label",
+   "file": "backend/program_package/hand_steps.py",
+   "symbol": "label",
+   "category": "品質スコア",
+   "status": "out_of_scope",
+   "reason": "`score` は、書かれた線の量の割合が筆順の長さの割合とどれだけ合うか（`borders` の実測）。手順の名前を付けてよいかの判断に使うだけで、外に出さない。合わなければ番号も作らず「書きはじめ」などの名前に落とす。動画の品質スコアではない。",
+   "fingerprint": []
+  },
+  {
+   "id": "backend/program_package/hand_steps.py::takes",
+   "file": "backend/program_package/hand_steps.py",
+   "symbol": "takes",
+   "category": "品質スコア",
+   "status": "out_of_scope",
+   "reason": "`score` は `borders` が測った当てはまりのよさをそのまま載せるだけ。撮った角度のうち手順を付ける1つを選ぶのに使う。動画の品質スコアではなく、外に出さない。",
+   "fingerprint": []
+  },
+  {
    "id": "backend/program_package/vision.py::Eye.faces",
    "file": "backend/program_package/vision.py",
    "symbol": "Eye.faces",
@@ -5354,6 +5372,15 @@
    "category": "品質スコア",
    "status": "out_of_scope",
    "reason": "サムネ候補の一覧を作る。`score` は face_quality の実測の点 × 動きの小ささで、地図に顔が無ければ空のリストを返す（既定の点は無い）。動画の品質スコアではない。",
+   "fingerprint": []
+  },
+  {
+   "id": "backend/program_package/kai.py::thumbs",
+   "file": "backend/program_package/kai.py",
+   "symbol": "thumbs",
+   "category": "品質スコア",
+   "status": "out_of_scope",
+   "reason": "左右の候補の `score`（thumb_candidates の実測の点）の和で、サムネの組を試す順番を決めるだけ。点は返さず控えにも書かない。候補が片側に無ければ KaiError で止まり、既定の点は作らない。動画の品質スコアではない。",
    "fingerprint": []
   },
   {
@@ -5433,6 +5460,17 @@
    "fingerprint": []
   },
   {
+   "id": "backend/youtube_publish.py::_finish_item",
+   "file": "backend/youtube_publish.py",
+   "symbol": "_finish_item",
+   "category": "投稿",
+   "status": "honest",
+   "reason": "再生リストの番号は対応表に無ければ find_playlist が YouTube から引き、見つからなければ例外で止まる（作り値なし）。済みにするのは API の応答の後だけで、サムネの失敗は thumbnail_error に理由を残し、入ったとは書かない。",
+   "fingerprint": [
+    "or_default"
+   ]
+  },
+  {
    "id": "backend/youtube_publish.py::execute",
    "file": "backend/youtube_publish.py",
    "symbol": "execute",
@@ -5459,6 +5497,17 @@
    "reason": "`log or {}` は記録なし＝全部「未」、`it.playlist or '—'`/`it.thumbnail or '—'` は表示の空欄。上げ済みと書くのは記録に API の video_id があるときだけで、投稿の成否を作らない。",
    "fingerprint": [
     "or_default",
+    "or_default"
+   ]
+  },
+  {
+   "id": "backend/youtube_publish.py::validate",
+   "file": "backend/youtube_publish.py",
+   "symbol": "validate",
+   "category": "投稿",
+   "status": "honest",
+   "reason": "`log or {}` は記録なし＝全部まだ上げていない、として公開日時の過去を止める（悲観側）。過去でも止めないのは、記録に API の video_id がある物だけ。",
+   "fingerprint": [
     "or_default"
    ]
   },
