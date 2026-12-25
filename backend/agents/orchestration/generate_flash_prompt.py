@@ -161,7 +161,7 @@ def _get_hallucination_status():
         if report.hallucination_score > 0.0:
             return (
                 f"- **空想リスクスコア**: 🔴 `{report.hallucination_score:.1f}` (違反={len(report.violations)}件)\n"
-                f"- **違反内容**:\n" + "\n".join(f"  - `{v.check_type}`: {v.message}" for v in report.violations)
+                f"- **違反内容**:\n" + "\n".join(f"  - `{v.source}`: {v.description}" for v in report.violations)
             )
         return "- **空想リスクスコア**: 🟢 `0.0` (違反なし・クリーン)"
     except Exception as e:

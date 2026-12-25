@@ -480,7 +480,7 @@ async def select_model_option(
             return {
                 "action": "force",
                 "message": f"Premiumモデルを使用します",
-                "model": quota_manager.MODEL_TIERS.get(tier, {}).get("model"),
+                "model": quota_manager.model_tiers.get(tier, {}).get("model"),
                 "warning": "温存枠を使用します。残り回数に注意してください。"
             }
         else:
@@ -490,8 +490,8 @@ async def select_model_option(
                 "model": None
             }
     elif option == "fallback":
-        fallback = quota_manager.FALLBACK_CHAIN.get(
-            quota_manager.MODEL_TIERS.get(tier, {}).get("model")
+        fallback = quota_manager.fallback_chain.get(
+            quota_manager.model_tiers.get(tier, {}).get("model")
         )
         return {
             "action": "fallback",

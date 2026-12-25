@@ -330,9 +330,12 @@ class SpeakerDiarizer:
 
     def _parse_silence_detect(self, stderr: str) -> List[Tuple[float, float]]:
         """FFmpeg silencedetect の出力をパース"""
-        silence_starts = re.findall(
-            r"silence_start: ([\d.]+)", stderr
-        )
+        # 頭から無音の素材では、ffmpeg が「-0.00133」のような負の始まりを出す。
+        # 読み飛ばすと始まりと終わりの組が1つずつずれるので、0 秒として読む
+        silence_starts = [
+            "0" if s.startswith("-") else s
+            for s in re.findall(r"silence_start: (-?[\d.]+)", stderr)
+        ]
         silence_ends = re.findall(
             r"silence_end: ([\d.]+)", stderr
         )

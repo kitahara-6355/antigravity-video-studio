@@ -498,9 +498,9 @@ class TestWhisperSubprocess:
         with patch("subprocess.run") as mock_run:
             mock_run.return_value = MagicMock(returncode=0, stderr="")
             # 実際のWAVファイルを作成してサイズ取得でエラーにならないようにする
-            def create_wav(*args, **kwargs):
-                wav = tmp_path / f"_whisper_audio_{video_hash}.wav"
-                wav.write_bytes(b"RIFF" + bytes([0]) * 1024) # 1KB
+            # （書き先は ffmpeg の命令の最後の引数。書き終わってから本来の名前になる）
+            def create_wav(cmd, **kwargs):
+                Path(cmd[-1]).write_bytes(b"RIFF" + bytes([0]) * 1024) # 1KB
                 return MagicMock(returncode=0, stderr="")
             mock_run.side_effect = create_wav
             
@@ -740,7 +740,7 @@ class TestWhisperSubprocess:
             ]
             
             # 1番目のチャンク処理時にはスレッドが完了するように少し待機を入れる
-            def mock_transcribe_chunk(model_arg, chunk_path, offset, language, chunk_idx, total_chunks):
+            def mock_transcribe_chunk(model_arg, chunk_path, offset, language, chunk_idx, total_chunks, failed=None):
                 if chunk_idx == 0:
                     _time.sleep(0.2)  # cudaスレッドが確実に完了して上書きするのを待つ
                 return [{"start": 1.0, "end": 2.0, "text": "test"}]

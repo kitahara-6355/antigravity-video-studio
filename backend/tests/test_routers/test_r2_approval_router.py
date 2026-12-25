@@ -479,3 +479,40 @@ def test_採用の件数が画面に出て無ければ証拠なしと言う(clie
     assert by["proofread"]["ai_accepted"] == 4 and by["youtube_opt"]["ai_accepted"] is None
     body = client.get("/r2/approve").text
     assert "採用" in body and "採用の証拠なし" in body
+
+
+def test_やり直しは目標尺の決め方と校正台帳を引き継ぐ(client, tmp_path, policy_sandbox, monkeypatch):
+    """落とすと、やり直しだけ中身が目標尺まで削られ、人が直した字幕も元に戻る。"""
+    import asyncio
+    import importlib
+    d = _run(tmp_path, stages=_stages_with_task())
+    (tmp_path / "in.mp4").write_bytes(b"video")
+    ledger = tmp_path / "review.json"
+    run = json.loads((d / "run.json").read_text(encoding="utf-8"))
+    run["inputs"].update(target_minutes=62, target_auto=True, review_ledger=str(ledger))
+    (d / "run.json").write_text(json.dumps(run), encoding="utf-8")
+    assert client.post("/api/r2/runs/RID/rerun", json={}).status_code == 404   # 台帳が消えていたら断る
+    ledger.write_text("{}", encoding="utf-8")
+
+    pr = importlib.import_module("routers.pipeline_router")
+    seen = []
+
+    async def fake_execute(ctx):
+        seen.append((ctx.target_minutes, ctx.target_auto, ctx.review_ledger))
+        raise RuntimeError("ここまで")
+
+    async def no_op(*a, **k):
+        return None
+
+    real = pr._merge_and_run_pipeline
+    tasks = []
+    monkeypatch.setattr(pr, "_merge_and_run_pipeline", lambda *a: tasks.append(a) or no_op())
+    monkeypatch.setitem(pr._pipeline_state, "status", "idle")
+    r = client.post("/api/r2/runs/RID/rerun", json={})
+    assert r.status_code == 200, r.text
+    monkeypatch.setattr(pr, "_ensure_disk_space", no_op)
+    monkeypatch.setattr(pr.pipeline_ws, "broadcast", no_op)
+    monkeypatch.setattr(pr.pipeline_coordinator, "execute", fake_execute)
+    asyncio.run(real(*tasks[0]))
+    pr._reset_state()
+    assert seen == [(62, True, str(ledger))]

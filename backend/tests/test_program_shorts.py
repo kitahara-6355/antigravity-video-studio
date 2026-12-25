@@ -1,5 +1,7 @@
 """完成版から縦長の Shorts を切り出す道具（backend/program_package/shorts.py）。"""
 import json
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -89,3 +91,57 @@ def test_filter_path_windows():
     from backend.program_package.shorts import _filter_path
     assert _filter_path(r"C:\Temp\x\subs.ass") == "C\\:/Temp/x/subs.ass"
     assert _filter_path("/tmp/a/subs.ass") == "/tmp/a/subs.ass"
+
+
+def test_parts_out_of_time_order_are_all_read(monkeypatch, tmp_path):
+    """後の場面を先に見せる区間の並びでも、前の場面を読み飛ばさない（trim が負にならない）。"""
+    import re
+
+    lock = tmp_path / "lock.json"
+    lock.write_text(json.dumps({"ranges": [[0, 100]]}), encoding="utf-8")
+    spec = {"recording": "r", "names": ["左", "右"], "lock": str(lock), "clips": []}
+    clip = {"key": "S1", "title": ["一", "二"], "parts": [[50, 51], [5, 6]]}
+    ran = []
+    monkeypatch.setattr(sh, "card", lambda *a, **k: ImageOf())
+    monkeypatch.setattr(sh, "level_gain", lambda *a: 0.0)
+    monkeypatch.setattr(sh, "frame_rate", lambda raw: "30/1")
+    monkeypatch.setattr(sh.subprocess, "run", lambda cmd, **k: ran.append(cmd))
+    sh.render(spec, clip, tmp_path / "raw.mp4", [{"start": 0, "end": 1, "text": "あ"}], tmp_path)
+    cmd = ran[0]
+    assert float(cmd[cmd.index("-ss") + 1]) == 4.0
+    graph = cmd[cmd.index("-filter_complex") + 1]
+    assert re.findall(r"\]trim=([-\d.]+):([-\d.]+)", graph) == [("46.000", "47.000"), ("1.000", "2.000")]
+
+
+class ImageOf:
+    def save(self, path):
+        Path(path).write_bytes(b"")
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg") or not shutil.which("ffprobe"), reason="ffmpeg が無い")
+@pytest.mark.parametrize("volume", ["18dB", "-10dB"])
+@pytest.mark.parametrize("layout", ["frame", "vertical"])
+def test_the_short_keeps_the_frame_rate_and_levels_the_sound(monkeypatch, tmp_path, fonts, volume, layout):
+    """30 コマの素材が 25 コマに落ちず、音は約 -14 LUFS にそろって 0 dBFS を超えない。"""
+    from backend.program_package import vertical_reframe as vr
+    from backend.program_package.patch import fps_of
+    raw = tmp_path / "raw.mkv"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=1280x720:r=30:d=6",
+                    "-f", "lavfi", "-i", f"sine=f=440:r=48000:d=6,volume={volume}", "-c:v", "libx264",
+                    "-preset", "ultrafast", "-c:a", "pcm_f32le", str(raw)], check=True)
+    lock = tmp_path / "lock.json"
+    lock.write_text(json.dumps({"ranges": [[0, 6]]}), encoding="utf-8")
+    spec = {"recording": "r", "names": "左 右", "lock": str(lock), "layout": layout, "clips": []}
+    clip = {"key": "S1", "title": ["一", "二"], "parts": [[1, 5]]}
+    monkeypatch.setattr(sh, "vertical_plan", lambda *a: {})
+    monkeypatch.setattr(vr, "crop_filter", lambda plan: "crop=404:720:0:0,scale=1080:1920")
+    dst = sh.render(spec, clip, raw, [{"start": 1, "end": 2, "text": "あ"}], tmp_path)
+
+    assert fps_of(dst) == 30
+    r = subprocess.run(["ffmpeg", "-hide_banner", "-i", str(dst), "-map", "0:v", "-f", "null", "-"],
+                       capture_output=True, text=True, check=True)
+    assert abs(int(r.stderr.rsplit("frame=", 1)[1].split()[0]) - 4 * 30) <= 2
+    r = subprocess.run(["ffmpeg", "-hide_banner", "-i", str(dst), "-vn", "-af", "ebur128=peak=true:framelog=quiet",
+                        "-f", "null", "-"], capture_output=True, text=True, check=True)
+    assert abs(float(r.stderr.rsplit("I:", 1)[1].split()[0]) - -14.0) < 1.0
+    assert float(r.stderr.rsplit("Peak:", 1)[1].split()[0]) <= -1.0

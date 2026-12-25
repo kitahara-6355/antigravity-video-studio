@@ -1,0 +1,97 @@
+{
+ "id": "short_shop",
+ "order": 16,
+ "name": "お店の紹介",
+ "line": "入ってみたくなる",
+ "like": "お店の中を歩いて見せる縦の動画",
+ "status": "準備中",
+ "shape": "縦",
+ "length": "15〜30秒",
+ "shoot": [
+  {
+   "icon": "🏠",
+   "text": "入口と看板"
+  },
+  {
+   "icon": "🪑",
+   "text": "店の中"
+  },
+  {
+   "icon": "⭐",
+   "text": "おすすめ1つ"
+  }
+ ],
+ "engine": "template",
+ "pace": {
+  "head": 0.05,
+  "tail": 0.1,
+  "pause_max": 0.2
+ },
+ "hand": {
+  "speed": 1.3,
+  "seconds": 2.6,
+  "mode": "whole"
+ },
+ "zoom": {
+  "from": 1.0,
+  "to": 1.06
+ },
+ "join": {
+  "kind": "flash",
+  "seconds": 0.1
+ },
+ "grade": "eq=contrast=1.05:saturation=1.1:brightness=0.02",
+ "caption": {
+  "font": "gothic",
+  "size": 84,
+  "fill": "#FFFFFF",
+  "outline": [
+   "#1B1B1B",
+   12
+  ],
+  "shadow": 0.4,
+  "y": 0.74,
+  "chars": 11,
+  "strong": "color",
+  "strong_fill": "#FFE94A",
+  "strong_scale": 1.15,
+  "anim": "pop",
+  "lines": 3
+ },
+ "side": {
+  "kind": "plate",
+  "font": "gothic",
+  "size": 84,
+  "fill": "#FFFFFF",
+  "bg": "#2F6B4F",
+  "y": 0.045,
+  "chars": 9
+ },
+ "label": {
+  "font": "gothic",
+  "size": 60,
+  "fill": "#2F6B4F",
+  "bg": "#FFFFFF",
+  "x": 0.05,
+  "y": 0.16
+ },
+ "close": {
+  "seconds": 3.0,
+  "font": "gothic",
+  "sub": "gothic",
+  "size": 130,
+  "fill": "#FFFFFF",
+  "bg": "#1F4735EB",
+  "accent": "#F2C14E",
+  "chars": 7
+ },
+ "audio": {
+  "lufs": -14,
+  "bgm": "colorful_na_seikatsu",
+  "bgm_db": -16,
+  "duck_db": -6,
+  "sfx": [
+   "pop"
+  ]
+ }
+}

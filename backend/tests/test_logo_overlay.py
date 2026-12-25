@@ -161,7 +161,7 @@ def test_apply_logo_with_fade_success(caplog):
             assert "[1:v]scale=-1:50:flags=lanczos[logo_resized];" in filter_val
             assert "[logo_resized]format=rgba,colorchannelmixer=aa=0.7[logo_opacity];" in filter_val
             assert "[logo_opacity]fade=in:st=0:d=1.5:alpha=1[logo_fade];" in filter_val
-            assert "[0:v][logo_fade]overlay=15:25:format=auto[v]" in filter_val
+            assert "[0:v][logo_fade]overlay=15:25:format=auto:shortest=1[v]" in filter_val
             
             # ログを確認
             assert "Applying logo overlay with fade" in caplog.text

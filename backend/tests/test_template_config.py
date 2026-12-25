@@ -339,3 +339,333 @@ def test_new_robust_guards():
     assert rules["lead_frames"] == 3
     assert rules["trail_frames"] == 4
     assert rules["min_display_seconds"] == 1.2
+
+
+# ─── 編集テンプレート（型を選ぶ自動編集・2026-12-25）─────────────────────────
+
+def _draft(**more):
+    return {"title": "米を書く", "name": "名前", "material": "raw.mp4", "items": [
+        {"kind": "talk", "start": 1.0, "end": 3.0, "text": "字は生まれつきだと諦めていませんか？"},
+        {"kind": "hand", "start": 5.0, "end": 25.0,
+         "steps": [{"at": 5.0, "text": "点"}, {"at": 9.0, "text": "横と縦"}, {"at": 18.0, "text": "はらい"}]},
+        {"kind": "talk", "start": 26.0, "end": 28.0, "text": "3つの決まりで書けます"},
+        {"kind": "talk", "start": 28.5, "end": 30.0, "text": "書いてみましょう"}], **more}
+
+
+def test_edit_templates_all_fit_the_portal():
+    from backend.program_package import edit_templates as et
+    every = et.load_all()
+    assert list(every)[0] == "talk_birei" and len(every) == 18
+    assert [p for t in every.values() for p in et.problems(t)] == []
+    media = {k: {"poster": "P" + k, "sample": "S" + k} for k in every if k != "howto_step"}
+    data = et.portal(every, media)
+    assert (data["kind"], data["version"]) == ("avs.edit_templates", 1)
+    assert "howto_step" not in [r["id"] for r in data["templates"]]       # 絵の無い型は出さない
+    assert not any("caption" in r or "engine" in r for r in data["templates"])
+
+
+def test_edit_templates_find_the_first_four_by_the_old_id():
+    from backend.program_package import edit_templates as et
+    from backend.template_constants import PRODUCTION_TEMPLATES
+    assert {et.load(k)["legacy"] for k in PRODUCTION_TEMPLATES} == set(PRODUCTION_TEMPLATES)
+    with pytest.raises(et.TemplateError):
+        et.load("no_such")
+
+
+@pytest.mark.parametrize("key", ["doc_quiet", "talk_pop", "howto_step", "quiet_craft", "challenge_fast",
+                                 "short_pop", "short_craft", "short_steps", "qa_talk", "news_brief", "vlog_day",
+                                 "product_intro", "short_item", "short_person", "short_shop", "short_before", "short_voice"])
+def test_edit_template_shots_are_gapless_and_stay_in_the_material(key):
+    from backend.program_package import edit_templates as et
+    rows = et.shots(et.load(key), _draft(), 30.0)
+    at = 0
+    for s in rows:
+        assert s.at == at and 0 <= s.start < s.end <= 30.0
+        at += s.n
+    # 次の発話の声が入らない
+    first = next(s for s in reversed(rows) if s.kind == "talk" and s.text == "3つの決まりで書けます")
+    assert first.end <= 28.5
+
+
+def test_edit_template_pace_and_steps():
+    from backend.program_package import edit_templates as et
+    quiet, fast = (et.shots(et.load(k), _draft(pick={k: [0]}), 30.0) for k in ("doc_quiet", "talk_pop"))
+    assert et.total(quiet) > et.total(fast)                                 # 静かな型は間を残す
+    steps = [s for s in et.shots(et.load("howto_step"), _draft(), 30.0) if s.kind == "hand"]
+    assert [s.step for s in steps] == [0, 1, 2]
+    assert steps[1].end == 18.0 and steps[1].start >= 9.0                   # 手順は書き上がりの側を残す
+    assert et.shots(et.load("challenge_fast"), _draft(), 30.0)[0].kind == "hook"
+
+
+def test_edit_template_strong_word_and_draft_from_lock():
+    from backend.program_package import edit_templates as et
+    assert et.strong_of({"text": "3つの決まりで書けます"}) == "3つ"
+    assert et.strong_of({"text": "なんでも", "strong": "も"}) == "も"
+    assert et.strong_of({"text": "はい"}) == ""
+    lock = {"ranges": [[10, 14], [20, 25]], "segments": [{"start": 1, "end": 3, "text": "あ\nい"},
+                                                         {"start": 5, "end": 8, "text": "う"}]}
+    items = et.draft_of(lock, "raw.mp4")["items"]
+    assert [(i["start"], i["end"], i["text"]) for i in items] == [(11, 13, "あい"), (21, 24, "う")]
+
+
+def test_edit_template_caption_wrap_keeps_the_strong_word():
+    from backend.program_package.template_look import wrap
+    assert wrap("ルールが分かれば、もうどんな文字が来ても大丈夫！", 15) == ["ルールが分かれば、", "もうどんな文字が来ても大丈夫！"]
+    lines = wrap("これは生まれつきだと思うことはありませんか", 12, "生まれつき")
+    assert any("生まれつき" in line for line in lines) and "".join(lines) == "これは生まれつきだと思うことはありませんか"
+
+
+def test_edit_template_of_the_talk_show_is_left_to_its_own_tool(tmp_path, capsys):
+    from backend.program_package import edit_templates as et
+    f = tmp_path / "d.json"
+    f.write_text("{}", encoding="utf-8")
+    assert et.main(["render", "talk_birei", "--draft", str(f), "--out", str(tmp_path / "o.mp4")]) == 1
+    assert "kai init" in capsys.readouterr().err
+
+
+def test_edit_template_render_has_the_planned_length(tmp_path, monkeypatch):
+    import shutil
+    import subprocess
+    if not shutil.which("ffmpeg"):
+        pytest.skip("ffmpeg が無い")
+    from PIL import Image
+    from backend.program_package import edit_templates as et, template_render as tr
+    raw = tmp_path / "raw.mp4"
+    made = subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=320x180:r=30:d=4", "-f", "lavfi",
+                           "-i", "sine=440:d=4", "-c:v", "libx264", "-c:a", "aac", "-shortest", str(raw)])
+    if made.returncode:
+        pytest.skip("この ffmpeg では素材を作れない")
+    monkeypatch.setattr(tr.look.thumbnail, "ensure_fonts", lambda: False)
+    monkeypatch.setattr(tr, "overlays", lambda t, d, rows, i: [(Image.new("RGBA", (1920, 1080)), 0, rows[i].n, True)])
+    draft = {"title": "", "material": str(raw), "items": [{"kind": "talk", "start": 0.5, "end": 1.5, "text": "あ"},
+                                                          {"kind": "hand", "start": 2.0, "end": 3.0}]}
+    t = et.load("quiet_craft")
+    out = tr.render(t, draft, tmp_path / "out.mp4")
+    assert abs(tr.duration(out) - et.total(et.shots(t, draft, 4.0))) < 0.15
+
+
+def test_edit_template_vertical_caption_uses_three_even_lines():
+    from backend.program_package.template_look import wrap
+    lines = wrap("字の上手下手は生まれつきだと諦めていませんか？", 9, "生まれつき", 3)
+    assert len(lines) == 3 and "".join(lines) == "字の上手下手は生まれつきだと諦めていませんか？"
+    assert max(map(len, lines)) <= 10 and any("生まれつき" in line for line in lines)
+
+
+def test_edit_template_cover_keeps_the_focus_inside_the_frame():
+    from backend.program_package.template_render import cover
+    text, (fx, fy) = cover((1920, 1080), (1080, 1920), (0.48, 0.27))
+    assert text.startswith("scale=3414:1920") and "crop=1080:1920" in text
+    assert abs(fx - 0.5) < 0.01 and abs(fy - 0.27) < 0.01
+    assert "crop=1080:1920:0:0" in cover((1920, 1080), (1080, 1920), (0.0, 0.5))[0]       # 端では枠の外へ出ない
+
+
+def test_edit_template_title_per_template_and_question_card():
+    from backend.program_package import edit_templates as et
+    draft = _draft(titles={"qa_talk": "生まれつき？"})
+    rows = et.shots(et.load("qa_talk"), draft, 30.0)
+    assert rows[0].kind == "card" and rows[0].text == "生まれつき？" and rows[0].n == 60
+    assert et.title_of(et.load("doc_quiet"), draft) == "米を書く"
+
+
+def test_edit_template_draft_from_a_raw_take_finds_the_hand_scene():
+    from backend.program_package import edit_templates as et
+    face = [{"box": [560, 100, 660, 220], "score": 0.9}]
+    frames = [{"t": float(t), "faces": [] if 5 <= t < 20 else face} for t in range(30)]
+    segs = [{"start": 1, "end": 4, "text": "はじめ\nます"}, {"start": 21, "end": 25, "text": "できました"}]
+    d = et.draft_from(segs, frames, 30.0, "raw.mp4", steps=["点", "横", "縦"])
+    assert [i["kind"] for i in d["items"]] == ["talk", "hand", "talk"]
+    hand = d["items"][1]
+    assert 4.0 <= hand["start"] < 6 and 19 < hand["end"] <= 21
+    assert [s["text"] for s in hand["steps"]] == ["点", "横", "縦"]
+    assert d["items"][0]["text"] == "はじめます" and d["items"][0]["focus"] == [0.477, 0.222]
+
+
+def test_edit_template_draft_drops_the_silence_around_a_caption():
+    from backend.program_package import edit_templates as et
+    out = et.tighten([{"start": 1.0, "end": 6.0, "text": "あ"}, {"start": 8.0, "end": 9.0, "text": "い"}],
+                     [(0.0, 1.05), (1.8, 3.0), (3.4, 5.2)])
+    assert [(s["start"], s["end"]) for s in out] == [(1.8, 5.2), (8.0, 9.0)]
+
+
+def test_edit_template_never_writes_into_the_finished_folder(tmp_path):
+    from backend.program_package import edit_templates as et, template_render as tr
+    with pytest.raises(et.TemplateError):
+        tr.render(et.load("doc_quiet"), _draft(), tmp_path / "vault-outputs" / "final" / "a.mp4")
+
+
+def _writing(paused=(10, 25), strokes=3, size=(90, 160)):
+    """白い紙に横線を上から順に書く、手元の動き（1画1秒）。"""
+    import numpy as np
+    clips, paper = [], np.full((*size, 3), 220, np.uint8)
+    clips += [paper.copy()] * 10
+    for k in range(strokes):
+        for i in range(1, 11):
+            paper[15 + 22 * k:21 + 22 * k, 20:20 + 12 * i] = 10
+            clips.append(paper.copy())
+        clips += [paper.copy()] * (paused[k] if k < len(paused) else 10)
+    return np.stack(clips)
+
+
+def test_hand_steps_find_where_each_stroke_starts():
+    from backend.program_package import hand_steps as hs
+    got = hs.label(_writing(), 100.0, strokes=[("横", 50.0), ("縦", 50.0), ("右", 50.0)])
+    assert len(got) == 1 and [s["text"] for s in got[0]["steps"]] == ["横をまっすぐ", "縦をまっすぐ", "右へはらう"]
+    assert all(abs(s["at"] - at) < 0.5 for s, at in zip(got[0]["steps"], (101.0, 103.0, 106.5)))
+    named = hs.label(_writing(), 0.0, names=["いち", "に", "さん"], strokes=[("横", 50.0)] * 3)
+    assert [s["text"] for s in named[0]["steps"]] == ["いち", "に", "さん"]
+
+
+def test_hand_steps_without_a_known_character_use_plain_names():
+    from backend.program_package import hand_steps as hs
+    got = hs.label(_writing(), 0.0, title="お稽古の日")
+    assert [s["text"] for s in got[0]["steps"]] == ["書きはじめ", "まんなか", "しあげ"]
+    import numpy as np
+    dark = np.concatenate([_writing(), np.full((20, 90, 160, 3), 20, np.uint8)])       # 後ろの別の場面は混ぜない
+    assert [s["at"] for s in hs.label(dark, 0.0)[0]["steps"]] == [s["at"] for s in got[0]["steps"]]
+    assert hs.label(np.full((40, 90, 160, 3), 220, np.uint8), 0.0) == []           # 書いていない場面
+
+
+def test_hand_steps_name_strokes_from_the_title():
+    from backend.program_package import hand_steps as hs
+    assert [hs.char_of(t) for t in ("米を書く", "「花」の一画目", "永の書き方", "お稽古の日", "美文字の法則")] == \
+        ["米", "花", "永", None, None]
+    kinds = ["点", "点", "横", "縦", "左", "右"]
+    assert [hs.name_of(kinds[a:b], a + 1) for a, b in hs.groups(kinds)] == ["点をふたつ", "横と縦", "左右にはらう"]
+    svg = ('<path id="a-s1" kvg:type="㇐" d="M10,10c10,0,20,0,30,0"/>'
+           '<path id="a-s2" kvg:type="㇒" d="M50,10C48,14,45,18,42,20"/>')
+    assert [(k, round(n)) for k, n in hs.parse_strokes(svg)] == [("横", 30), ("点", 13)]
+
+
+def test_edit_template_draft_takes_the_measured_steps():
+    from backend.program_package import edit_templates as et
+    frames = [{"t": float(t), "faces": []} for t in range(30)]
+    cut = [{"kind": "hand", "start": 1.0, "end": 9.0}, {"kind": "hand", "start": 9.0, "end": 20.0,
+                                                          "steps": [{"at": 9.5, "text": "横と縦"}]}]
+    assert et.draft_from([], frames, 30.0, "raw.mp4", steps=["点"], labelled=lambda h: cut)["items"] == cut
+    kept = et.draft_from([], frames, 30.0, "raw.mp4", labelled=lambda h: [])["items"]
+    assert len(kept) == 1 and "steps" not in kept[0]
+
+
+def test_edit_template_shop_templates_have_points_labels_and_a_closing_card():
+    from backend.program_package import edit_templates as et, template_render as tr
+    draft = _draft(points=["生まれつき", "3つの決まり"], info=["お店の場所"])
+    for key in ("product_intro", "short_item", "short_person", "short_shop", "short_before", "short_voice"):
+        t = et.load(key)
+        rows = et.shots(t, draft, 30.0)
+        assert rows[-1].kind == "close" and abs(rows[-1].seconds - t["close"]["seconds"]) < 0.05
+        assert rows[-1].end <= 30.0
+    assert not [s for s in et.shots(et.load("short_shop"), _draft(title=""), 30.0) if s.kind == "close"]
+    seen = []
+
+    class Pen:
+        def points(self, names, said, title, side):
+            seen.append(list(said))
+    t = et.load("product_intro")
+    rows = et.shots(t, draft, 30.0)
+    spans = [tr._side(Pen(), t, t["side"], draft, rows, i, "題") for i in range(len(rows) - 1)]
+    assert seen[0] == [] and seen[1] == ["生まれつき"] and seen[-1] == ["生まれつき", "3つの決まり"]
+    for i, out in enumerate(spans):                             # 絵の切れ目が無い
+        assert [a for _, a, _, _ in out] == [0, *[b for _, _, b, _ in out[:-1]]] and out[-1][2] == rows[i].n
+
+
+def test_edit_template_strong_word_keeps_the_whole_number():
+    from backend.program_package import edit_templates as et
+    assert et.strong_of({"text": "価格は10,000円です"}) == "10,000円"
+    assert et.strong_of({"text": "2026-12に始まる"}) == "2026-12"
+
+
+def test_edit_template_stops_on_times_outside_the_material_and_merges_equal_steps():
+    from backend.program_package import edit_templates as et
+    with pytest.raises(et.TemplateError, match="素材の中にありません"):
+        et.shots(et.load("doc_quiet"), _draft(), 20.0)
+    d = _draft()
+    d["items"][1]["steps"][1]["at"] = 5.0
+    rows = [s for s in et.shots(et.load("howto_step"), d, 30.0) if s.kind == "hand"]
+    assert [s.step for s in rows] == [1, 2] and all(s.n > 5 for s in rows)
+
+
+def _made(tmp_path, *args):
+    import shutil
+    import subprocess
+    if not shutil.which("ffmpeg"):
+        pytest.skip("ffmpeg が無い")
+    out = tmp_path / "made.mp4"
+    if subprocess.run(["ffmpeg", "-v", "error", "-y", *args, str(out)], check=False).returncode:
+        pytest.skip("この ffmpeg では素材を作れない")
+    return out
+
+
+def test_edit_template_reads_a_phone_video_the_way_it_is_shown(tmp_path):
+    from backend.program_package import template_render as tr
+    flat = _made(tmp_path, "-f", "lavfi", "-i", "testsrc2=s=320x180:r=30:d=1", "-c:v", "libx264")
+    assert tr.measure(flat)[0] == (320, 180) and not tr.has_sound(flat)
+    turned = tmp_path / "turned.mp4"
+    import subprocess
+    if subprocess.run(["ffmpeg", "-v", "error", "-display_rotation", "90", "-i", str(flat), "-c", "copy", str(turned)],
+                      check=False).returncode:
+        pytest.skip("この ffmpeg では回す印を付けられない")
+    assert tr.measure(turned)[0] == (180, 320)
+    import numpy as np
+    assert np.abs(tr.sound({"audio": {}}, {"material": str(flat)}, _rows(), None)).max() == 0        # 音の無い動画
+
+
+def _rows():
+    from backend.program_package.edit_templates import Shot
+    # 1つの発話を、コマに丸めると長さがずれる所で2つに分けた形
+    return [Shot("talk", 0.1, 0.612, 15, 0, first=True, last=False), Shot("talk", 0.612, 1.124, 15, 15, first=False)]
+
+
+def test_edit_template_split_talk_has_no_click(tmp_path):
+    import numpy as np
+    from backend.program_package import template_render as tr
+    tone = _made(tmp_path, "-f", "lavfi", "-i", "testsrc2=s=320x180:r=30:d=2", "-f", "lavfi", "-i", "sine=440:d=2",
+                 "-c:v", "libx264", "-c:a", "aac", "-shortest")
+    x = tr.sound({"audio": {}}, {"material": str(tone)}, _rows(), None)[:, 0]
+    step = np.abs(np.diff(x))
+    assert step[23500:24500].max() < step[10000:20000].max() * 1.1 and abs(x[0]) < 1e-3
+
+
+def test_edit_template_split_talk_keeps_the_picture_on_the_voice():
+    from backend.program_package import edit_templates as et
+    d = _draft(items=[{"kind": "talk", "start": 1.013, "end": 21.02, "text": "長い話"}])
+    rows = [s for s in et.shots(et.load("challenge_fast"), d, 30.0) if s.kind == "talk"]
+    assert len(rows) > 5
+    for s in rows:                                              # 絵の時刻と、通しで流れる声の時刻が同じ
+        assert abs((s.start - rows[0].start) - (s.at - rows[0].at) / et.FPS) < 1e-6
+
+
+def test_edit_template_points_warn_when_they_are_never_said():
+    from backend.program_package import edit_templates as et
+    t = et.load("short_item")
+    assert et.cautions(t, _draft(points=["生まれつき"])) == []
+    assert "毎日使える" in et.cautions(t, _draft(points=["毎日使える"]))[0]
+    with pytest.raises(et.TemplateError, match="4つまで"):
+        et.cautions(t, _draft(points=list("あいうえお")))
+
+
+def test_hand_steps_keep_the_given_names_even_when_fewer_strokes_are_seen():
+    from backend.program_package import hand_steps as hs
+    names = ["一", "二", "三", "四", "五"]
+    steps = hs.label(_writing(), 0.0, names=names)[0]["steps"]
+    assert [s["text"] for s in steps] == names
+    assert all(a["at"] < b["at"] for a, b in zip(steps, steps[1:]))
+
+
+def test_edit_template_label_moves_below_a_two_line_title():
+    from backend.program_package import edit_templates as et, template_render as tr
+    seen = []
+
+    class Pen:
+        h = 1920
+
+        def __getattr__(self, name):
+            return lambda *a: seen.append(a[1]["y"]) if name == "tag" else None
+    d = _draft()
+    d["items"][0]["label"] = "店内"
+    t = et.load("short_shop")
+    for title in ("短い題", "とても長いお店の名前をここに"):
+        d["title"] = title
+        with pytest.MonkeyPatch.context() as m:
+            m.setattr(tr.look, "Canvas", lambda shape: Pen())
+            tr.overlays(t, d, et.shots(t, d, 30.0), 0)
+    assert seen[0] == t["label"]["y"] and seen[1] > seen[0] + 0.05

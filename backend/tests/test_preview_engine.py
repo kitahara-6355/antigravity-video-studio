@@ -2094,3 +2094,75 @@ async def test_resolve_preview_thumbnail_task_with_text_params(tmp_path):
             await agent.stop()
         finally:
             subprocess.run = original_run
+
+
+# --- 画面の入口が、本当にある関数を本当の引数で呼ぶこと（2026-12-24 の読み直し） ----------------
+# どの入口も無い関数や違う引数で呼んでいて、いつもエラーになっていた。試験は偽物に何でも答えさせて
+# いたので気づけなかった。ここでは本物と同じ形の偽物（autospec）だけを使う。
+
+
+@pytest.fixture
+def screen(monkeypatch):
+    import importlib
+    from unittest.mock import create_autospec
+
+    router = importlib.import_module("routers.preview")
+    module = importlib.import_module("preview_engine")
+    fake = create_autospec(module.PreviewEngine, instance=True)
+    monkeypatch.setattr(module, "preview_engine", fake)
+    monkeypatch.setattr(router, "validate_video_path", lambda path, allow_none=False: path)
+    return router, fake
+
+
+def test_screen_generates_a_preview(screen):
+    import asyncio
+
+    router, fake = screen
+    fake.generate_preview.return_value = "p1"
+    fake.generate_preview_with_subtitles.return_value = "p2"
+    plain = router.PreviewRequest(source_video="a.mp4", duration=5)
+    assert asyncio.run(router.generate_preview(plain)) == {"preview_id": "p1"}
+    rich = router.PreviewRequest(source_video="a.mp4", subtitles=[{"text": "あ", "start": 0, "end": 1}])
+    assert asyncio.run(router.generate_preview(rich)) == {"preview_id": "p2"}
+    assert fake.generate_preview_with_subtitles.call_args.kwargs["subtitles"] == [{"text": "あ", "start": 0, "end": 1}]
+
+
+def test_screen_cleans_up_and_grades(screen, monkeypatch):
+    import asyncio
+    import importlib
+    from unittest.mock import create_autospec
+
+    router, fake = screen
+    fake.cleanup_old_previews.return_value = 3
+    assert asyncio.run(router.cleanup_old_previews(days=7)) == {"cleaned": 3}
+    color = importlib.import_module("color_grading")
+    grade = create_autospec(color.color_grading, instance=True)
+    grade.apply_preset.return_value = "graded.mp4"
+    monkeypatch.setattr(color, "color_grading", grade)
+    assert asyncio.run(router.apply_color_grading("a.mp4", "warm")) == "graded.mp4"
+
+
+def test_old_previews_are_counted(tmp_path):
+    import os
+
+    from preview_engine import PreviewEngine
+
+    engine = PreviewEngine()
+    engine.preview_dir = tmp_path
+    for name, at in (("old.mp4", 0), ("new.mp4", None)):
+        (tmp_path / name).write_bytes(b"x")
+        if at is not None:
+            os.utime(tmp_path / name, (at, at))
+    assert engine.cleanup_old_previews(days=7) == 1
+    assert [p.name for p in tmp_path.iterdir()] == ["new.mp4"]
+
+
+def test_screens_read_names_that_exist():
+    """使う量の画面と点検の画面が読む名前が、本物にあること。"""
+    from template_config import template_config
+    from usage_tracker import quota_manager
+
+    assert isinstance(quota_manager.model_tiers, dict) and isinstance(quota_manager.fallback_chain, dict)
+    assert hasattr(template_config, "template_id")
+    from combined_overlay import PreviewReportGenerator
+    assert hasattr(PreviewReportGenerator, "generate_from_session_dir")

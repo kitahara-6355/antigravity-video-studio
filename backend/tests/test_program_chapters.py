@@ -173,3 +173,21 @@ def test_the_command_says_what_it_did_not_look_at(normal, tmp_path, capsys):
     lock.write_text(json.dumps(normal.lock, ensure_ascii=False), encoding="utf-8")
     assert qc_rules.main(["--lock", str(lock)]) == 0
     assert "映像: 見ていない" in capsys.readouterr().out
+
+
+def test_the_calligraphy_chapter_is_not_placed_at_an_earlier_same_line():
+    """同じ言い回しが前の雑談にもあるとき、章は見せる言葉の直前の頼みに立てる。"""
+    segs = [{"start": 100, "end": 102, "text": "書いていただけますか"},
+            {"start": 900, "end": 902, "text": "書いていただけますか"},
+            {"start": 960, "end": 962, "text": "できました"}]
+    assert (900.0, "揮毫") in ch.skeleton(segs)
+
+
+def test_the_description_lists_a_missing_guest_instead_of_failing():
+    from backend.program_package import description as de
+
+    template = {"head": "頭", "guest_line": "{nth}{intro}{guest}", "closing_line": "{word_kind}{word}",
+                "gift": "{call}{word}{deadline}"}
+    spec = {"title": {"episode": "第3回"}, "ending": {"gift_title": "色紙"}}
+    got = de.build(spec, template, "番組", {}, 10.0, [])
+    assert any("post.call" in p for p in got["problems"])

@@ -512,3 +512,49 @@ def test_the_check_needs_the_local_speech_recognizer(monkeypatch):
     monkeypatch.setattr(aligner, "setup", lambda: state.update(ok=True))
     monkeypatch.setattr(aligner, "available", lambda: state["ok"])
     assert edit_job.Runner.check_aligner() is True
+
+
+def test_fetch_works_with_only_the_official_cli_key(tmp_path, monkeypatch):
+    """公式の CLI を通す設定では、直接の API の鍵が無くても取り込める。"""
+    from backend import raw_source
+
+    monkeypatch.setenv("AVS_DRIVE_VIA", "cli")
+    monkeypatch.delenv("ANTIGRAVITY_GOOGLE_TOKEN_JSON", raising=False)
+    monkeypatch.setenv("ANTIGRAVITY_GOOGLE_TOKEN", str(tmp_path / "no.json"))
+    monkeypatch.setenv(raw_source.FOLDER_ENV, "folder-id")
+    listed = [{"id": n, "name": n, "size": "1"} for n in ("a.mp4", "b.mp4")]
+    monkeypatch.setattr(raw_source, "_build_drive", lambda: object())
+    monkeypatch.setattr(raw_source, "list_videos", lambda service, folder: listed)
+    monkeypatch.setattr(raw_source, "fetch_videos", lambda service, files, dest: [])
+
+    got = _runner(tmp_path).step_fetch({"key": "fetch"})
+
+    assert [p["name"] for p in got["parts"]] == ["a.mp4", "b.mp4"]
+
+
+def test_keep_all_does_not_reuse_a_join_that_dropped_a_part(tmp_path, monkeypatch):
+    """同じ中身とみなして1本除いた後に keep_all にしたら、全部をつなぎ直す。"""
+    from subtitle_engine import video_hash
+
+    from backend import media_concat
+
+    job = _job(tmp_path, material=str(tmp_path / "joined.mp4"),
+               raw={"folder": None, "parts": ["a.mp4", "b.mp4"], "keep_all": True})
+    runner = _runner(tmp_path, job)
+    runner.material.write_bytes(b"old")
+    media_concat.manifest_path(runner.material).write_text(json.dumps(
+        {"parts": [{"name": "a.mp4", "start": 0}], "dropped": [{"name": "b.mp4", "reason": "同じ中身"}],
+         "size": 3, "duration": 1, "mode": "copy"}), encoding="utf-8")
+    joined = []
+
+    def join(keep, out, dropped):
+        joined.extend(p.name for p in keep)
+        return {"parts": [{"name": p.name, "start": 0} for p in keep], "dropped": dropped,
+                "size": 6, "duration": 2, "mode": "copy"}
+
+    monkeypatch.setattr(media_concat, "join", join)
+    monkeypatch.setattr(video_hash, "content_digest", lambda p: "0" * 64)
+
+    runner.step_join({"key": "join"})
+
+    assert joined == ["a.mp4", "b.mp4"]

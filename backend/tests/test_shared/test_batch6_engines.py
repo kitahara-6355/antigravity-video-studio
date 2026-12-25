@@ -149,10 +149,9 @@ class TestWhisperSubprocess:
         video = tmp_path / "test.mp4"
         video.write_bytes(b"\x00" * 50)
         video_hash = get_video_hash(str(video))
-        wav_path = tmp_path / f"_whisper_audio_{video_hash}.wav"
         mock_result = MagicMock(returncode=0)
         def fake_run(*a, **kw):
-            wav_path.write_bytes(b"\x00" * 1000)
+            Path(a[0][-1]).write_bytes(b"\x00" * 1000)
             return mock_result
         with patch("subprocess.run", side_effect=fake_run):
             result = extract_audio_wav(str(video), str(tmp_path))

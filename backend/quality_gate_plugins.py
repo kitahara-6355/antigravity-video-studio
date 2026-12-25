@@ -875,12 +875,15 @@ class LoudnessCheck(QualityCheckPlugin):
             from video_editor_engine import video_editor
             ffmpeg = video_editor.ffmpeg
             # FFmpegのloudnormで実測（2パス分析）
+            # 映像は読まない。読むと1時間の動画で60秒を超え、測れないまま「合格」になっていた
             cmd = [
-                "-i", ctx.preview_path,
+                "-i", ctx.preview_path, "-vn",
                 "-af", "loudnorm=print_format=json",
                 "-f", "null", "-"
             ]
-            success, output = ffmpeg.run_command(cmd, timeout=60)
+            success, output = ffmpeg.run_command(cmd, timeout=600)
+            if not success or '"input_i"' not in (output or ""):
+                checked = False
             if success and output:
                 import json as _json
                 # loudnorm JSONを抽出
