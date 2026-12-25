@@ -355,7 +355,7 @@ def _draft(**more):
 def test_edit_templates_all_fit_the_portal():
     from backend.program_package import edit_templates as et
     every = et.load_all()
-    assert list(every)[0] == "talk_birei" and len(every) == 6
+    assert list(every)[0] == "talk_birei" and len(every) == 12
     assert [p for t in every.values() for p in et.problems(t)] == []
     media = {k: {"poster": "P" + k, "sample": "S" + k} for k in every if k != "howto_step"}
     data = et.portal(every, media)
@@ -372,7 +372,8 @@ def test_edit_templates_find_the_first_four_by_the_old_id():
         et.load("no_such")
 
 
-@pytest.mark.parametrize("key", ["doc_quiet", "talk_pop", "howto_step", "quiet_craft", "challenge_fast"])
+@pytest.mark.parametrize("key", ["doc_quiet", "talk_pop", "howto_step", "quiet_craft", "challenge_fast",
+                                 "short_pop", "short_craft", "short_steps", "qa_talk", "news_brief", "vlog_day"])
 def test_edit_template_shots_are_gapless_and_stay_in_the_material(key):
     from backend.program_package import edit_templates as et
     rows = et.shots(et.load(key), _draft(), 30.0)
@@ -440,3 +441,52 @@ def test_edit_template_render_has_the_planned_length(tmp_path, monkeypatch):
     t = et.load("quiet_craft")
     out = tr.render(t, draft, tmp_path / "out.mp4")
     assert abs(tr.duration(out) - et.total(et.shots(t, draft, 4.0))) < 0.15
+
+
+def test_edit_template_vertical_caption_uses_three_even_lines():
+    from backend.program_package.template_look import wrap
+    lines = wrap("字の上手下手は生まれつきだと諦めていませんか？", 9, "生まれつき", 3)
+    assert len(lines) == 3 and "".join(lines) == "字の上手下手は生まれつきだと諦めていませんか？"
+    assert max(map(len, lines)) <= 10 and any("生まれつき" in line for line in lines)
+
+
+def test_edit_template_cover_keeps_the_focus_inside_the_frame():
+    from backend.program_package.template_render import cover
+    text, (fx, fy) = cover((1920, 1080), (1080, 1920), (0.48, 0.27))
+    assert text.startswith("scale=3414:1920") and "crop=1080:1920" in text
+    assert abs(fx - 0.5) < 0.01 and abs(fy - 0.27) < 0.01
+    assert "crop=1080:1920:0:0" in cover((1920, 1080), (1080, 1920), (0.0, 0.5))[0]       # 端では枠の外へ出ない
+
+
+def test_edit_template_title_per_template_and_question_card():
+    from backend.program_package import edit_templates as et
+    draft = _draft(titles={"qa_talk": "生まれつき？"})
+    rows = et.shots(et.load("qa_talk"), draft, 30.0)
+    assert rows[0].kind == "card" and rows[0].text == "生まれつき？" and rows[0].n == 60
+    assert et.title_of(et.load("doc_quiet"), draft) == "米を書く"
+
+
+def test_edit_template_draft_from_a_raw_take_finds_the_hand_scene():
+    from backend.program_package import edit_templates as et
+    face = [{"box": [560, 100, 660, 220], "score": 0.9}]
+    frames = [{"t": float(t), "faces": [] if 5 <= t < 20 else face} for t in range(30)]
+    segs = [{"start": 1, "end": 4, "text": "はじめ\nます"}, {"start": 21, "end": 25, "text": "できました"}]
+    d = et.draft_from(segs, frames, 30.0, "raw.mp4", steps=["点", "横", "縦"])
+    assert [i["kind"] for i in d["items"]] == ["talk", "hand", "talk"]
+    hand = d["items"][1]
+    assert 4.0 <= hand["start"] < 6 and 19 < hand["end"] <= 21
+    assert [s["text"] for s in hand["steps"]] == ["点", "横", "縦"]
+    assert d["items"][0]["text"] == "はじめます" and d["items"][0]["focus"] == [0.477, 0.222]
+
+
+def test_edit_template_draft_drops_the_silence_around_a_caption():
+    from backend.program_package import edit_templates as et
+    out = et.tighten([{"start": 1.0, "end": 6.0, "text": "あ"}, {"start": 8.0, "end": 9.0, "text": "い"}],
+                     [(0.0, 1.05), (1.8, 3.0), (3.4, 5.2)])
+    assert [(s["start"], s["end"]) for s in out] == [(1.8, 5.2), (8.0, 9.0)]
+
+
+def test_edit_template_never_writes_into_the_finished_folder(tmp_path):
+    from backend.program_package import edit_templates as et, template_render as tr
+    with pytest.raises(et.TemplateError):
+        tr.render(et.load("doc_quiet"), _draft(), tmp_path / "vault-outputs" / "final" / "a.mp4")

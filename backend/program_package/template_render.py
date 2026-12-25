@@ -12,9 +12,9 @@ import numpy as np
 from PIL import Image
 
 from backend.program_package import template_look as look
-from backend.program_package.edit_templates import FPS, Shot, TemplateError, shots, total
+from backend.program_package.edit_templates import FPS, Shot, TemplateError, shots, title_of, total
 
-W, H, RATE = look.W, look.H, 48000
+RATE = 48000
 FADE = 0.25        # 字の出入り（秒）
 WORKERS = 2
 
@@ -34,6 +34,16 @@ def duration(path: str | Path) -> float:
     return float(r.stdout)
 
 
+def measure(path: str | Path) -> tuple[tuple[int, int], float]:
+    """素材の縦横と長さ（秒）。"""
+    from backend.program_package import vision
+    try:
+        w, h, sec = vision.probe(Path(path))
+    except (subprocess.CalledProcessError, KeyError, IndexError) as e:
+        raise TemplateError(f"素材を読めません: {path}") from e
+    return (w, h), sec
+
+
 # ─── 絵 ────────────────────────────────────────────────
 
 Overlay = tuple[Image.Image, int, int, bool]     # 絵、何コマ目から、何コマ目まで（含まない）、ふわっと出すか
@@ -41,65 +51,106 @@ Overlay = tuple[Image.Image, int, int, bool]     # 絵、何コマ目から、�
 
 def overlays(t: dict, draft: dict, rows: list[Shot], i: int) -> list[Overlay]:
     s, out, n = rows[i], [], rows[i].n
-    cap, side, title = t["caption"], t.get("side") or {}, draft.get("title", "")
+    draw = look.Canvas(t.get("shape", "横"))
+    cap, side, title = t["caption"], t.get("side") or {}, title_of(t, draft)
     if t.get("bars"):
-        out.append((look.bars(float(t["bars"])), 0, n, False))
-    kind = side.get("kind", "none")
-    if kind == "vertical" and i == 0 and title:
-        out.append((look.vertical(title, side), 0, n, True))
-    elif kind == "vertical" and draft.get("name") and s.kind == "talk" and s.first and \
-            not any(r.kind == "talk" for r in rows[:i]):
-        out.append((look.vertical(draft["name"], side), 0, n, True))
-    elif kind == "tag" and title:
-        out.append((look.tag(title, side), 0, n, False))
-    elif kind == "steps":
-        names = next((r.steps for r in rows if r.steps), [])
-        now = s.step
-        if now is None:                          # 手元の後の話は、全部済んだ形で出す
-            now = len(names) if any(r.steps for r in rows[:i]) else None
-        out.append((look.steps(names, now, title, side), 0, n, False))
-    elif kind == "progress":
-        out.append((look.progress((s.at + n) / (rows[-1].at + rows[-1].n), side), 0, n, False))
+        out.append((draw.bars(float(t["bars"])), 0, n, False))
+    if s.kind == "card":
+        return out + [(draw.card(s.text, t["card"]), 0, n, True)]
+    out += _side(draw, t, side, draft, rows, i, title)
     if s.kind == "hook":
         y = float(t["hook"].get("y", 0.5))
-        big = look.big(s.text, {**t["hook"], "outline": cap.get("outline")}, y)
+        big = draw.big(s.text, {**t["hook"], "outline": cap.get("outline")}, y)
         for k, (a, b) in zip((1.6, 1.15, 1.0), ((0, 2), (2, 4), (4, n))):
-            out.append((look.scaled(big, k, y) if k != 1 else big, a, min(b, n), False))
+            out.append((draw.scaled(big, k, y) if k != 1 else big, a, min(b, n), False))
     if t.get("title") and i == 0 and title:
-        out.append((look.big(title, t["title"], float(t["title"].get("y", 0.5))), 0, min(n, round(t["title"]["seconds"] * FPS)), True))
+        until = t["title"].get("seconds")
+        out.append((draw.big(title, t["title"], float(t["title"].get("y", 0.5))), 0,
+                    min(n, round(until * FPS)) if until else n, True))
     text, strong = s.text, s.strong
-    if s.kind == "hand" and s.step is not None and s.steps:
+    if s.kind == "hand" and s.step is not None and s.steps and side.get("kind") != "number":
         text, strong = s.steps[s.step], ""
     if s.kind != "hook" and text:
-        img = look.caption(text, strong, cap)
+        img = draw.caption(text, strong, cap)
         if cap.get("anim") == "pop" and s.first and n > 8:
             cy, cx = float(cap["y"]), float(cap.get("cx", 0.5))
-            out += [(look.scaled(img, 0.7, cy, cx), 0, 2, False), (look.scaled(img, 1.1, cy, cx), 2, 4, False),
+            out += [(draw.scaled(img, 0.7, cy, cx), 0, 2, False), (draw.scaled(img, 1.1, cy, cx), 2, 4, False),
                     (img, 4, n, False)]
         else:
             out.append((img, 0, n, cap.get("anim") == "fade"))
     return out
 
 
-def picture(t: dict, s: Shot) -> str:
-    """素材の1切れを、寄り・色味・つなぎの順に整えるフィルタ。"""
+def _side(draw: look.Canvas, t: dict, side: dict, draft: dict, rows: list[Shot], i: int, title: str) -> list[Overlay]:
+    """字幕のほかに出す物（題・名前・手順・進み具合）。"""
+    s, n, kind = rows[i], rows[i].n, side.get("kind", "none")
+    name = draft.get("name", "")
+    if kind == "vertical":
+        if i == 0 and title:
+            return [(draw.vertical(title, side), 0, n, True)]
+        first = s.kind == "talk" and s.first and not any(r.kind == "talk" for r in rows[:i])
+        return [(draw.vertical(name, side), 0, n, True)] if name and first else []
+    if kind == "progress":
+        return [(draw.progress((s.at + n) / (rows[-1].at + rows[-1].n), side), 0, n, False)]
+    if kind in ("steps", "number"):
+        names = next((r.steps for r in rows if r.steps), [])
+        now = s.step
+        if now is None:                          # 手元の後の話は、全部済んだ形で出す
+            now = len(names) if any(r.steps for r in rows[:i]) else None
+        img = draw.steps(names, now, title, side) if kind == "steps" else draw.number(now, names, title, side)
+        return [(img, 0, n, False)]
+    if not title:
+        return []
+    if kind == "tag":
+        return [(draw.tag(title, side), 0, n, False)]
+    if kind == "plate":
+        return [(draw.plate(title, side), 0, n, False)]
+    if kind == "headline":
+        return [(draw.headline(title, name, side), 0, n, False)]
+    if kind == "stamp":
+        words = "　".join(w for w in (draft.get("date", ""), title) if w)
+        return [(draw.stamp(words, side), 0, n, False)]
+    return []
+
+
+def cover(size: tuple[int, int], box: tuple[int, int], focus: tuple[float, float]) -> tuple[str, tuple[float, float]]:
+    """見せたい所を真ん中に寄せて、枠いっぱいに切り抜く。切り抜いた後の、見せたい所の位置も返す。"""
+    (sw, sh), (w, h) = size, box
+    k = max(w / sw, h / sh)
+    vw, vh = max(w, round(sw * k / 2) * 2), max(h, round(sh * k / 2) * 2)
+    x = min(max(0, round(vw * focus[0] - w / 2)), vw - w)
+    y = min(max(0, round(vh * focus[1] - h / 2)), vh - h)
+    return (f"scale={vw}:{vh}:flags=bicubic,crop={w}:{h}:{x}:{y}",
+            ((vw * focus[0] - x) / w, (vh * focus[1] - y) / h))
+
+
+def picture(t: dict, s: Shot, size: tuple[int, int] = (1920, 1080)) -> str:
+    """素材の1切れを、切り抜き・寄り・色味・枠の順に整えるフィルタ。"""
+    W, H = look.SIZES[t.get("shape", "横")]
     z0, z1 = s.zoom
-    g = [f"setpts=(PTS-STARTPTS)/{s.speed}", f"fps={FPS}", f"scale={W}:{H}:force_original_aspect_ratio=increase:flags=bicubic",
-         f"crop={W}:{H}", f"tpad=stop_mode=clone:stop_duration=1,trim=end_frame={s.n},setpts=PTS-STARTPTS"]
+    box = t.get("layout")
+    w, h = box["pic"][2:] if box else (W, H)
+    crop, focus = cover(size, (w, h), s.focus)
+    g = [f"setpts=(PTS-STARTPTS)/{s.speed:.6f}", f"fps={FPS}", crop,
+         f"tpad=stop_mode=clone:stop_duration={s.seconds + 1:.2f},trim=end_frame={s.n},setpts=PTS-STARTPTS"]
     if (z0, z1) != (1.0, 1.0):
         # 寄りは小数の位置で補間する（1画素ずつの拡大だと、ゆっくりのときに震えて見える）
         z = f"({z0}+({z1}-{z0})*on/{max(1, s.n - 1)})" if z0 != z1 else f"{z0}"
-        fx, fy = s.focus
-        x0, y0 = f"(W*{fx}*(1-1/{z}))", f"(H*{fy}*(1-1/{z}))"
+        fx, fy = focus
+        x0, y0 = f"(W*{fx:.4f}*(1-1/{z}))", f"(H*{fy:.4f}*(1-1/{z}))"
         x1, y1 = f"({x0}+W/{z})", f"({y0}+H/{z})"
         g.append(f"perspective=x0='{x0}':y0='{y0}':x1='{x1}':y1='{y0}':x2='{x0}':y2='{y1}':x3='{x1}':y3='{y1}'"
                  f":interpolation=cubic:sense=source:eval={'init' if z0 == z1 else 'frame'}")
     if t.get("grade"):
         g.append(t["grade"])
-    box = t.get("layout")
+    if s.kind == "card":
+        g.append("boxblur=24:2,eq=brightness=-0.12")
     if box:
-        x, y, w, h = box["pic"]
-        g.append(f"scale={w}:{h}:flags=bicubic,pad={W}:{H}:{x}:{y}:color=0x{box['bg'].lstrip('#')}")
+        x, y = box["pic"][:2]
+        edge = int(box.get("edge", 0))           # 絵のまわりの白い縁
+        if edge:
+            g.append(f"pad={w + 2 * edge}:{h + 2 * edge}:{edge}:{edge}:color=white")
+        g.append(f"pad={W}:{H}:{x - edge}:{y - edge}:color=0x{box['bg'].lstrip('#')}")
     return ",".join(g)
 
 
@@ -115,10 +166,11 @@ def joins(t: dict, rows: list[Shot], i: int) -> str:
     return f",fade=t=in:s=0:n={f},fade=t=out:s={n - f}:n={f}" if f else ""
 
 
-def _shot_args(t: dict, draft: dict, rows: list[Shot], i: int, folder: Path) -> tuple[list[str], str]:
+def _shot_args(t: dict, draft: dict, rows: list[Shot], i: int, folder: Path,
+               size: tuple[int, int] = (1920, 1080)) -> tuple[list[str], str]:
     s = rows[i]
     args = ["-ss", f"{s.start:.3f}", "-t", f"{s.end - s.start + 0.2:.3f}", "-i", str(draft["material"])]
-    g, cur = [f"[0:v]{picture(t, s)},format=yuv420p[v0]"], "v0"
+    g, cur = [f"[0:v]{picture(t, s, size)},format=yuv420p[v0]"], "v0"
     for k, (img, a, b, soft) in enumerate(overlays(t, draft, rows, i), 1):
         path = folder / f"{i:03d}_{k}.png"
         img.save(path, compress_level=1)
@@ -236,14 +288,18 @@ def _lufs(path: Path) -> float:
 
 def render(t: dict, draft: dict, out: str | Path, *, music_dir: str | Path | None = None, crf: int = 18) -> Path:
     out = Path(out)
+    where = out.resolve().parts
+    if "vault-outputs" in where and {"final", "shorts"} & set(where):
+        raise TemplateError("完成品の置き場には書けません。承認の後に置きます")
     out.parent.mkdir(parents=True, exist_ok=True)
-    rows = shots(t, draft, duration(draft["material"]))
+    size, length = measure(draft["material"])
+    rows = shots(t, draft, length)
     look.thumbnail.ensure_fonts()
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)
 
         def one(i: int) -> Path:
-            args, graph = _shot_args(t, draft, rows, i, folder)
+            args, graph = _shot_args(t, draft, rows, i, folder, size)
             path = folder / f"{i:03d}.mp4"
             _run([*args, "-filter_complex", graph, "-map", "[v]", "-frames:v", str(rows[i].n), "-r", str(FPS),
                   "-c:v", "libx264", "-preset", "medium", "-crf", str(crf), "-video_track_timescale", "15360", str(path)])
@@ -268,13 +324,14 @@ def render(t: dict, draft: dict, out: str | Path, *, music_dir: str | Path | Non
 
 def sheet(t: dict, draft: dict, out: str | Path, width: int = 480) -> Path:
     """書き出す前の下見。切れごとに真ん中の1コマを並べる。"""
-    rows = shots(t, draft, duration(draft["material"]))
+    size, length = measure(draft["material"])
+    rows = shots(t, draft, length)
     look.thumbnail.ensure_fonts()
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)
 
         def one(i: int) -> Path:
-            args, graph = _shot_args(t, draft, rows, i, folder)
+            args, graph = _shot_args(t, draft, rows, i, folder, size)
             path = folder / f"{i:03d}.png"
             _run([*args, "-filter_complex", graph + f";[v]select='eq(n,{rows[i].n // 2})',scale={width}:-2[s]",
                   "-map", "[s]", "-frames:v", "1", str(path)])

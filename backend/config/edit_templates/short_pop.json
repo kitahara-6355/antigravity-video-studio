@@ -1,0 +1,86 @@
+{
+ "id": "short_pop",
+ "order": 7,
+ "name": "縦・ひとこと",
+ "line": "伝えたいことを15秒で",
+ "like": "話し手が前に出る縦の短い動画",
+ "status": "使える",
+ "engine": "template",
+ "shape": "縦",
+ "length": "15〜40秒",
+ "shoot": [
+  {
+   "icon": "😊",
+   "text": "顔を真ん中に"
+  },
+  {
+   "icon": "💬",
+   "text": "言うことは1つ"
+  },
+  {
+   "icon": "⏱️",
+   "text": "15秒で話す"
+  }
+ ],
+ "pace": {
+  "head": 0.05,
+  "tail": 0.08,
+  "pause_max": 0.12
+ },
+ "hand": {
+  "speed": 3.0,
+  "seconds": 2.4,
+  "mode": "even",
+  "cuts": 2,
+  "zoom": [
+   1.0,
+   1.0
+  ]
+ },
+ "zoom": {
+  "punch": [
+   1.0,
+   1.18,
+   1.08
+  ]
+ },
+ "join": {
+  "kind": "cut"
+ },
+ "grade": "eq=contrast=1.06:saturation=1.14:brightness=0.02",
+ "caption": {
+  "font": "gothic",
+  "size": 100,
+  "fill": "#FFFFFF",
+  "outline": [
+   "#1B1B1B",
+   14
+  ],
+  "shadow": 0.4,
+  "y": 0.68,
+  "chars": 9,
+  "strong": "color",
+  "strong_fill": "#FFE94A",
+  "strong_scale": 1.25,
+  "anim": "pop",
+  "lines": 3
+ },
+ "side": {
+  "kind": "plate",
+  "font": "gothic",
+  "size": 84,
+  "fill": "#FFFFFF",
+  "bg": "#D9382B",
+  "y": 0.045,
+  "chars": 9
+ },
+ "audio": {
+  "lufs": -14,
+  "bgm": "colorful_na_seikatsu",
+  "bgm_db": -16,
+  "duck_db": -6,
+  "sfx": [
+   "pop"
+  ]
+ }
+}

@@ -1,0 +1,80 @@
+{
+ "id": "short_craft",
+ "order": 8,
+ "name": "縦・一文字",
+ "line": "字が書き上がるまでを見せる",
+ "like": "手仕事を見せる縦の短い動画",
+ "status": "使える",
+ "engine": "template",
+ "shape": "縦",
+ "length": "10〜30秒",
+ "shoot": [
+  {
+   "icon": "🖌️",
+   "text": "一文字を書く"
+  },
+  {
+   "icon": "💡",
+   "text": "手元を明るく"
+  },
+  {
+   "icon": "🤫",
+   "text": "話さなくてよい"
+  }
+ ],
+ "pace": {
+  "head": 0.3,
+  "tail": 0.4,
+  "pause_max": 0.8
+ },
+ "hand": {
+  "speed": 1.25,
+  "seconds": 12.0,
+  "mode": "whole"
+ },
+ "zoom": {
+  "from": 1.0,
+  "to": 1.06
+ },
+ "join": {
+  "kind": "black",
+  "seconds": 0.3
+ },
+ "grade": "eq=contrast=1.1:saturation=0.8",
+ "layout": {
+  "pic": [
+   0,
+   420,
+   1080,
+   1080
+  ],
+  "bg": "#141210"
+ },
+ "caption": {
+  "font": "mincho",
+  "size": 56,
+  "fill": "#EFE7D8",
+  "shadow": 0,
+  "y": 0.835,
+  "chars": 16,
+  "strong": "none",
+  "anim": "fade",
+  "lines": 3
+ },
+ "side": {
+  "kind": "none"
+ },
+ "title": {
+  "font": "fude",
+  "size": 150,
+  "fill": "#F4EFE4",
+  "y": 0.13
+ },
+ "audio": {
+  "lufs": -18,
+  "bgm": "saikai_no_chikai",
+  "bgm_db": -6,
+  "duck_db": -8,
+  "sfx": []
+ }
+}
