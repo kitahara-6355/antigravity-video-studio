@@ -1,5 +1,12 @@
 """概要欄のチャプターの点検（backend/program_package/chapters.py）。"""
+import json
+from itertools import pairwise
+
+import numpy as np
+import pytest
+
 from backend.program_package import chapters as ch
+from backend.program_package import qc_bench, qc_picture, qc_rules
 
 
 def test_lines_with_a_time_become_chapters():
@@ -17,3 +24,152 @@ def test_youtube_rules_are_enforced():
     assert any("10秒" in p for p in ch.problems([(0, "a"), (5, "b"), (120, "c")], 200))
     assert any("後ろ" in p for p in ch.problems([(0, "a"), (120, "b"), (60, "c")], 200))
     assert any("長さ" in p for p in ch.problems([(0, "a"), (60, "b"), (300, "c")], 200))
+
+
+# ---- 見せる前の点検（qc_rules）と、その試験台（qc_bench） ----
+# 本物の固定は人名と字幕の全文を含むので置かない。作り物の回で確かめる。
+
+LINES = ["僕は毎朝六時に起きます", "犬の散歩がいちばん好き", "雨の日は家で本を読んで", "駅前の店で豆腐を買う",
+         "僕の弟は釣りに夢中です", "海まで自転車で四十分", "夏祭りの太鼓が聞こえた", "冬は鍋を囲んで話します",
+         "庭の柿が今年も実った", "僕が焼いたパンを配る", "祖父が使っていた古い時計を\n町の店で直してもらう", "窓から富士山が見えます"]
+
+
+def episode(seconds=600.0):
+    """1枚 2.6 秒・間 0.2〜0.8 秒の字幕と、字幕の間だけ声がある音。カットは 200 秒と 400 秒。"""
+    rng = np.random.default_rng(1)
+    segments, t = [], 1.0
+    while t < seconds - 4:
+        text = LINES[len(segments) % len(LINES)]
+        segments.append({"start": round(t, 3), "end": round(t + 2.6, 3), "text": text})
+        t += 2.6 + rng.uniform(0.2, 0.8)
+    seconds = segments[-1]["end"] + 1.0
+    x = rng.normal(0, 0.003, int(seconds * qc_rules.RATE))
+    for s in segments:
+        a, b = int(s["start"] * qc_rules.RATE), int(s["end"] * qc_rules.RATE)
+        x[a:b] += rng.normal(0, 0.1, b - a)
+    cuts = [round((a["end"] + b["start"]) / 2, 3) for a, b in pairwise(segments)
+            if a["end"] < 200 <= b["end"] or a["end"] < 400 <= b["end"]]
+    edges = [0.0, *cuts, seconds]
+    lock = {"segments": segments, "cut_points": cuts, "gone": [], "estimated": [dict(s) for s in segments],
+            "ranges": [[a + 10 * i, b + 10 * i] for i, (a, b) in enumerate(pairwise(edges))]}
+    spec = {"title": {"guest": "山川ミドリ"}, "ending": {"publish_date": "2027-01-01"},
+            "name_pops": [{"name": "山川ミドリ", "at": 10.0}], "telops": [{"head": "太鼓", "at": 20.0}],
+            "opening": {"cuts": [[1.0, 12.0]], "title_seconds": 3.5}, "thumbnail": {"text": {"line1": "毎朝六時の散歩", "line2": ""}}}
+    return qc_rules.Material(lock=lock, audio=x.astype(np.float32), spec=spec, post="■ タイトル\n山で見つけた色 山川ミドリ\n\n■ 説明\n山川ミドリさんと話しました。\n\n▼ゲスト\n山川ミドリ\n\n▼チャプター")
+
+
+@pytest.fixture(scope="module")
+def normal():
+    return episode()
+
+
+def test_a_normal_episode_gets_no_warning(normal):
+    assert {k: v for k, fn in qc_rules.CHECKS.items() if (v := fn(normal))} == {}
+
+
+FOUND_BY_RULES = ["filler", "connective", "stage_voice", "mojibake", "tag_left", "half_kana", "bad_break", "same_twice",
+                  "mixed_spelling", "blank", "too_fast", "too_long", "overlap", "swapped", "shift_early", "shift_late",
+                  "late_half", "lost_one", "lost_run", "stub", "repeat", "cut_word", "mute_1", "mute_4", "half_quiet",
+                  "distorted", "hum", "click", "dead_air", "overlay_same_time", "overlay_after_end", "date_none", "post_blank", "post_typo", "telop_flash", "telop_long",
+                  "thump", "opening_long", "opening_still", "opening_wordless", "opening_quiet", "thumb_many", "thumb_other", "thumb_late", "title_long", "title_no_guest"]
+
+
+@pytest.mark.parametrize("defect", FOUND_BY_RULES)
+def test_each_planted_mistake_is_found(normal, defect):
+    chosen = [d for d in qc_bench.DEFECTS if d.id == defect]
+    r = qc_bench.run(normal, qc_rules.CHECKS, seeds=2, defects=chosen)
+    row = r["rows"][0]
+    assert row["tried"] and row["found"] == row["tried"], row
+
+
+def test_a_harsh_s_sound_is_found_in_the_film_sound(tmp_path):
+    """声の高さの音に、短い高い音（サ行）を小さく混ぜた物は通し、強く混ぜた物は止める。"""
+    import wave
+    rate, rng = qc_rules.HISS_RATE, np.random.default_rng(3)
+    t = np.arange(20 * rate) / rate
+    s_sound = rng.normal(0, 1, len(t)) * (t % 0.5 < 0.06)
+    found = {}
+    for loud in (0.02, 0.5):
+        path = tmp_path / f"{loud}.wav"
+        with wave.open(str(path), "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(rate)
+            w.writeframes((np.clip(0.1 * np.sin(2 * np.pi * 400 * t) + loud * s_sound, -1, 1) * 32767).astype("<i2").tobytes())
+        found[loud] = qc_rules.hiss(qc_rules.Material(lock={}, clip=path))
+    assert found[0.02] == [] and "サ行" in found[0.5][0]
+
+
+def test_joins_without_a_breath_are_reported(normal):
+    """継ぎ目が多い回で、間を残した物は通し、全部詰めた物は止める。"""
+    rows = normal.lock["segments"]
+    cuts = [round((a["end"] + b["start"]) / 2, 3) for a, b in pairwise(rows)][10:30]
+    many = qc_rules.Material(lock={**normal.lock, "cut_points": cuts}, audio=normal.audio)
+    assert qc_rules.tight_joins(many) == []
+    assert "詰めすぎ" in qc_rules.tight_joins(qc_bench._tight(many, None))[0]
+
+
+def test_a_long_stretch_without_any_change_is_reported(normal):
+    long = {**normal.lock, "ranges": [[0.0, 1500.0]]}
+    assert any("画が変わらない" in f for f in qc_rules.flow(qc_rules.Material(lock=long, spec=normal.spec)))
+
+
+def look_rows(**change):
+    """2分ぶんの、ふつうに映っている2人。change は後ろ半分の右の人だけに効かせる。"""
+    ok = {"dark": 1.2, "burn": 0.0, "eye": 0.33, "size": 0.18, "sharp": 45.0, "skin": [55.0, 143.0, 136.0],
+          "half": 1.0}
+    turn = {False: 0.1, True: -0.1}      # 左の人は右を、右の人は左を向く
+    return [{"t": t, "faces": [{"right": False, "turn": turn[False], **ok}, {"right": True, "turn": turn[True], **ok, **(change if t >= 60 else {})}]}
+            for t in np.arange(0, 120, qc_picture.EVERY)]
+
+
+def test_ordinary_faces_get_no_warning():
+    assert qc_picture.judge(look_rows()) == []
+
+
+@pytest.mark.parametrize(("change", "why"), [
+    ({"dark": 0.6}, "逆光"), ({"burn": 0.05}, "白く飛んで"), ({"eye": 0.15}, "詰まって"), ({"eye": 0.5}, "空きすぎ"),
+    ({"size": 0.08}, "小さすぎる"), ({"size": 0.4}, "寄りすぎ"), ({"sharp": 5.0}, "ピント"),
+    ({"half": 0.4}, "片側だけ暗い"), ({"turn": 0.1}, "外側を向いて")])
+def test_a_badly_shown_face_is_reported_once_with_the_side(change, why):
+    found = qc_picture.judge(look_rows(**change))
+    assert len(found) == 1 and why in found[0] and "右の人" in found[0]
+
+
+def test_a_color_change_and_an_empty_picture_are_reported():
+    rows = look_rows(skin=[40.0, 143.0, 136.0])
+    assert any("肌の色" in f for f in qc_picture.judge(rows))
+    gone = [{**r, "faces": [] if 30 <= r["t"] < 60 else r["faces"]} for r in look_rows()]
+    assert any("誰の顔も映らない" in f for f in qc_picture.judge(gone))
+
+
+def test_every_one_of_the_100_mistakes_says_how_it_is_guarded():
+    from pathlib import Path
+
+    from backend.program_package import vision
+    d = json.loads((Path(qc_rules.__file__).parents[1] / "config" / "qc_failures_100.json").read_text(encoding="utf-8"))
+    assert [r["no"] for r in d["items"]] == list(range(1, 101))
+    names = {**qc_bench.OLD, **qc_rules.CHECKS}
+    for r in d["items"]:
+        assert r["status"] in d["status"], r
+        if r["status"] in ("check", "part"):   # 名前を変えて、点検が黙って外れるのを止める
+            by = r["by"]
+            assert by in names or (by.startswith("vision.") and hasattr(vision, {"thumbs": "thumb_candidates"}.get(by[7:], by[7:]))), r
+
+
+def test_the_side_of_a_time_shift_is_reported(normal):
+    late = {**normal.lock, "segments": [{**s, "start": s["start"] + 0.6, "end": s["end"] + 0.6} for s in normal.segments]}
+    found = qc_rules.caption_sync(qc_rules.Material(lock=late, audio=normal.audio))
+    assert found and all("0.6 秒遅い" in f for f in found)
+
+
+def test_silence_that_cannot_be_measured_is_not_called_ok(normal):
+    noise = np.random.default_rng(2).normal(0, 0.01, len(normal.audio)).astype(np.float32)
+    assert any("測れない" in f for f in qc_rules.caption_sync(qc_rules.Material(lock=normal.lock, audio=noise)))
+
+
+def test_the_command_says_what_it_did_not_look_at(normal, tmp_path, capsys):
+    lock = tmp_path / "lock.json"
+    lock.write_text(json.dumps(normal.lock, ensure_ascii=False), encoding="utf-8")
+    assert qc_rules.main(["--lock", str(lock)]) == 0
+    assert "映像: 見ていない" in capsys.readouterr().out

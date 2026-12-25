@@ -48,8 +48,11 @@ def _get_logo_path() -> str | None:
     return None
 
 
-def _burn_subtitles_ffmpeg(video_path: str, segments: list, output_path: str, ffmpeg_editor) -> bool:
+def _burn_subtitles_ffmpeg(video_path: str, segments: list, output_path: str, ffmpeg_editor,
+                           picture_vf: str = "") -> bool:
     """FFmpeg の subtitles + overlay フィルターで字幕とロゴを焼き込む
+
+    ``picture_vf``: 字幕の前に絵へ掛けるフィルター（同じ書き出しの中で掛け、画質を2度落とさない）。
 
     フィルターチェーン:
       1. ロゴオーバーレイ（存在時のみ）
@@ -62,6 +65,10 @@ def _burn_subtitles_ffmpeg(video_path: str, segments: list, output_path: str, ff
     """
     import tempfile
     import subprocess as _sp
+    try:
+        import subtitle_font as _sf
+    except ImportError:
+        from backend import subtitle_font as _sf
     
     # BUG-PV02: 入力動画のdurationを取得（SRTによる引き延ばし防止）
     video_duration = None
@@ -105,7 +112,7 @@ def _burn_subtitles_ffmpeg(video_path: str, segments: list, output_path: str, ff
         
         srt_lines.append(f"{i}")
         srt_lines.append(f"{_fmt_srt(start)} --> {_fmt_srt(end)}")
-        srt_lines.append(text)
+        srt_lines.append(_sf.spaced_lines(text))
         srt_lines.append("")
     
     # BUG-PV02: SRT末尾のタイムスタンプをログ出力
@@ -119,7 +126,8 @@ def _burn_subtitles_ffmpeg(video_path: str, segments: list, output_path: str, ff
         # 字幕なし: そのままコピー
         import shutil
         shutil.copy(video_path, output_path)
-        return True
+        # 絵の枠の直しは掛かっていないので、成功と言わない
+        return "fallback_no_subtitle" if picture_vf else True
     
     srt_content = "\n".join(srt_lines)
     
@@ -132,11 +140,6 @@ def _burn_subtitles_ffmpeg(video_path: str, segments: list, output_path: str, ff
         srt_path_escaped = str(temp_srt).replace("\\", "/").replace(":", "\\:")
         
         encode_args = ffmpeg_editor._get_encode_args("balanced")
-        try:
-            import subtitle_font as _sf
-        except ImportError:
-            from backend import subtitle_font as _sf
-        
         # テンプレート基準の字幕スタイルを適用（ハードコード廃止）
         try:
             from template_config import template_config
@@ -168,13 +171,14 @@ def _burn_subtitles_ffmpeg(video_path: str, segments: list, output_path: str, ff
             # フィルターチェーン: ロゴリサイズ → オーバーレイ → 字幕
             vf_arg = (
                 f"[1:v]scale=-1:{logo_height}[logo];"
-                f"[0:v][logo]overlay=10:10:format=auto[with_logo];"
+                f"[0:v]{picture_vf or 'null'}[pic];"
+                f"[pic][logo]overlay=10:10:format=auto[with_logo];"
                 f"[with_logo]subtitles='{srt_path_escaped}'{_sf.fontsdir_option()}:force_style='{subtitle_style}'"
             )
             filter_flag = "-filter_complex"
             logger.info(f"🏷️ ロゴ重畳有効: {Path(logo_path).name} (h={logo_height}px)")
         else:
-            vf_arg = f"subtitles='{srt_path_escaped}'{_sf.fontsdir_option()}:force_style='{subtitle_style}'"
+            vf_arg = f"{picture_vf + ',' if picture_vf else ''}subtitles='{srt_path_escaped}'{_sf.fontsdir_option()}:force_style='{subtitle_style}'"
             filter_flag = "-vf"
             logger.info("🏷️ ロゴなし — 字幕のみ焼き込み")
         

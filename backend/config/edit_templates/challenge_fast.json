@@ -1,0 +1,91 @@
+{
+ "id": "challenge_fast",
+ "order": 6,
+ "name": "テンポ早めの企画",
+ "line": "挑戦や検証を一気に見せる",
+ "like": "海外の大型チャレンジ動画",
+ "legacy": "mrbeast_entertainment",
+ "status": "使える",
+ "shape": "横",
+ "length": "8〜12分",
+ "shoot": [
+  {
+   "icon": "🎯",
+   "text": "挑戦を先に言う"
+  },
+  {
+   "icon": "⏱️",
+   "text": "途中の経過"
+  },
+  {
+   "icon": "🏆",
+   "text": "結果の瞬間"
+  }
+ ],
+ "engine": "template",
+ "pace": {
+  "head": 0.03,
+  "tail": 0.05,
+  "pause_max": 0.08
+ },
+ "hand": {
+  "speed": 3.0,
+  "seconds": 3.6,
+  "mode": "even",
+  "cuts": 3
+ },
+ "zoom": {
+  "punch": [
+   1.05,
+   1.45,
+   1.2
+  ],
+  "every": 1.6,
+  "from": 1.0,
+  "to": 1.04
+ },
+ "join": {
+  "kind": "flash",
+  "seconds": 0.1
+ },
+ "grade": "eq=contrast=1.16:saturation=1.4:brightness=0.01,unsharp=5:5:0.7",
+ "caption": {
+  "font": "gothic",
+  "size": 104,
+  "fill": "#FFFFFF",
+  "outline": [
+   "#111111",
+   15
+  ],
+  "shadow": 0.6,
+  "y": 0.82,
+  "chars": 12,
+  "strong": "color",
+  "strong_fill": "#FFD400",
+  "strong_scale": 1.35,
+  "tilt": -3,
+  "anim": "pop"
+ },
+ "side": {
+  "kind": "progress",
+  "fill": "#FF2D2D",
+  "bg": "#00000088"
+ },
+ "hook": {
+  "seconds": 1.5,
+  "font": "gothic",
+  "size": 170,
+  "fill": "#FFD400",
+  "y": 0.8
+ },
+ "audio": {
+  "lufs": -14,
+  "bgm": "colorful_na_seikatsu",
+  "bgm_db": -13,
+  "duck_db": -5,
+  "sfx": [
+   "hit",
+   "whoosh"
+  ]
+ }
+}

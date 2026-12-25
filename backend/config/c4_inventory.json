@@ -5296,6 +5296,24 @@
    ]
   },
   {
+   "id": "backend/program_package/hand_steps.py::label",
+   "file": "backend/program_package/hand_steps.py",
+   "symbol": "label",
+   "category": "品質スコア",
+   "status": "out_of_scope",
+   "reason": "`score` は、書かれた線の量の割合が筆順の長さの割合とどれだけ合うか（`borders` の実測）。手順の名前を付けてよいかの判断に使うだけで、外に出さない。合わなければ番号も作らず「書きはじめ」などの名前に落とす。動画の品質スコアではない。",
+   "fingerprint": []
+  },
+  {
+   "id": "backend/program_package/hand_steps.py::takes",
+   "file": "backend/program_package/hand_steps.py",
+   "symbol": "takes",
+   "category": "品質スコア",
+   "status": "out_of_scope",
+   "reason": "`score` は `borders` が測った当てはまりのよさをそのまま載せるだけ。撮った角度のうち手順を付ける1つを選ぶのに使う。動画の品質スコアではなく、外に出さない。",
+   "fingerprint": []
+  },
+  {
    "id": "backend/program_package/vision.py::Eye.faces",
    "file": "backend/program_package/vision.py",
    "symbol": "Eye.faces",

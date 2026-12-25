@@ -1,0 +1,97 @@
+{
+ "id": "short_item",
+ "order": 14,
+ "name": "商品の紹介",
+ "line": "よい所を3つ",
+ "like": "お店の新商品を見せる縦の短い動画",
+ "status": "使える",
+ "shape": "縦",
+ "length": "15〜40秒",
+ "shoot": [
+  {
+   "icon": "📦",
+   "text": "商品を真正面"
+  },
+  {
+   "icon": "👐",
+   "text": "使う手元"
+  },
+  {
+   "icon": "✅",
+   "text": "よい所を3つ"
+  }
+ ],
+ "engine": "template",
+ "pace": {
+  "head": 0.06,
+  "tail": 0.12,
+  "pause_max": 0.25
+ },
+ "hand": {
+  "speed": 2.5,
+  "seconds": 4.5,
+  "mode": "whole"
+ },
+ "zoom": {
+  "from": 1.0,
+  "to": 1.04
+ },
+ "join": {
+  "kind": "cut"
+ },
+ "grade": "eq=contrast=1.04:saturation=1.06:brightness=0.02",
+ "layout": {
+  "pic": [
+   40,
+   250,
+   1000,
+   860
+  ],
+  "bg": "#FBF7EF"
+ },
+ "caption": {
+  "font": "gothic",
+  "size": 60,
+  "fill": "#2B2A28",
+  "shadow": 0,
+  "y": 0.632,
+  "chars": 15,
+  "strong": "color",
+  "strong_fill": "#B4552D",
+  "strong_scale": 1.0,
+  "anim": "none"
+ },
+ "side": {
+  "kind": "points",
+  "font": "gothic",
+  "size": 52,
+  "title_size": 92,
+  "title_y": 0.078,
+  "x": 0.07,
+  "y": 0.695,
+  "w": 0.76,
+  "fill": "#2B2A28",
+  "on": "#F3DFC9",
+  "off": "#F1ECE2",
+  "accent": "#B4552D"
+ },
+ "close": {
+  "seconds": 2.5,
+  "font": "mincho",
+  "sub": "gothic",
+  "size": 130,
+  "fill": "#FBF7EF",
+  "bg": "#3A2A20",
+  "accent": "#D99A5B",
+  "chars": 6
+ },
+ "audio": {
+  "lufs": -14,
+  "bgm": "white_cocktail",
+  "bgm_db": -18,
+  "duck_db": -6,
+  "sfx": [
+   "tick"
+  ]
+ }
+}

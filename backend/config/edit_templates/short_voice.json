@@ -1,0 +1,100 @@
+{
+ "id": "short_voice",
+ "order": 18,
+ "name": "お客さまの声",
+ "line": "本人の言葉で",
+ "like": "通っている人の感想を伝える動画",
+ "status": "準備中",
+ "shape": "縦",
+ "length": "15〜40秒",
+ "shoot": [
+  {
+   "icon": "🙆",
+   "text": "のせてよいか"
+  },
+  {
+   "icon": "😊",
+   "text": "顔か手元"
+  },
+  {
+   "icon": "💬",
+   "text": "よかった所"
+  }
+ ],
+ "engine": "template",
+ "pace": {
+  "head": 0.1,
+  "tail": 0.25,
+  "pause_max": 0.4
+ },
+ "hand": {
+  "speed": 1.2,
+  "seconds": 3.0,
+  "mode": "whole"
+ },
+ "zoom": {
+  "from": 1.0,
+  "to": 1.03
+ },
+ "join": {
+  "kind": "cut"
+ },
+ "grade": "eq=contrast=1.02:saturation=1.02:brightness=0.02",
+ "layout": {
+  "pic": [
+   60,
+   330,
+   960,
+   860
+  ],
+  "bg": "#F4EFE6",
+  "edge": 14
+ },
+ "caption": {
+  "font": "mincho",
+  "size": 74,
+  "fill": "#3A3330",
+  "shadow": 0,
+  "y": 0.72,
+  "chars": 12,
+  "strong": "color",
+  "strong_fill": "#B0413E",
+  "strong_scale": 1.0,
+  "anim": "fade",
+  "lines": 3
+ },
+ "side": {
+  "kind": "plate",
+  "font": "gothic",
+  "size": 80,
+  "fill": "#FFFFFF",
+  "bg": "#B0413E",
+  "y": 0.06,
+  "chars": 10
+ },
+ "label": {
+  "font": "gothic",
+  "size": 44,
+  "fill": "#3A3330",
+  "bg": "#FFFFFF",
+  "x": 0.075,
+  "y": 0.575
+ },
+ "close": {
+  "seconds": 2.2,
+  "font": "mincho",
+  "sub": "gothic",
+  "size": 120,
+  "fill": "#FFFFFF",
+  "bg": "#7E2E2C",
+  "accent": "#F1D9B5",
+  "chars": 7
+ },
+ "audio": {
+  "lufs": -15,
+  "bgm": "saikai_no_chikai",
+  "bgm_db": -18,
+  "duck_db": -6,
+  "sfx": []
+ }
+}

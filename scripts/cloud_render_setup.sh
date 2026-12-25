@@ -17,4 +17,5 @@ if [ ! -x "$DEST/bin/ffmpeg" ]; then
 fi
 "$DEST/bin/ffmpeg" -hide_banner -version | head -1
 (cd "$ROOT" && python3 -m backend.subtitle_font --fetch)
+(cd "$ROOT" && python3 -m backend.program_package.thumbnail --fetch-fonts)  # 飾りの書体（無いと、地図まで作った後の仕上げで止まる）
 echo "export PATH=\"$DEST/bin:\$PATH\""

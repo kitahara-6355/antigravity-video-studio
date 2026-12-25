@@ -254,3 +254,14 @@ def test_compare_command_exit_codes(tmp_path):
     ref["ed"] = {"track": "y", "song_at": 0, "minus_voice_db": -6}  # 見本にある ED が無い
     (tmp_path / "r.json").write_text(json.dumps(ref), encoding="utf-8")
     assert compare.main(["check", str(tmp_path / "m.json"), "--ref", str(tmp_path / "r.json")]) == 1
+
+
+def test_本編の声は1分ごとの中央値で測り笑い声の1分に引きずられない(monkeypatch):
+    from backend.program_package import compare
+    """真ん中の 60 秒だけで測ると、そこが笑い声の回で声が 2dB 以上大きく出て、曲の釣り合いが狂った（2026-12-23）。"""
+    n = compare.RATE * 60
+    body = compare.np.concatenate([compare.np.full(n, v, dtype="float32") for v in (0.1, 0.1, 0.9, 0.1, 0.1)])
+    asked = []
+    monkeypatch.setattr(compare, "pcm", lambda path, start=0.0, dur=None, rate=compare.RATE: (asked.append((start, dur)), body)[1])
+    assert abs(compare.voice_level("x.mp4", 10.0, 20.0, 330.0) - (-20.0)) < 0.1
+    assert asked == [(10.0, 300.0)]  # OP と ED は声に数えない
