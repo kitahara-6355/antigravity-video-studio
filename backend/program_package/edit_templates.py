@@ -13,7 +13,10 @@
      "items": [{"kind": "talk", "start": 0.3, "end": 4.1, "text": "…", "strong": "生まれつき", "focus": [0.48, 0.27]},
                {"kind": "hand", "start": 4.6, "end": 21.1, "steps": [{"at": 5.4, "text": "点をふたつ"}]}]}
 
-聞き取り済みの収録は、承認した編集の固定（lock）から `draft_of` で作れる。
+お店・商品の型では、ほかに points（よい所。話に出た順に印が付く）・info（終わりの札の、場所や時間）・
+場面ごとの label（「はじめ」「店内」などの札）を書ける。題が無ければ終わりの札は出ない。
+
+手元の場面は、筆の動きから手順の区切りと名前を付ける（`hand_steps`・AI なし）。聞き取り済みの収録は、承認した編集の固定（lock）から `draft_of` で作れる。
 
 使い方（リポジトリ直下で）::
 
@@ -49,7 +52,7 @@ class TemplateError(Exception):
 @dataclass
 class Shot:
     """書き出しの1切れ。start・end は素材の秒、n は出来上がりのコマの数。"""
-    kind: str                    # talk / hand / hook / card
+    kind: str                    # talk / hand / hook / card / close
     start: float
     end: float
     n: int
@@ -63,6 +66,7 @@ class Shot:
     steps: list[str] = field(default_factory=list)
     first: bool = True           # 元の1つ（発話・手元）の最初の切れか
     last: bool = True
+    label: str = ""              # 場面の札（「はじめ」「店内」など。下書きの label）
 
     @property
     def seconds(self) -> float:
@@ -105,11 +109,13 @@ HAND_LEAST = 3.0
 
 
 def draft_from(segments: list[dict], frames: list[dict], length: float, material: str | Path, *,
-               title: str = "", name: str = "", steps: list[str] | None = None) -> dict:
+               title: str = "", name: str = "", steps: list[str] | None = None, labelled=None,
+               size: tuple[int, int] = (1280, 720)) -> dict:
     """聞き取った字幕と、顔の地図（vision.scan）から下書きを作る。
 
     だれも話さず顔も映らない所を手元の場面とみなす。話しながら書いている所は、声を残すため話の場面にする。
     steps（手順の名前）を渡すと、一番長い手元の場面を手順の数で等分して付ける。時刻は下書きで直せる。
+    labelled は手元の場面を受け取り、角度で分けて手順を付けた場面の並びを返す関数（hand_steps）。
     """
     talk = sorted(({"kind": "talk", "start": round(float(s["start"]), 3), "end": round(float(s["end"]), 3),
                     "text": s["text"].replace("\n", "").rstrip("。")} for s in segments if s["text"].strip()),
@@ -117,9 +123,9 @@ def draft_from(segments: list[dict], frames: list[dict], length: float, material
     for i in talk:
         boxes = [max(f["faces"], key=lambda x: x["box"][3] - x["box"][1])["box"]
                  for f in frames if i["start"] <= f["t"] <= i["end"] and f["faces"]]
-        if boxes:                                # 顔の真ん中（1280x720 の座標）
+        if boxes:                                # 顔の真ん中（横 1280 に縮めたコマの座標）
             mid = sorted(boxes, key=lambda b: b[0])[len(boxes) // 2]
-            i["focus"] = [round((mid[0] + mid[2]) / 2 / 1280, 3), round((mid[1] + mid[3]) / 2 / 720, 3)]
+            i["focus"] = [round((mid[0] + mid[2]) / 2 / 1280, 3), round((mid[1] + mid[3]) / 2 / (1280 * size[1] / size[0]), 3)]
     hands, at = [], 0.0
     for a, b in [(i["start"], i["end"]) for i in talk] + [(length, length)]:
         faces = [f["t"] for f in frames if f["faces"] and at <= f["t"] <= a]
@@ -129,7 +135,9 @@ def draft_from(segments: list[dict], frames: list[dict], length: float, material
                 edge = 0.5                       # 場面の切れ目をまたがないように端を少し落とす
                 hands.append({"kind": "hand", "start": round(s + edge, 3), "end": round(e - edge, 3)})
         at = max(at, b)
-    if steps and hands:
+    if labelled is not None and hands:
+        hands = [new for h in hands for new in (labelled(h) or [h])]
+    if steps and hands and not any(h.get("steps") for h in hands):
         longest = max(hands, key=lambda h: h["end"] - h["start"])
         each = (longest["end"] - longest["start"]) / len(steps)
         longest["steps"] = [{"at": round(longest["start"] + each * k, 3), "text": t} for k, t in enumerate(steps)]
@@ -149,12 +157,20 @@ def tighten(segments: list[dict], speech: list[tuple[float, float]]) -> list[dic
 
 def auto_draft(material: str | Path, **more) -> dict:
     """撮った動画1本から下書きを作る。聞き取りは Gemini の無料枠、顔の検出は手元（0円）。"""
-    from backend.program_package import face_runtime, vision
+    from backend.program_package import face_runtime, hand_steps, vision
+    from backend.program_package.template_render import has_sound
     from backend.subtitle_engine import aligner, coverage, gemini_transcriber
     eye = face_runtime.tools(expr=False)[0]
     if eye is None:
         raise TemplateError("顔を見つける道具がありません（pip install onnxruntime）")
     seen = vision.scan(Path(material), fps=1.0, eye=eye)
+
+    def labelled(hand: dict) -> list[dict]:
+        rgb = hand_steps.read(material, hand["start"], hand["end"])
+        return hand_steps.label(rgb, hand["start"], more.get("title", ""), more.get("steps") or None)
+    size = tuple(seen["source_size"])
+    if not has_sound(material):                  # 音の無い、手元だけの動画
+        return draft_from([], seen["frames"], seen["duration"], material, labelled=labelled, size=size, **more)
     heard = gemini_transcriber.transcribe(material).segments
     # Gemini の時刻は長い無音の後でずれる（2026-12-25 実測で約5秒）。字の時刻は手元の音声認識に合わせる
     tokens = aligner.tokens_for(str(material))
@@ -163,10 +179,11 @@ def auto_draft(material: str | Path, **more) -> dict:
                             "（pip install sherpa-onnx のあと python -m backend.subtitle_engine.aligner --setup）")
     aligner.align_captions(heard, tokens)
     speech, _ = coverage.speech_intervals(material)
-    return draft_from(tighten(heard, speech), seen["frames"], seen["duration"], material, **more)
+    return draft_from(tighten(heard, speech), seen["frames"], seen["duration"], material,
+                      labelled=labelled, size=size, **more)
 
 
-_RUNS = (re.compile(r"「([^」]{2,10})」"), re.compile(r"[0-9０-９]+[^\s、。0-9０-９]{0,2}"),
+_RUNS = (re.compile(r"「([^」]{2,10})」"), re.compile(r"[0-9０-９]+(?:[,.，．\-/:][0-9０-９]+)*(?:つ|[^\s、。0-9０-９ぁ-ん]{0,2})"),
          re.compile(r"[ァ-ヶー]{3,10}"), re.compile(r"[一-龥々]{2,6}"))
 
 
@@ -212,7 +229,8 @@ def _hand_spans(item: dict, rule: dict) -> list[tuple[float, float, int | None]]
         for i, (s, e) in enumerate(zip(steps, ends)):
             s0 = float(s["at"])
             # 長い手順は終わりの側を残す（書き上がりが見える所）
-            out.append((max(s0, e - each), e, i))
+            if e - s0 >= LEAST:                              # 同じ時刻の手順は1つにする
+                out.append((max(s0, e - each), e, i))
         return out
     if b - a <= budget:
         return [(a, b, None)]
@@ -231,6 +249,9 @@ def shots(template: dict, draft: dict, length: float | None = None) -> list[Shot
     use = [items[i] for i in order] if order is not None else items
     if not use:
         raise TemplateError("下書きに場面がありません")
+    for i in use:
+        if float(i["end"]) <= float(i["start"]) or (length and float(i["end"]) > length + 0.5):
+            raise TemplateError(f"下書きの時刻が素材の中にありません: {i['start']}〜{i['end']} 秒（素材は {length or 0:.1f} 秒）")
     pace, out, at, count = template["pace"], [], 0, 0
     every = float((template.get("zoom") or {}).get("every", 0))
 
@@ -258,7 +279,7 @@ def shots(template: dict, draft: dict, length: float | None = None) -> list[Shot
             rule = {**template["hand"], **(item.get("hand") or {})}
             names, spans = [s["text"] for s in item.get("steps") or []], _hand_spans(item, rule)
             for k, (s, e, step) in enumerate(spans):
-                add("hand", s, e, float(rule.get("speed", 1.0)), focus=focus, step=step, steps=names,
+                add("hand", s, e, float(rule.get("speed", 1.0)), focus=focus, step=step, steps=names, label=item.get("label", ""),
                     first=k == 0, last=k == len(spans) - 1)
             continue
         # 前後の間は、次の発話に食い込まない所まで
@@ -274,8 +295,12 @@ def shots(template: dict, draft: dict, length: float | None = None) -> list[Shot
         parts = max(1, round((b - a) / every)) if every else 1
         for k in range(parts):
             s, e = a + (b - a) * k / parts, a + (b - a) * (k + 1) / parts
-            add("talk", s, e, text=item["text"], strong=strong_of(item), focus=focus,
+            add("talk", s, e, text=item["text"], strong=strong_of(item), focus=focus, label=item.get("label", ""),
                 first=k == 0, last=k == parts - 1)
+    close = template.get("close")
+    if close and title:                                      # 最後に、名前と問い合わせ先の札
+        b = min(float(use[-1]["end"]), length or float(use[-1]["end"]))
+        add("close", b - 0.1, b, 0.1 / close["seconds"], text=title, focus=tuple(use[-1].get("focus") or (0.5, 0.5)))
     return out
 
 
@@ -332,7 +357,7 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("list")
     d = sub.add_parser("draft")
     d.add_argument("--lock", help="承認した編集の固定から作る。無ければ動画を聞き取って作る")
-    d.add_argument("--steps", default="", help="手順の名前（、で区切る）")
+    d.add_argument("--steps", default="", help="手順の名前（、で区切る）。無ければ題の字（「米の書き方」の米）の筆順から付ける")
     d.add_argument("--material", required=True)
     d.add_argument("--title", default="")
     d.add_argument("--name", default="")

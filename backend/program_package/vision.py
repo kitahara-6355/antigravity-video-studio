@@ -67,14 +67,18 @@ class VisionError(RuntimeError):
 # ---- 動画を読む ----
 
 def probe(video: Path) -> tuple[int, int, float]:
-    """(横, 縦, 長さ秒)。"""
+    """(横, 縦, 長さ秒)。スマホの縦の動画（横の絵＋回す印）は、ffmpeg が回した後の縦横で返す。"""
     out = subprocess.run(
         ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
-         "stream=width,height:format=duration", "-of", "json", str(video)],
+         "stream=width,height:stream_side_data=rotation:format=duration", "-of", "json", str(video)],
         capture_output=True, text=True, check=True).stdout
     j = json.loads(out)
     s = j["streams"][0]
-    return int(s["width"]), int(s["height"]), float(j["format"]["duration"])
+    w, h = int(s["width"]), int(s["height"])
+    turn = next((float(d["rotation"]) for d in s.get("side_data_list") or [] if "rotation" in d), 0.0)
+    if round(turn / 90) % 2:
+        w, h = h, w
+    return w, h, float(j["format"]["duration"])
 
 
 def frames(video: Path, fps: float, width: int = SCAN_WIDTH, start: float = 0.0,

@@ -355,7 +355,7 @@ def _draft(**more):
 def test_edit_templates_all_fit_the_portal():
     from backend.program_package import edit_templates as et
     every = et.load_all()
-    assert list(every)[0] == "talk_birei" and len(every) == 12
+    assert list(every)[0] == "talk_birei" and len(every) == 18
     assert [p for t in every.values() for p in et.problems(t)] == []
     media = {k: {"poster": "P" + k, "sample": "S" + k} for k in every if k != "howto_step"}
     data = et.portal(every, media)
@@ -373,7 +373,8 @@ def test_edit_templates_find_the_first_four_by_the_old_id():
 
 
 @pytest.mark.parametrize("key", ["doc_quiet", "talk_pop", "howto_step", "quiet_craft", "challenge_fast",
-                                 "short_pop", "short_craft", "short_steps", "qa_talk", "news_brief", "vlog_day"])
+                                 "short_pop", "short_craft", "short_steps", "qa_talk", "news_brief", "vlog_day",
+                                 "product_intro", "short_item", "short_person", "short_shop", "short_before", "short_voice"])
 def test_edit_template_shots_are_gapless_and_stay_in_the_material(key):
     from backend.program_package import edit_templates as et
     rows = et.shots(et.load(key), _draft(), 30.0)
@@ -398,7 +399,7 @@ def test_edit_template_pace_and_steps():
 
 def test_edit_template_strong_word_and_draft_from_lock():
     from backend.program_package import edit_templates as et
-    assert et.strong_of({"text": "3つの決まりで書けます"}) == "3つの"
+    assert et.strong_of({"text": "3つの決まりで書けます"}) == "3つ"
     assert et.strong_of({"text": "なんでも", "strong": "も"}) == "も"
     assert et.strong_of({"text": "はい"}) == ""
     lock = {"ranges": [[10, 14], [20, 25]], "segments": [{"start": 1, "end": 3, "text": "あ\nい"},
@@ -490,3 +491,135 @@ def test_edit_template_never_writes_into_the_finished_folder(tmp_path):
     from backend.program_package import edit_templates as et, template_render as tr
     with pytest.raises(et.TemplateError):
         tr.render(et.load("doc_quiet"), _draft(), tmp_path / "vault-outputs" / "final" / "a.mp4")
+
+
+def _writing(paused=(10, 25), strokes=3, size=(90, 160)):
+    """白い紙に横線を上から順に書く、手元の動き（1画1秒）。"""
+    import numpy as np
+    clips, paper = [], np.full((*size, 3), 220, np.uint8)
+    clips += [paper.copy()] * 10
+    for k in range(strokes):
+        for i in range(1, 11):
+            paper[15 + 22 * k:21 + 22 * k, 20:20 + 12 * i] = 10
+            clips.append(paper.copy())
+        clips += [paper.copy()] * (paused[k] if k < len(paused) else 10)
+    return np.stack(clips)
+
+
+def test_hand_steps_find_where_each_stroke_starts():
+    from backend.program_package import hand_steps as hs
+    got = hs.label(_writing(), 100.0, strokes=[("横", 50.0), ("縦", 50.0), ("右", 50.0)])
+    assert len(got) == 1 and [s["text"] for s in got[0]["steps"]] == ["横をまっすぐ", "縦をまっすぐ", "右へはらう"]
+    assert all(abs(s["at"] - at) < 0.5 for s, at in zip(got[0]["steps"], (101.0, 103.0, 106.5)))
+    named = hs.label(_writing(), 0.0, names=["いち", "に", "さん"], strokes=[("横", 50.0)] * 3)
+    assert [s["text"] for s in named[0]["steps"]] == ["いち", "に", "さん"]
+
+
+def test_hand_steps_without_a_known_character_use_plain_names():
+    from backend.program_package import hand_steps as hs
+    got = hs.label(_writing(), 0.0, title="お稽古の日")
+    assert [s["text"] for s in got[0]["steps"]] == ["書きはじめ", "まんなか", "しあげ"]
+    import numpy as np
+    dark = np.concatenate([_writing(), np.full((20, 90, 160, 3), 20, np.uint8)])       # 後ろの別の場面は混ぜない
+    assert [s["at"] for s in hs.label(dark, 0.0)[0]["steps"]] == [s["at"] for s in got[0]["steps"]]
+    assert hs.label(np.full((40, 90, 160, 3), 220, np.uint8), 0.0) == []           # 書いていない場面
+
+
+def test_hand_steps_name_strokes_from_the_title():
+    from backend.program_package import hand_steps as hs
+    assert [hs.char_of(t) for t in ("米を書く", "「花」の一画目", "永の書き方", "お稽古の日", "美文字の法則")] == \
+        ["米", "花", "永", None, None]
+    kinds = ["点", "点", "横", "縦", "左", "右"]
+    assert [hs.name_of(kinds[a:b], a + 1) for a, b in hs.groups(kinds)] == ["点をふたつ", "横と縦", "左右にはらう"]
+    svg = ('<path id="a-s1" kvg:type="㇐" d="M10,10c10,0,20,0,30,0"/>'
+           '<path id="a-s2" kvg:type="㇒" d="M50,10C48,14,45,18,42,20"/>')
+    assert [(k, round(n)) for k, n in hs.parse_strokes(svg)] == [("横", 30), ("点", 13)]
+
+
+def test_edit_template_draft_takes_the_measured_steps():
+    from backend.program_package import edit_templates as et
+    frames = [{"t": float(t), "faces": []} for t in range(30)]
+    cut = [{"kind": "hand", "start": 1.0, "end": 9.0}, {"kind": "hand", "start": 9.0, "end": 20.0,
+                                                          "steps": [{"at": 9.5, "text": "横と縦"}]}]
+    assert et.draft_from([], frames, 30.0, "raw.mp4", steps=["点"], labelled=lambda h: cut)["items"] == cut
+    kept = et.draft_from([], frames, 30.0, "raw.mp4", labelled=lambda h: [])["items"]
+    assert len(kept) == 1 and "steps" not in kept[0]
+
+
+def test_edit_template_shop_templates_have_points_labels_and_a_closing_card():
+    from backend.program_package import edit_templates as et, template_render as tr
+    draft = _draft(points=["生まれつき", "3つの決まり"], info=["お店の場所"])
+    for key in ("product_intro", "short_item", "short_person", "short_shop", "short_before", "short_voice"):
+        t = et.load(key)
+        rows = et.shots(t, draft, 30.0)
+        assert rows[-1].kind == "close" and abs(rows[-1].seconds - t["close"]["seconds"]) < 0.05
+        assert rows[-1].end <= 30.0
+    assert not [s for s in et.shots(et.load("short_shop"), _draft(title=""), 30.0) if s.kind == "close"]
+    seen = []
+
+    class Pen:
+        def points(self, names, said, title, side):
+            seen.append(list(said))
+    t = et.load("product_intro")
+    rows = et.shots(t, draft, 30.0)
+    spans = [tr._side(Pen(), t, t["side"], draft, rows, i, "題") for i in range(len(rows) - 1)]
+    assert seen[0] == [] and seen[1] == ["生まれつき"] and seen[-1] == ["生まれつき", "3つの決まり"]
+    for i, out in enumerate(spans):                             # 絵の切れ目が無い
+        assert [a for _, a, _, _ in out] == [0, *[b for _, _, b, _ in out[:-1]]] and out[-1][2] == rows[i].n
+
+
+def test_edit_template_strong_word_keeps_the_whole_number():
+    from backend.program_package import edit_templates as et
+    assert et.strong_of({"text": "価格は10,000円です"}) == "10,000円"
+    assert et.strong_of({"text": "2026-12に始まる"}) == "2026-12"
+
+
+def test_edit_template_stops_on_times_outside_the_material_and_merges_equal_steps():
+    from backend.program_package import edit_templates as et
+    with pytest.raises(et.TemplateError, match="素材の中にありません"):
+        et.shots(et.load("doc_quiet"), _draft(), 20.0)
+    d = _draft()
+    d["items"][1]["steps"][1]["at"] = 5.0
+    rows = [s for s in et.shots(et.load("howto_step"), d, 30.0) if s.kind == "hand"]
+    assert [s.step for s in rows] == [1, 2] and all(s.n > 5 for s in rows)
+
+
+def _made(tmp_path, *args):
+    import shutil
+    import subprocess
+    if not shutil.which("ffmpeg"):
+        pytest.skip("ffmpeg が無い")
+    out = tmp_path / "made.mp4"
+    if subprocess.run(["ffmpeg", "-v", "error", "-y", *args, str(out)], check=False).returncode:
+        pytest.skip("この ffmpeg では素材を作れない")
+    return out
+
+
+def test_edit_template_reads_a_phone_video_the_way_it_is_shown(tmp_path):
+    from backend.program_package import template_render as tr
+    flat = _made(tmp_path, "-f", "lavfi", "-i", "testsrc2=s=320x180:r=30:d=1", "-c:v", "libx264")
+    assert tr.measure(flat)[0] == (320, 180) and not tr.has_sound(flat)
+    turned = tmp_path / "turned.mp4"
+    import subprocess
+    if subprocess.run(["ffmpeg", "-v", "error", "-display_rotation", "90", "-i", str(flat), "-c", "copy", str(turned)],
+                      check=False).returncode:
+        pytest.skip("この ffmpeg では回す印を付けられない")
+    assert tr.measure(turned)[0] == (180, 320)
+    import numpy as np
+    assert np.abs(tr.sound({"audio": {}}, {"material": str(flat)}, _rows(), None)).max() == 0        # 音の無い動画
+
+
+def _rows():
+    from backend.program_package.edit_templates import Shot
+    # 1つの発話を、コマに丸めると長さがずれる所で2つに分けた形
+    return [Shot("talk", 0.1, 0.612, 15, 0, first=True, last=False), Shot("talk", 0.612, 1.124, 15, 15, first=False)]
+
+
+def test_edit_template_split_talk_has_no_click(tmp_path):
+    import numpy as np
+    from backend.program_package import template_render as tr
+    tone = _made(tmp_path, "-f", "lavfi", "-i", "testsrc2=s=320x180:r=30:d=2", "-f", "lavfi", "-i", "sine=440:d=2",
+                 "-c:v", "libx264", "-c:a", "aac", "-shortest")
+    x = tr.sound({"audio": {}}, {"material": str(tone)}, _rows(), None)[:, 0]
+    step = np.abs(np.diff(x))
+    assert step[23500:24500].max() < step[10000:20000].max() * 1.1 and abs(x[0]) < 1e-3

@@ -192,6 +192,54 @@ class Canvas:
         x, y = self.w * cx, self.h * cy
         return img.transform((self.w, self.h), Image.AFFINE, (1 / k, 0, x - x / k, 0, 1 / k, y - y / k), Image.BICUBIC)
 
+    def points(self, names: list[str], said: list[str], title: str, s: dict) -> Image.Image:
+        """よい所の一覧。話に出た物から印と字が濃くなる。横は右の余白、縦は絵の下に並べる。"""
+        img = Image.new("RGBA", (self.w, self.h))
+        d, size = ImageDraw.Draw(img), float(s["size"])
+        x, y, wide = self.w * float(s["x"]), self.h * float(s["y"]), self.w * float(s["w"])
+        if s.get("title_y") is not None:
+            f = font(s["font"], s["title_size"])
+            f = font(s["font"], s["title_size"] * min(1.0, wide / max(1.0, f.getlength(title))))
+            d.text((x + wide / 2, self.h * float(s["title_y"])), title, font=f, fill=s["fill"], anchor="mm")
+        room = wide - size * 2.6
+        f = font(s["font"], size)
+        f = font(s["font"], size * min([1.0] + [room / max(1.0, f.getlength(n)) for n in names]))
+        tall = size * 1.9
+        for name in names:
+            on = name in said
+            d.rounded_rectangle([x, y, x + wide, y + tall], radius=size * 0.35, fill=s["on"] if on else s["off"])
+            cx, cy, r = x + size * 1.15, y + tall / 2, size * 0.55
+            d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=s["accent"] if on else "#C9C4BA")
+            d.line([(cx - r * 0.5, cy), (cx - r * 0.1, cy + r * 0.42), (cx + r * 0.55, cy - r * 0.42)],
+                   fill="#FFFFFF", width=round(size * 0.14), joint="curve")
+            d.text((x + size * 2.1, cy), name, font=f, fill=s["fill"] if on else "#A39C90", anchor="lm")
+            y += tall + size * 0.45
+        return img
+
+    def close(self, title: str, lines: list[str], s: dict) -> Image.Image:
+        """終わりの札。題（店・商品・人の名前）と、場所・時間・問い合わせ先。"""
+        img = Image.new("RGBA", (self.w, self.h), s["bg"])
+        d, size, lines = ImageDraw.Draw(img), float(s["size"]), [x for x in lines if x]
+        most, small = self.w * 0.84, size * 0.5
+        heads = wrap(title, int(s.get("chars", 9)))
+        f = font(s["font"], size)
+        size *= min(1.0, most / max(f.getlength(h) for h in heads))
+        g = font(s.get("sub", s["font"]), small)
+        small *= min([1.0] + [most / max(1.0, g.getlength(x)) for x in lines])
+        y = (self.h - size * 1.35 * len(heads) - (small * 1.8 * len(lines) + size * 0.9 if lines else 0)) / 2
+        for h in heads:
+            d.text((self.w / 2, y + size * 0.67), h, font=font(s["font"], size), fill=s["fill"], anchor="mm")
+            y += size * 1.35
+        if lines:
+            y += size * 0.4
+            d.line([(self.w / 2 - size * 0.8, y), (self.w / 2 + size * 0.8, y)], fill=s["accent"], width=6)
+            y += size * 0.5
+        for x in lines:
+            d.text((self.w / 2, y + small * 0.9), x, font=font(s.get("sub", s["font"]), small), fill=s["fill"],
+                   anchor="mm")
+            y += small * 1.8
+        return img
+
     def plate(self, text: str, s: dict) -> Image.Image:
         """上に出し続ける題の帯（縦の動画の見出し）。"""
         img = Image.new("RGBA", (self.w, self.h))

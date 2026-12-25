@@ -44,6 +44,12 @@ def measure(path: str | Path) -> tuple[tuple[int, int], float]:
     return (w, h), sec
 
 
+def has_sound(path: str | Path) -> bool:
+    r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a", "-show_entries", "stream=index", "-of",
+                        "csv=p=0", str(path)], capture_output=True, text=True)
+    return bool(r.stdout.strip())
+
+
 # ─── 絵 ────────────────────────────────────────────────
 
 Overlay = tuple[Image.Image, int, int, bool]     # 絵、何コマ目から、何コマ目まで（含まない）、ふわっと出すか
@@ -57,7 +63,13 @@ def overlays(t: dict, draft: dict, rows: list[Shot], i: int) -> list[Overlay]:
         out.append((draw.bars(float(t["bars"])), 0, n, False))
     if s.kind == "card":
         return out + [(draw.card(s.text, t["card"]), 0, n, True)]
+    if s.kind == "close":
+        name, info = draft.get("name", ""), draft.get("info") or []
+        head, lines = (name, [title, *info]) if t["close"].get("main") == "name" and name else (s.text, info or [name])
+        return out + [(draw.close(head, lines, t["close"]), 0, n, True)]
     out += _side(draw, t, side, draft, rows, i, title)
+    if s.label and t.get("label"):
+        out.append((draw.tag(s.label, t["label"]), 0, n, False))
     if s.kind == "hook":
         y = float(t["hook"].get("y", 0.5))
         big = draw.big(s.text, {**t["hook"], "outline": cap.get("outline")}, y)
@@ -99,6 +111,19 @@ def _side(draw: look.Canvas, t: dict, side: dict, draft: dict, rows: list[Shot],
             now = len(names) if any(r.steps for r in rows[:i]) else None
         img = draw.steps(names, now, title, side) if kind == "steps" else draw.number(now, names, title, side)
         return [(img, 0, n, False)]
+    if kind == "points":                         # 話に出てきた順に、よい所の一覧へ印が付く
+        names = draft.get("points") or []
+        if not names:
+            return []
+        said = "".join(r.text for r in rows[:i] if r.first)
+        before = [p for p in names if p in said]
+        out, now, a = [], list(before), 0
+        for p in sorted((p for p in names if p in s.text and p not in before), key=s.text.find):
+            b = max(a + 1, round(n * s.text.find(p) / len(s.text))) if s.text.find(p) else a
+            if b > a:
+                out.append((draw.points(names, now, title, side), a, b, False))
+            now, a = [*now, p], b
+        return [*out, (draw.points(names, now, title, side), a, n, False)]
     if not title:
         return []
     if kind == "tag":
@@ -106,7 +131,8 @@ def _side(draw: look.Canvas, t: dict, side: dict, draft: dict, rows: list[Shot],
     if kind == "plate":
         return [(draw.plate(title, side), 0, n, False)]
     if kind == "headline":
-        return [(draw.headline(title, name, side), 0, n, False)]
+        main, tag = (name, title) if side.get("main") == "name" and name else (title, name)
+        return [(draw.headline(main, tag, side), 0, n, False)]
     if kind == "stamp":
         words = "　".join(w for w in (draft.get("date", ""), title) if w)
         return [(draw.stamp(words, side), 0, n, False)]
@@ -143,7 +169,7 @@ def picture(t: dict, s: Shot, size: tuple[int, int] = (1920, 1080)) -> str:
                  f":interpolation=cubic:sense=source:eval={'init' if z0 == z1 else 'frame'}")
     if t.get("grade"):
         g.append(t["grade"])
-    if s.kind == "card":
+    if s.kind in ("card", "close"):
         g.append("boxblur=24:2,eq=brightness=-0.12")
     if box:
         x, y = box["pic"][:2]
@@ -241,12 +267,13 @@ def sound(t: dict, draft: dict, rows: list[Shot], music_dir: str | Path | None) 
     size = round(total(rows) * RATE)
     voice = np.zeros((size + RATE, 2), np.float32)
     active = np.zeros(size + RATE, np.float32)
-    talk = [s for s in rows if s.kind == "talk"]
-    for s in talk:
+    talk = [s for s in rows if s.kind == "talk"] if has_sound(draft["material"]) else []
+    for k, s in enumerate(talk):
+        if not s.first:                          # 分けた発話は、音は通しで1回読む（つなぎ目で鳴らないように）
+            continue
+        end = next(r for r in talk[k:] if r.last)
         at = round(s.at / FPS * RATE)
-        x = _pcm(draft["material"], s.start, s.seconds)
-        # 1つの発話を途中で分けた所は切れ目なしにつなぐ
-        x = _soft(x) if s.first and s.last else x
+        x = _soft(_pcm(draft["material"], s.start, (end.at + end.n - s.at) / FPS))
         voice[at:at + len(x)] += x[: len(voice) - at]
         active[at:at + len(x)] = 1
     a = t["audio"]
