@@ -77,7 +77,9 @@ def _parse(at: str) -> datetime | None:
 
 
 def _month_of(at: str) -> str:
-    return str(at)[:7]
+    """日本時間の月。選ぶ画面の記録は UTC（…Z）なので、そのまま切ると月初の朝の声が前の月に入る。"""
+    t = _parse(at)
+    return t.astimezone(JST).strftime("%Y-%m") if t else str(at)[:7]
 
 
 def _rate(a: int, b: int) -> float | None:

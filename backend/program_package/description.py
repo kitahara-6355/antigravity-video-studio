@@ -110,7 +110,7 @@ def build(spec: dict, template: dict, program_name: str, ledger: dict, op_len: f
     if e.get("gift_title"):
         from backend.program_package import episode as ep
         deadline = ep.deadline_text(e).removesuffix("まで")
-        call = post.get("call") or guest.split()[0]
+        call = post.get("call") or (guest.split() or [""])[0]
         if not post.get("call"):
             problems.append("post.call（プレゼントの文の呼び名「〇〇先生」）が書いていない")
         lines += [template["gift"].format(call=call, word=post.get("word", ""), deadline=deadline), ""]

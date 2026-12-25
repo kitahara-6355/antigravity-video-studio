@@ -5451,6 +5451,17 @@
    "fingerprint": []
   },
   {
+   "id": "backend/youtube_publish.py::_finish_item",
+   "file": "backend/youtube_publish.py",
+   "symbol": "_finish_item",
+   "category": "投稿",
+   "status": "honest",
+   "reason": "再生リストの番号は対応表に無ければ find_playlist が YouTube から引き、見つからなければ例外で止まる（作り値なし）。済みにするのは API の応答の後だけで、サムネの失敗は thumbnail_error に理由を残し、入ったとは書かない。",
+   "fingerprint": [
+    "or_default"
+   ]
+  },
+  {
    "id": "backend/youtube_publish.py::execute",
    "file": "backend/youtube_publish.py",
    "symbol": "execute",
@@ -5477,6 +5488,17 @@
    "reason": "`log or {}` は記録なし＝全部「未」、`it.playlist or '—'`/`it.thumbnail or '—'` は表示の空欄。上げ済みと書くのは記録に API の video_id があるときだけで、投稿の成否を作らない。",
    "fingerprint": [
     "or_default",
+    "or_default"
+   ]
+  },
+  {
+   "id": "backend/youtube_publish.py::validate",
+   "file": "backend/youtube_publish.py",
+   "symbol": "validate",
+   "category": "投稿",
+   "status": "honest",
+   "reason": "`log or {}` は記録なし＝全部まだ上げていない、として公開日時の過去を止める（悲観側）。過去でも止めないのは、記録に API の video_id がある物だけ。",
+   "fingerprint": [
     "or_default"
    ]
   },

@@ -403,13 +403,20 @@ async def rerun(run_id: str, body: RerunBody) -> dict[str, Any]:
     video = str(proposal.get("video_path") or (run.get("inputs") or {}).get("video_path") or "")
     if not video or not Path(video).is_file():
         raise HTTPException(status_code=404, detail=f"素材がありません（やり直せない）: {video or '(記録なし)'}")
-    minutes = int((run.get("inputs") or {}).get("target_minutes") or 20)
+    inputs = run.get("inputs") or {}
+    minutes = int(inputs.get("target_minutes") or 20)
+    # 目標尺の決め方と人の直しも引き継ぐ。落とすと、やり直しだけ中身が削られ、直した字幕が元に戻る
+    ledger = str(inputs.get("review_ledger") or "")
+    if ledger and not Path(ledger).is_file():
+        raise HTTPException(status_code=404, detail=f"前の実走で使った校正台帳がありません（やり直せない）: {ledger}")
     # `routers.pipeline_router` は routers/__init__.py が APIRouter を同名で出しているので、
     # `import routers.pipeline_router as pr` では属性（APIRouter）が返る。モジュールで取る
     import importlib
     pr = importlib.import_module("routers.pipeline_router")
+    request = pr.PipelineStartRequest(video_paths=[video], target_minutes=minutes,
+                                      target_auto=bool(inputs.get("target_auto")), review_ledger=ledger)
     try:
-        started = await pr.start_pipeline(pr.PipelineStartRequest(video_paths=[video], target_minutes=minutes))
+        started = await pr.start_pipeline(request)
     except HTTPException as e:
         raise HTTPException(status_code=409, detail=f"やり直しを起こせません: {e.detail}")
     import json as _json

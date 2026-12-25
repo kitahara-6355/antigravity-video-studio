@@ -355,12 +355,13 @@ class LogoOverlay:
             f"[1:v]scale=-1:{target_height}:flags=lanczos[logo_resized];"
             f"[logo_resized]format=rgba,colorchannelmixer=aa={opacity}[logo_opacity];"
             f"[logo_opacity]fade=in:st=0:d={fade_duration}:alpha=1[logo_fade];"
-            f"[0:v][logo_fade]overlay={x}:{y}:format=auto[v]"
+            f"[0:v][logo_fade]overlay={x}:{y}:format=auto:shortest=1[v]"
         )
         
         cmd = [
             self.ffmpeg_path,
             "-i", input_video_str,
+            "-loop", "1",  # 1コマだけだとフェードの最初（透明）のまま止まり、ロゴが出ない
             "-i", logo_path_str,
             "-filter_complex", filter_complex,
             "-map", "[v]",
@@ -573,11 +574,11 @@ class LogoOverlay:
             ext, x, y, opacity, target_height, enhance_quality
         )
             
-        # FFmpegコマンド：正確なシークのために -ss を入力ファイルの後に指定して一時ファイルに対して書き出す
+        # FFmpegコマンド：-ss は動画の -i の前に置く（後に置くと次の入力のロゴに掛かり、いつも先頭のコマになる）
         cmd = [
             self.ffmpeg_path,
-            "-i", input_video_str,
             "-ss", str(time_offset),
+            "-i", input_video_str,
             "-i", logo_path_str,
             "-filter_complex", filter_complex,
             "-map", "[v]",

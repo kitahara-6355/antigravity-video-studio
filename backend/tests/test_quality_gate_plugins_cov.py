@@ -210,3 +210,33 @@ def test_run_all_plugins_block_mode_core_score_low():
     ctx = _MockCtx(preview_path=None)
     result = run_all_plugins(ctx, block_mode=True)
     assert result["block_recommended"] is True
+
+
+def test_音の大きさを測れなければ検査したと言わない():
+    """時間切れで測れていないのに、減点なし＝合格として数えていた。"""
+    from quality_gate_plugins import LoudnessCheck
+    ran = []
+    mock_ve = MagicMock()
+    mock_ve.video_editor.ffmpeg.run_command.side_effect = \
+        lambda cmd, timeout: ran.append(cmd) or (False, "Timeout")
+    with patch.dict(sys.modules, {"video_editor_engine": mock_ve}), \
+            patch("quality_gate_plugins.Path.exists", return_value=True):
+        r = LoudnessCheck().analyze(_MockCtx(preview_path="dummy.mp4"))
+    assert r["checked"] is False
+    assert "-vn" in ran[0]   # 映像は読まない（1時間の動画で時間切れになる）
+
+
+def test_書き出しの音は48kHzのまま(tmp_path):
+    """loudnorm は 192kHz で出すので、書かないと 96kHz の音で書き出される。"""
+    import shutil
+    import subprocess
+    if not shutil.which("ffmpeg"):
+        pytest.skip("ffmpeg が無い")
+    from agents.workers.render_worker import RenderWorker
+    out = tmp_path / "f.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=440:d=4:r=48000", "-f", "lavfi",
+                    "-i", "color=c=gray:s=64x64:r=10:d=4", "-shortest", "-c:a", "aac", str(out)], check=True)
+    RenderWorker()._normalize_audio_loudness(str(out))
+    rate = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a", "-show_entries", "stream=sample_rate",
+                           "-of", "csv=p=0", str(out)], capture_output=True, text=True).stdout.strip()
+    assert rate == "48000"

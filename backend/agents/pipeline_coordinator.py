@@ -982,6 +982,8 @@ class PipelineCoordinator:
                 "video_path": ctx.video_path,
                 "session_id": ctx.session_id,
                 "target_minutes": ctx.target_minutes,
+                "target_auto": bool(getattr(ctx, "target_auto", False)),
+                "review_ledger": str(getattr(ctx, "review_ledger", "") or ""),
                 "template_id": ctx.template_id,
                 "mainline": "agents",
             }}

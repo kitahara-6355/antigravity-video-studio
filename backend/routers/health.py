@@ -204,7 +204,7 @@ def _check_template_status() -> dict:
         from template_config import template_config
         template_status["active"] = template_config.is_active
         if template_config.is_active:
-            template_status["template_id"] = template_config.active_id
+            template_status["template_id"] = template_config.template_id
     except (ImportError, AttributeError):
         pass
     except HTTPException:

@@ -91,11 +91,11 @@ class SubtitleFormatter:
     @staticmethod
     def _format_time_vtt(seconds: float) -> str:
         """VTT形式の時間フォーマット (HH:MM:SS.mmm)"""
-        td = timedelta(seconds=seconds)
-        hours = int(td.total_seconds()) // 3600
-        minutes = (int(td.total_seconds()) % 3600) // 60
-        secs = td.total_seconds() % 60
-        return f"{hours:02d}:{minutes:02d}:{secs:06.3f}"
+        ms = round(timedelta(seconds=seconds).total_seconds() * 1000)  # 先に丸める（59.9996 秒を 60.000 と書かない）
+        secs, ms = divmod(ms, 1000)
+        minutes, secs = divmod(secs, 60)
+        hours, minutes = divmod(minutes, 60)
+        return f"{hours:02d}:{minutes:02d}:{secs:02d}.{ms:03d}"
     
     @staticmethod
     def _format_time_srt(seconds: float) -> str:

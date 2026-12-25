@@ -13,7 +13,7 @@ from typing import Optional
 from .hub_common import (
     logger, _now_iso, _append_jsonl, _read_jsonl,
     _safe_parse_iso, OpusQuotaExceededException, OPUS_DIRECTIVE_PATH,
-    PHASE_STATE_PATH, PHASE_GATES_PATH, _MEMORY_DIR, _BASE_DIR,
+    PHASE_STATE_PATH, PHASE_GATES_PATH, _MEMORY_DIR, _BASE_DIR, _PROJECT_ROOT,
     TASK_QUEUE_PATH, MESSAGE_BOX_PATH, FLASH_REPORTS_PATH, FLASH_SESSION_PATH,
 )
 from .atomic_io import safe_read_json, atomic_write_json
@@ -71,7 +71,6 @@ class GateMixin:
         """
         import subprocess
         import sys
-        from .hub_common import _PROJECT_ROOT
 
         gates = safe_read_json(str(PHASE_GATES_PATH), {})
         state = safe_read_json(str(PHASE_STATE_PATH), {})

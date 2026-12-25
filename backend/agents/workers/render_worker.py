@@ -522,6 +522,7 @@ class RenderWorker(PipelineStageWorker):
                     "-af", loudnorm_filter,
                     "-c:v", "copy",
                     "-c:a", "aac",
+                    "-ar", "48000",   # loudnorm は 192kHz で出すので、書かないと 96kHz の音になる
                     "-b:a", "192k",
                     temp_normalized
                 ]
@@ -531,6 +532,8 @@ class RenderWorker(PipelineStageWorker):
                     logger.info(f"🎚️ ラウドネス正規化完了: {target_lufs} LUFS")
                 else:
                     logger.warning("ラウドネス正規化スキップ（エンコード済みファイルを維持）")
+                    if ctx:
+                        ctx.skipped_features.append("ラウドネス正規化")
                     if Path(temp_normalized).exists():
                         Path(temp_normalized).unlink()
         except (ImportError, FileNotFoundError, OSError, ValueError, RuntimeError) as e:

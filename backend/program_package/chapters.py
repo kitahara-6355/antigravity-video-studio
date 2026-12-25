@@ -102,8 +102,10 @@ def skeleton(segments: list[dict], word: str = "", word_kind: str = "") -> list[
     spans, _ = kigou.find_spans(segs)
     if not spans:
         return out
-    ask = spans[0]["from"]
-    ai = next((i for i, s in enumerate(segs) if str(s.get("text", "")).replace("\n", "") == ask), None)
+    ask, reveal_at = spans[0]["from"], float(spans[0]["body"][1])
+    # 同じ言い回しが前にもあれば、見せる言葉にいちばん近い方（find_spans が選んだ頼み）
+    ai = next((i for i in range(len(segs) - 1, -1, -1) if float(segs[i]["start"]) < reveal_at
+               and str(segs[i].get("text", "")).replace("\n", "") == ask), None)
     if ai is None:
         return out
     ask_at = float(segs[ai]["start"])

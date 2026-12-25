@@ -474,3 +474,42 @@ def test_reply_is_appended_undone_and_expires_when_the_task_changes(tmp_path):
     assert titles([*row[:4], "あとで", "", "2027-01-06", mark]) == [[key], [], []]
     for bad in (("B-999:美麗", "済んだ"), ("B-101:だれか", "済んだ"), ("office:克洋", "済んだ"), (key, "消す"), (key, "ひとこと")):
         assert "error" in _fake_gas(tmp_path, _home_world(), "saveReply", *bad, "", 1, mark)
+
+
+class _LiveClient:
+    """今の中身と、公開中の版の中身を別々に持つ相手。"""
+    def __init__(self, head, live):
+        self.head, self.live, self.calls = head, live, []
+
+    def get_content(self, sid, version=None):
+        return self.live if version else self.head
+
+    def deployed_version(self, sid, did):
+        return 3
+
+    def put_content(self, sid, files):
+        self.calls.append("put")
+
+    def create_version(self, sid, desc):
+        self.calls.append("version")
+        return 4
+
+    def update_deployment(self, sid, did, version, desc):
+        self.calls.append(("deploy", version))
+
+
+def test_deploy_after_a_push_still_moves_the_public_version(tmp_path):
+    """先に push だけしてあると送る物は無い。それでも公開が古い版なら上げる（黙って終わらない）。"""
+    (tmp_path / "appsscript.json").write_text("{}", encoding="utf-8")
+    (tmp_path / "Code.js").write_text("new", encoding="utf-8")
+    entry = {"name": "x", "scriptId": "SID", "deploymentId": "DID", "source": str(tmp_path)}
+    now = gd.collect_files(tmp_path)
+    old = [{**f, "source": "old"} if f["name"] == "Code" else f for f in now]
+
+    client = _LiveClient(now, old)
+    assert gd.deploy(client, entry, dry_run=True, say=lambda s: None) is None and client.calls == []
+    assert gd.deploy(client, entry, say=lambda s: None) == 4
+    assert client.calls == ["version", ("deploy", 4)]
+
+    same = _LiveClient(now, now)
+    assert gd.deploy(same, entry, say=lambda s: None) is None and same.calls == []

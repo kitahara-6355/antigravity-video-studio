@@ -271,3 +271,13 @@ def test_kigou_misheard_as_techou_is_left_to_the_proofreader():
     work.entries = [e for e in pnd.entries if e.correct == "揮毫"]
     corrected, _ = work.apply_corrections("手帳に予定を書く")
     assert corrected == "手帳に予定を書く"
+
+
+def test_an_unreadable_dictionary_is_not_overwritten(tmp_path):
+    """読めなかった辞書に1語足したとき、元の中身を空の辞書で上書きしない。"""
+    path = tmp_path / "proper_nouns.json"
+    broken = '{"entries": [{"id": "pn_001", "incorrect": "a", "correct": "b", "type": "word"},]}'
+    path.write_text(broken, encoding="utf-8")
+    pnd = ProperNounDictionary(dict_path=path)
+    pnd.add_entry("初会", "初回")
+    assert path.read_text(encoding="utf-8") == broken
