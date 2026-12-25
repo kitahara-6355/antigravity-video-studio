@@ -72,6 +72,7 @@ def finish(spec: dict, out: Path, version: str, *, music_dir: str | None = None,
         bad = [f"{b['level']}: {b.get('label')} {b.get('at')}" for b in vision.check(spec, m, vision._body(spec))
                if b["level"] in vision.STOP_LEVELS]
         bad += [f"差し込み {i}" for i in ins.head_hits(items, m)]
+        bad = left_of(spec, "頭と縁", bad)
         note["checks"].append({"id": "heads", "label": heads_label, "ok": not bad, "detail": bad})
     else:
         note["checks"].append({"id": "heads", "label": heads_label, "ok": False,
@@ -166,6 +167,12 @@ def patches_of(spec: dict, final: Path, out: Path, note: dict) -> Path:
     return final
 
 
+def left_of(spec: dict, check: str, found: list[str]) -> list[str]:
+    """回の指定の rules_ok に、直さない理由を1つずつ書いた警告を除く（kai の点検と同じ書き方）。"""
+    ok = [e for e in spec.get("rules_ok") or [] if e.get("check") == check and e.get("has") and e.get("why")]
+    return [d for d in found if not any(e["has"] in d for e in ok)]
+
+
 def kigou_check(spec: dict) -> dict:
     """揮毫の門（S20）: 揮毫の途中のカットと短い声の字幕。指定の lock の字幕で見る。"""
     from backend.program_package import kigou
@@ -175,6 +182,7 @@ def kigou_check(spec: dict) -> dict:
         return {"id": "kigou", "label": label, "ok": False, "detail": "固定（lock）が無いので確かめていない"}
     r = kigou.check(json.loads(lock.read_text(encoding="utf-8")), spec.get("kigou_spans"))
     detail = [n["why"] for n in r["ng"]] + [f"分からない: {u.get('why', u)}" for u in r["unsure"]]
+    detail = left_of(spec, "揮毫", detail)
     return {"id": "kigou", "label": label, "ok": not detail, "detail": detail or f"揮毫 {len(r['spans'])} か所"}
 
 
@@ -192,8 +200,21 @@ def sync_check(spec: dict) -> dict:
     except (subprocess.CalledProcessError, FileNotFoundError) as e:
         return {"id": "sync", "label": label, "ok": False, "detail": f"本編の音を読めない（{e}）"}
     measured = [x for x in r["rows"] if x["measured"]]
+    if not measured:  # 話しっぱなしの対談は声の有無では測れない（第1回・第2回とも）。字幕の出だしと声の立ち上がりで測る
+        return {"id": "sync", "label": label, **_sync_by_onset(spec["source"], json.loads(lock.read_text(encoding="utf-8")))}
     return {"id": "sync", "label": label, "ok": r["ok"],
-            "detail": r["detail"] or (f"{len(measured)} か所で 0.4 秒以内" if measured else "測れる所が無かった（静か・字幕が少ない）")}
+            "detail": r["detail"] or f"{len(measured)} か所で 0.4 秒以内"}
+
+
+def _sync_by_onset(source: str | Path, lock: dict) -> dict:
+    """字幕の出だしと声の立ち上がりで測ったずれ。測れなければ合格にしない（確かめていない版を通さない）。"""
+    from backend.program_package import compare, qc_rules
+    m = qc_rules.Material(lock=lock, audio=compare.pcm(source))
+    lags = [g for _, g in qc_rules.onset_lags(m) if g is not None]
+    bad = qc_rules.caption_sync(m)
+    if not lags:
+        return {"ok": False, "detail": "字幕と声のずれを測れる所が無い（人が頭・真ん中・終わりを聞いて確かめる）"}
+    return {"ok": not bad, "detail": bad or f"字幕の出だしで {len(lags)} か所を測り、最大 {max(map(abs, lags)):.1f} 秒"}
 
 
 def shikishi_place(spec: dict) -> tuple[dict, dict] | None:

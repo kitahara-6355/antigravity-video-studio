@@ -324,6 +324,24 @@ def captions_sha(captions: list[dict]) -> str:
     return hashlib.sha256(json.dumps(captions, ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:16]
 
 
+def captions_same_times(lock: dict, base: str) -> bool:
+    """案を出したときの字幕と、時刻が同じか。後の字だけの直し（edit_lock amend）は、直す前に戻して比べる。
+
+    amend は区間も字幕の時刻も変えない。第1回は承認の後に字を 38 か所直しただけで、承認済みの小窓を入れられず
+    止まった（2026-12-23 の再現）。"""
+    caps = [dict(s) for s in lock["segments"]]
+    if captions_sha(caps) == base:
+        return True
+    for am in reversed(lock.get("amendments") or []):
+        for f in reversed(am["fixes"]):
+            if caps[f["segment"]]["text"] != f["after"]:
+                return False
+            caps[f["segment"]]["text"] = f["before"]
+        if captions_sha(caps) == base:
+            return True
+    return False
+
+
 def conflicts(items: list[dict], spec: dict) -> list[str]:
     """承認した案のうち、今の飾り（章の見出し・テロップ・名前のポップ）と時刻が重なる物。"""
     if not spec.get("package"):
@@ -345,8 +363,7 @@ def ready(plan: dict, spec: dict, people: list[str] | None = None) -> list[dict]
     if plan.get("base"):
         if not (lock and lock.exists()):
             raise InsertError("字幕（spec の lock）が見つからないので、案を出したときと同じ字幕か確かめられません")
-        now = captions_sha(json.loads(lock.read_text(encoding="utf-8"))["segments"])
-        if now != plan["base"]["captions"]:
+        if not captions_same_times(json.loads(lock.read_text(encoding="utf-8")), plan["base"]["captions"]):
             raise InsertError("案を出したときと字幕（完成版）が違います。時刻がずれるので propose からやり直す")
     return items
 

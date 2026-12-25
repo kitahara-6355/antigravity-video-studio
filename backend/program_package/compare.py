@@ -23,6 +23,7 @@ import argparse
 import json
 import subprocess
 import sys
+from datetime import datetime
 from pathlib import Path
 
 import numpy as np
@@ -145,6 +146,56 @@ def check(m: dict, ref: dict, tol: dict | None = None) -> list[dict]:
             abs(x["song_at"] - r["song_at"]) <= t["song_at"])
         row(f"{part}_level", f"{name} の曲と本編の声の差（dB）", x["minus_voice_db"], r["minus_voice_db"],
             abs(x["minus_voice_db"] - r["minus_voice_db"]) <= t["level_db"])
+    return rows
+
+
+THUMB_SIZE = (1280, 720)
+THUMB_MAX_BYTES = 2 * 1024 * 1024   # YouTube の API が受け付ける大きさ
+WEEKDAYS = "月火水木金土日"
+
+
+def release(title: str, publish_at: datetime, thumb: Path | None, spec: dict, program: dict,
+            others: dict[str, str] | None = None) -> list[dict]:
+    """公開前の点検: タイトル・公開日・サムネを、回の指定と番組の決まりに照らす。行の形は ``check`` と同じ。
+
+    publish_at は日本時間。others は {ほかの回: タイトル}（使い回しを見つける）。"""
+    from backend.program_package import description
+    rows = []
+
+    def row(id_, label, value, want, ok):
+        rows.append({"id": id_, "label": label, "value": value, "ref": want, "ok": bool(ok)})
+
+    def flat(x):
+        return "".join(str(x or "").split())
+
+    guest = next((p.get("name") for p in (spec.get("name_pops") or [])[1:]), "") or (spec.get("title") or {}).get("guest")
+    row("title_guest", "タイトルのゲストの名前", title, guest, flat(guest) and flat(guest) in flat(title))
+    suffix = (program.get("description") or {}).get("title_suffix", "").format(n=description.episode_number(spec))
+    row("title_number", "タイトルの回の番号", title, suffix, suffix in title)
+    same = [k for k, v in (others or {}).items() if flat(v) == flat(title)]
+    row("title_new", "タイトルがほかの回と同じでない", "・".join(same) or "同じ物は無い", "同じ物は無い", not same)
+
+    planned = (spec.get("ending") or {}).get("publish_date")
+    row("date", "公開日（ED の締切の元の日と同じか）", publish_at.date().isoformat(), planned,
+        planned == publish_at.date().isoformat())
+    rule = program.get("release")
+    if rule:
+        row("date_rule", "公開の曜日と時刻", f"{WEEKDAYS[publish_at.weekday()]}曜 {publish_at:%H:%M}",
+            f"{WEEKDAYS[rule['weekday']]}曜 {rule['time']}",
+            (publish_at.weekday(), f"{publish_at:%H:%M}") == (rule["weekday"], rule["time"]))
+
+    if thumb is None:
+        row("thumb", "サムネ", "無し", "1枚", False)
+        return rows
+    from PIL import Image, UnidentifiedImageError
+    try:
+        with Image.open(thumb) as im:
+            size = im.size
+    except UnidentifiedImageError:
+        size = None
+    row("thumb_size", "サムネの大きさ", "x".join(map(str, size)) if size else "開けない", "1280x720", size == THUMB_SIZE)
+    mb = thumb.stat().st_size / 1024 / 1024
+    row("thumb_bytes", "サムネの重さ", f"{mb:.1f} MB", "2 MB まで", thumb.stat().st_size <= THUMB_MAX_BYTES)
     return rows
 
 

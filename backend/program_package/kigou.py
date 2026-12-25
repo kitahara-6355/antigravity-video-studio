@@ -91,6 +91,8 @@ def find_spans(segments: list[dict], grace: float = GRACE_SEC) -> tuple[list[dic
     if asked is not None:
         unsure.append({"at": float(asked["end"]),
                        "why": f"揮毫の頼み「{str(asked['text']).replace(chr(10), '')}」の後に、見せる言葉が見つからない"})
+    if spans:  # 揮毫の場面が見つかっていれば、その前の「書いてください」は昔話（第1回の広告の撮影の話）
+        unsure = [u for u in unsure if u["at"] > spans[-1]["body"][1]]
     return spans, unsure
 
 

@@ -1,0 +1,84 @@
+{
+ "id": "talk_pop",
+ "order": 3,
+ "name": "にぎやかトーク",
+ "line": "近況や質問に明るく答える",
+ "like": "商品紹介や日常の人気動画",
+ "legacy": "hikakin_vlog",
+ "status": "使える",
+ "shape": "横",
+ "length": "5〜10分",
+ "shoot": [
+  {
+   "icon": "😊",
+   "text": "正面で明るく"
+  },
+  {
+   "icon": "📦",
+   "text": "見せる物を手に"
+  },
+  {
+   "icon": "❓",
+   "text": "質問を3つ"
+  }
+ ],
+ "engine": "template",
+ "pace": {
+  "head": 0.08,
+  "tail": 0.12,
+  "pause_max": 0.2
+ },
+ "hand": {
+  "speed": 2.5,
+  "seconds": 3.2,
+  "mode": "even",
+  "cuts": 2
+ },
+ "zoom": {
+  "punch": [
+   1.0,
+   1.28,
+   1.12
+  ]
+ },
+ "join": {
+  "kind": "cut"
+ },
+ "grade": "eq=contrast=1.04:saturation=1.16:brightness=0.03,colorbalance=rm=0.03",
+ "caption": {
+  "font": "gothic",
+  "size": 82,
+  "fill": "#FFFFFF",
+  "outline": [
+   "#F0592B",
+   11,
+   "#FFFFFF",
+   19
+  ],
+  "shadow": 0.35,
+  "y": 0.86,
+  "chars": 15,
+  "strong": "color",
+  "strong_fill": "#FFE94A",
+  "strong_scale": 1.3,
+  "anim": "pop"
+ },
+ "side": {
+  "kind": "tag",
+  "font": "gothic",
+  "size": 46,
+  "fill": "#FFFFFF",
+  "bg": "#F0592B",
+  "x": 0.025,
+  "y": 0.045
+ },
+ "audio": {
+  "lufs": -15,
+  "bgm": "colorful_na_seikatsu",
+  "bgm_db": -15,
+  "duck_db": -6,
+  "sfx": [
+   "pop"
+  ]
+ }
+}
