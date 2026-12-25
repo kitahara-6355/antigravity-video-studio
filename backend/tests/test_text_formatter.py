@@ -119,6 +119,18 @@ def test_the_words_kept_whole_are_proper_nouns_and_review_glossary_terms(monkeyp
 
 
 @needs_budoux
+def test_ink_words_in_the_dictionary_are_not_split_across_lines():
+    """書道・墨の用語（辞書の term）は、字幕の切れ目で割らない。置き換えにも使わない（正と誤が同じ）。"""
+    from proper_noun_dict import ProperNounDictionary
+
+    entries = {e["correct"]: e for e in ProperNounDictionary().get_all_entries()}
+    for word in ("松煙墨", "彩煙墨", "採煙", "固形墨", "木型", "型入れ", "灰乾燥"):
+        assert entries[word]["incorrect"] == word and entries[word]["type"] == "term"
+        for text in (f"今日は初めて{word}を見せてもらいました", f"これが昔からの{word}なんですけど面白いですね"):
+            assert any(word in line for cap in tf.split_into_captions(text, 12, 2) for line in cap.split("\n"))
+
+
+@needs_budoux
 def test_every_caption_fits_two_lines_of_max_chars():
     text = ("では、記念すべき第1回目のゲストは、日本デザイン書道作家協会理事長で、"
             "デザイン書道の第一人者久木田博信先生です。")
