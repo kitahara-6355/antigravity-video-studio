@@ -623,3 +623,49 @@ def test_edit_template_split_talk_has_no_click(tmp_path):
     x = tr.sound({"audio": {}}, {"material": str(tone)}, _rows(), None)[:, 0]
     step = np.abs(np.diff(x))
     assert step[23500:24500].max() < step[10000:20000].max() * 1.1 and abs(x[0]) < 1e-3
+
+
+def test_edit_template_split_talk_keeps_the_picture_on_the_voice():
+    from backend.program_package import edit_templates as et
+    d = _draft(items=[{"kind": "talk", "start": 1.013, "end": 21.02, "text": "長い話"}])
+    rows = [s for s in et.shots(et.load("challenge_fast"), d, 30.0) if s.kind == "talk"]
+    assert len(rows) > 5
+    for s in rows:                                              # 絵の時刻と、通しで流れる声の時刻が同じ
+        assert abs((s.start - rows[0].start) - (s.at - rows[0].at) / et.FPS) < 1e-6
+
+
+def test_edit_template_points_warn_when_they_are_never_said():
+    from backend.program_package import edit_templates as et
+    t = et.load("short_item")
+    assert et.cautions(t, _draft(points=["生まれつき"])) == []
+    assert "毎日使える" in et.cautions(t, _draft(points=["毎日使える"]))[0]
+    with pytest.raises(et.TemplateError, match="4つまで"):
+        et.cautions(t, _draft(points=list("あいうえお")))
+
+
+def test_hand_steps_keep_the_given_names_even_when_fewer_strokes_are_seen():
+    from backend.program_package import hand_steps as hs
+    names = ["一", "二", "三", "四", "五"]
+    steps = hs.label(_writing(), 0.0, names=names)[0]["steps"]
+    assert [s["text"] for s in steps] == names
+    assert all(a["at"] < b["at"] for a, b in zip(steps, steps[1:]))
+
+
+def test_edit_template_label_moves_below_a_two_line_title():
+    from backend.program_package import edit_templates as et, template_render as tr
+    seen = []
+
+    class Pen:
+        h = 1920
+
+        def __getattr__(self, name):
+            return lambda *a: seen.append(a[1]["y"]) if name == "tag" else None
+    d = _draft()
+    d["items"][0]["label"] = "店内"
+    t = et.load("short_shop")
+    for title in ("短い題", "とても長いお店の名前をここに"):
+        d["title"] = title
+        with pytest.MonkeyPatch.context() as m:
+            m.setattr(tr.look, "Canvas", lambda shape: Pen())
+            tr.overlays(t, d, et.shots(t, d, 30.0), 0)
+    assert seen[0] == t["label"]["y"] and seen[1] > seen[0] + 0.05

@@ -40,6 +40,7 @@ DIR = Path(__file__).resolve().parents[1] / "config" / "edit_templates"
 FPS = 30
 LEAST = 0.3        # これより短い切れ端は作らない（秒）
 ICONS_MAX = 3
+POINTS_MAX = 4        # よい所の一覧に並べられる数
 # 画面（ポータル）に出す項目の長さ。gws-apps ops-console/README.md「編集テンプレートの受け渡し」と同じ
 LIMITS = {"name": 12, "line": 20}
 SHOOT_CHARS = 7        # 8字からスマホで2行に折れる
@@ -293,8 +294,10 @@ def shots(template: dict, draft: dict, length: float | None = None) -> list[Shot
         if length:
             b = min(b, length)
         parts = max(1, round((b - a) / every)) if every else 1
+        whole = _frames(b - a)                               # 分ける所はコマで決める（声と口がずれないように）
+        edges = [round(whole * k / parts) for k in range(parts + 1)]
         for k in range(parts):
-            s, e = a + (b - a) * k / parts, a + (b - a) * (k + 1) / parts
+            s, e = a + edges[k] / FPS, a + edges[k + 1] / FPS if k < parts - 1 else b
             add("talk", s, e, text=item["text"], strong=strong_of(item), focus=focus, label=item.get("label", ""),
                 first=k == 0, last=k == parts - 1)
     close = template.get("close")
@@ -302,6 +305,17 @@ def shots(template: dict, draft: dict, length: float | None = None) -> list[Shot
         b = min(float(use[-1]["end"]), length or float(use[-1]["end"]))
         add("close", b - 0.1, b, 0.1 / close["seconds"], text=title, focus=tuple(use[-1].get("focus") or (0.5, 0.5)))
     return out
+
+
+def cautions(template: dict, draft: dict) -> list[str]:
+    """書き出す前に知らせること。よい所の一覧で、話に出てこない（印の付かない）物。"""
+    names = draft.get("points") or []
+    if (template.get("side") or {}).get("kind") != "points":
+        return []
+    if len(names) > POINTS_MAX:
+        raise TemplateError(f"よい所（points）は{POINTS_MAX}つまでです（今は{len(names)}）")
+    said = "".join(s.text for s in shots(template, draft) if s.kind == "talk" and s.first)
+    return [f"「{n}」は字幕に同じ言葉が無いので、印が付きません" for n in names if n not in said]
 
 
 def total(rows: list[Shot]) -> float:
@@ -393,6 +407,8 @@ def main(argv: list[str] | None = None) -> int:
             if t.get("engine") != "template":
                 raise TemplateError(f"「{t['name']}」は対談の道具で作ります: "
                                     f"python -m backend.program_package.kai init --program {t.get('program')}")
+            for note in cautions(t, _read(a.draft)):
+                print(f"注意: {note}", file=sys.stderr)
             if a.cmd == "sheet":
                 tr.sheet(t, _read(a.draft), a.out)
             else:

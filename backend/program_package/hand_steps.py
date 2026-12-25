@@ -46,11 +46,11 @@ class Take:
 def ink_times(rgb: np.ndarray) -> np.ndarray:
     """コマごとの、新しく書かれた画素の数。rgb は (コマ, 縦, 横, 3)。"""
     n = len(rgb)
-    x = rgb.astype(np.int16)
-    light, spread = x.mean(axis=3), x.max(axis=3) - x.min(axis=3)
-    paper = (light > 120) & (spread < 40)            # 肌は色が付いているので紙と分かる
-    ink = np.median(light[-5:] < 70, axis=0) > 0.5
-    last = np.where(paper.any(axis=0), n - 1 - np.argmax(paper[::-1], axis=0), -1)
+    last = np.full(rgb.shape[1:3], -1)
+    for i, x in enumerate(rgb):                      # 長い場面でもメモリを使いすぎないよう、1コマずつ見る
+        paper = (x.mean(axis=2) > 120) & (np.ptp(x, axis=2) < 40)      # 肌は色が付いているので紙と分かる
+        last[paper] = i
+    ink = np.median(rgb[-5:].mean(axis=3) < 70, axis=0) > 0.5
     # 終わりの5コマで初めて暗くなった所は、線ではなく筆や影
     seen = last[ink & (last >= 0) & (last < n - 5)]
     return np.bincount(seen, minlength=n)
@@ -111,7 +111,7 @@ def borders(hist: np.ndarray, lengths: list[float] | None = None) -> tuple[list[
 
 
 def cuts_of(rgb: np.ndarray) -> list[int]:
-    small = rgb[:, ::6, ::6].astype(np.int16).mean(axis=3)
+    small = rgb[:, ::6, ::6].mean(axis=3)
     jump = np.abs(np.diff(small, axis=0)).mean(axis=(1, 2))
     return [int(i) + 1 for i in np.flatnonzero(jump > CUT)]
 
@@ -250,7 +250,10 @@ def label(rgb: np.ndarray, start: float, title: str = "", names: list[str] | Non
         labels = names if names and len(names) == len(parts) else [name_of(kinds[a:b], a + 1) for a, b in parts]
         steps = [{"at": marks[a], "text": t} for (a, _), t in zip(parts, labels)]
     else:                                             # 筆順が分からない・合わないとき。画の番号は書かない
-        plain = takes(rgb, start)[at].times
+        plain = takes(rgb, start)[at].times or [found[at].start, found[at].end]
+        if names and len(names) > len(plain) - 1:     # 測れた間より名前が多いときは、等分で付ける
+            each = (plain[-1] - plain[0]) / len(names)
+            plain = [round(plain[0] + each * k, 2) for k in range(len(names) + 1)]
         size = min(len(names) if names else len(PLAIN), max(1, len(plain) - 1))
         labels = names if names and len(names) == size else [PLAIN[0], *PLAIN[1:][1 - size:]][:size]
         steps = [{"at": plain[(len(plain) - 1) * k // size], "text": t} for k, t in enumerate(labels)]

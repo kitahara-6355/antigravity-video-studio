@@ -69,7 +69,10 @@ def overlays(t: dict, draft: dict, rows: list[Shot], i: int) -> list[Overlay]:
         return out + [(draw.close(head, lines, t["close"]), 0, n, True)]
     out += _side(draw, t, side, draft, rows, i, title)
     if s.label and t.get("label"):
-        out.append((draw.tag(s.label, t["label"]), 0, n, False))
+        more = 0.0                               # 題が2行のときは、その分だけ札を下げる
+        if side.get("kind") == "plate" and title:
+            more = (len(look.wrap(title, int(side.get("chars", 10)))) - 1) * side["size"] * 1.62 / draw.h
+        out.append((draw.tag(s.label, {**t["label"], "y": t["label"]["y"] + more}), 0, n, False))
     if s.kind == "hook":
         y = float(t["hook"].get("y", 0.5))
         big = draw.big(s.text, {**t["hook"], "outline": cap.get("outline")}, y)
