@@ -294,7 +294,7 @@ def test_health_check_deep_all_ok(monkeypatch):
 
     mock_template = MagicMock()
     mock_template.template_config.is_active = True
-    mock_template.template_config.active_id = "test_template_001"
+    mock_template.template_config.template_id = "test_template_001"
 
     modules_patch = {
         "video_editor_engine": mock_video_editor_module,

@@ -318,3 +318,11 @@ def test_monthly_cli(tmp_path, capsys):
                        "--episodes", str(tmp_path / "eps.json")])
     assert rc == 0 and "人 2 人" in capsys.readouterr().out
     assert monthly.main(["report", str(root), "--month", "12月", "--out", str(tmp_path / "out")]) == 1
+
+
+def test_a_voice_in_the_first_morning_belongs_to_the_new_month():
+    """選ぶ画面の記録は UTC。日本時間 1/1 の朝1時の声を 12 月に数えない。"""
+    assert monthly._month_of("2026-12-31T16:00:00.000Z") == "2027-01"
+    assert monthly._month_of("2026-12-31T14:59:00.000Z") == "2026-12"
+    assert monthly._month_of("2026-12-31T23:00:00+09:00") == "2026-12"
+    assert monthly._month_of("2026-12-31") == "2026-12"

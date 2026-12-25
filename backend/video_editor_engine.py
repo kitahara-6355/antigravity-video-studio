@@ -30,6 +30,11 @@ except ImportError:
 logger = logging.getLogger(__name__)
 
 
+def _escape_drawtext(text: str) -> str:
+    """drawtext の text='…' に入れる字を逃がす（「:」や「'」でフィルターが壊れ、テロップが丸ごと落ちるのを防ぐ）。"""
+    return text.replace("\\", "\\\\").replace(":", "\\:").replace("'", "'\\\\\\''")
+
+
 class TransitionType(Enum):
     """トランジションタイプ"""
     CUT = "cut"
@@ -217,7 +222,8 @@ class FFmpegEditor:
             )
             
             if result.returncode == 0:
-                return True, result.stdout
+                # 映像を書かない検出（silencedetect など）の結果は stderr に出る
+                return True, result.stdout or result.stderr
             else:
                 return False, result.stderr
                 
@@ -384,7 +390,7 @@ class FFmpegEditor:
         
         # drawtext フィルター
         filter_str = (
-            f"drawtext=text='{text}':"
+            f"drawtext=text='{_escape_drawtext(text)}':expansion=none:"
             f"fontsize={font_size}:"
             f"fontcolor={font_color}:"
             f"box=1:boxcolor={bg_color}:"
@@ -431,14 +437,14 @@ class FFmpegEditor:
             font_size = 40
         
         for t in telops:
-            text = t.get("text", "").replace("'", "\\'")
+            text = _escape_drawtext(t.get("text", ""))
             start = t.get("start", 0)
             end = t.get("end", start + 5)
             position = t.get("position", "bottom")
             pos = self._get_drawtext_position(position)
             
             filters.append(
-                f"drawtext=text='{text}':"
+                f"drawtext=text='{text}':expansion=none:"
                 f"fontsize={font_size}:fontcolor=white:"
                 f"box=1:boxcolor=black@0.5:"
                 f"{pos}:"
@@ -658,7 +664,8 @@ class VideoEditorEngine:
             logger.error("Silence detection failed")
             return None
         
-        silence_starts = [float(t) for t in re.findall(r'silence_start: ([\d.]+)', output)]
+        # 頭から無音だと負の始まり（-0.0013 など）が出る。読み飛ばすと終わりとの組がずれる
+        silence_starts = [max(0.0, float(t)) for t in re.findall(r'silence_start: (-?[\d.]+)', output)]
         silence_ends = [float(t) for t in re.findall(r'silence_end: ([\d.]+)', output)]
         return silence_starts, silence_ends
 

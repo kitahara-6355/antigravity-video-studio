@@ -30,6 +30,7 @@ from __future__ import annotations
 import argparse
 import glob
 import json
+import mimetypes
 import re
 import sys
 from dataclasses import asdict, dataclass, field
@@ -104,7 +105,8 @@ class Item:
 
 # ---------------------------------------------------------------- 文面を読む
 
-_SECTION = re.compile(r"^■\s*(.+?)\s*$", re.M)
+# 決まった3つだけを見出しとみなす。説明の中の「■ お知らせ」などで説明を途中で切らない
+_SECTION = re.compile(r"^■\s*(タイトル|説明|タグ)\s*$", re.M)
 
 
 def parse_main_paste(text: str) -> tuple[str, str, list[str]]:
@@ -204,9 +206,15 @@ def build_plan(folder: Path, *, main_at: datetime, deadline: date, main: str | N
     return items
 
 
-def validate(items: Sequence[Item], folder: Path, *, now: datetime | None = None) -> list[str]:
-    """上げる前に止める理由の一覧（空なら OK）。"""
+def validate(items: Sequence[Item], folder: Path, *, now: datetime | None = None,
+             log: Mapping[str, Any] | None = None) -> list[str]:
+    """上げる前に止める理由の一覧（空なら OK）。
+
+    log で上げ済みと分かる物は、もう上げないので公開日時の過去では止めない
+    （本編の公開の後にショートを足して run し直す）。
+    """
     now = now or datetime.now(timezone.utc)
+    log = log or {}
     errors = []
     for it in items:
         name = f"{it.file}"
@@ -221,7 +229,8 @@ def validate(items: Sequence[Item], folder: Path, *, now: datetime | None = None
                 errors.append(f"{name}: {label}に < か > があります（YouTube が受け付けない）")
         if len(",".join(it.tags)) > TAGS_MAX_CHARS:
             errors.append(f"{name}: タグが {TAGS_MAX_CHARS} 字を越えています")
-        if datetime.fromisoformat(it.publish_at) <= now:
+        done = log.get(it.file, {}).get("video_id")
+        if not done and datetime.fromisoformat(it.publish_at) <= now:
             errors.append(f"{name}: 公開日時 {it.publish_at} が過去です")
         if it.thumbnail and not (folder / it.thumbnail).exists():
             errors.append(f"{name}: サムネ {it.thumbnail} がありません")
@@ -315,7 +324,10 @@ def find_playlist(yt: Any, title: str) -> str:
 def execute(items: Sequence[Item], folder: Path, yt: Any, *,
             media: Callable[[Path, str], Any] = _media,
             say: Callable[[str], None] = print) -> dict[str, Any]:
-    """上げる。上げ済み（記録にある）ファイルは飛ばす。1本ごとに記録を書く。"""
+    """上げる。上げ済み（記録にある）ファイルは飛ばす。1本ごとに記録を書く。
+
+    再生リストとサムネの前で落ちた物は、次の run で残りだけ入れる（動画は上げ直さない）。
+    """
     log = load_log(folder)
     playlist_ids: dict[str, str] = {}
     main_url = None
@@ -328,6 +340,9 @@ def execute(items: Sequence[Item], folder: Path, yt: Any, *,
             say(f"飛ばす（上げ済み）: {it.file} → {entry['video_id']}")
             if it.kind == "main":
                 main_url = f"https://youtu.be/{entry['video_id']}"
+            if entry.get("todo"):
+                _finish_item(it, entry, folder, yt, playlist_ids, media=media, say=say,
+                             save=lambda: save_log(folder, log))
             continue
         if it.kind == "short" and any(ph in it.description for ph in MAIN_URL_PLACEHOLDERS):
             raise PublishError(f"{it.file}: 本編の URL が埋まりません（本編を先に上げてください）")
@@ -336,29 +351,46 @@ def execute(items: Sequence[Item], folder: Path, yt: Any, *,
                                  media_body=media(folder / it.file, "video/*"))
         video_id = _resumable(req)["id"]
         entry = {"video_id": video_id, "title": it.title, "publish_at": it.publish_at,
-                 "uploaded_at": datetime.now(JST).isoformat(), "kind": it.kind}
+                 "uploaded_at": datetime.now(JST).isoformat(), "kind": it.kind,
+                 "todo": [k for k, v in (("playlist", it.playlist), ("thumbnail", it.thumbnail)) if v]}
         log[it.file] = entry
         save_log(folder, log)
         if it.kind == "main":
             main_url = f"https://youtu.be/{video_id}"
-        if it.playlist:
-            pid = playlist_ids.get(it.playlist) or find_playlist(yt, it.playlist)
-            playlist_ids[it.playlist] = pid
-            yt.playlistItems().insert(part="snippet", body={"snippet": {
-                "playlistId": pid, "resourceId": {"kind": "youtube#video", "videoId": video_id}}}).execute()
-            entry["playlist_id"] = pid
-        if it.thumbnail:
-            # 電話確認前のチャンネルは 403（2026-12-10 にゃーさんで実測）。本編は上がっているので
-            # 止めずにショートまで上げ切り、サムネは手作業の一覧に回す
-            try:
-                yt.thumbnails().set(videoId=video_id,
-                                    media_body=media(folder / it.thumbnail, "image/png")).execute()
-                entry["thumbnail"] = it.thumbnail
-            except Exception as e:  # noqa: BLE001 — HttpError を含む。理由は記録に残す
-                entry["thumbnail_error"] = str(e)[:300]
-                say(f"サムネが入りませんでした（手作業に回します）: {it.thumbnail}")
-        save_log(folder, log)
+        _finish_item(it, entry, folder, yt, playlist_ids, media=media, say=say,
+                     save=lambda: save_log(folder, log))
     return log
+
+
+def _finish_item(it: Item, entry: dict[str, Any], folder: Path, yt: Any, playlist_ids: dict[str, str], *,
+                 media: Callable[[Path, str], Any], say: Callable[[str], None],
+                 save: Callable[[], None]) -> None:
+    """上げた動画に再生リストとサムネを入れる。entry["todo"] に残っている分だけ行い、1つ済むたびに記録する。"""
+    video_id = entry["video_id"]
+    if "playlist" in entry["todo"] and it.playlist:
+        pid = playlist_ids.get(it.playlist) or find_playlist(yt, it.playlist)
+        playlist_ids[it.playlist] = pid
+        yt.playlistItems().insert(part="snippet", body={"snippet": {
+            "playlistId": pid, "resourceId": {"kind": "youtube#video", "videoId": video_id}}}).execute()
+        entry["playlist_id"] = pid
+        entry["todo"].remove("playlist")
+        save()
+    if "thumbnail" in entry["todo"] and it.thumbnail:
+        # 電話確認前のチャンネルは 403（2026-12-10 にゃーさんで実測）。本編は上がっているので
+        # 止めずにショートまで上げ切り、サムネは手作業の一覧に回す
+        try:
+            mimetype = mimetypes.guess_type(it.thumbnail)[0] or "image/png"
+            yt.thumbnails().set(videoId=video_id,
+                                media_body=media(folder / it.thumbnail, mimetype)).execute()
+            entry["thumbnail"] = it.thumbnail
+        except Exception as e:  # noqa: BLE001 — HttpError を含む。理由は記録に残す
+            entry["thumbnail_error"] = str(e)[:300]
+            say(f"サムネが入りませんでした（手作業に回します）: {it.thumbnail}")
+        entry["todo"].remove("thumbnail")
+        save()
+    if not entry["todo"]:
+        del entry["todo"]
+        save()
 
 
 def manual_steps(items: Sequence[Item], log: Mapping[str, Any]) -> str:
@@ -418,8 +450,14 @@ def main(argv: list[str] | None = None) -> int:
     items = build_plan(args.folder, main_at=main_at, deadline=date.fromisoformat(args.deadline),
                        main=args.main, thumb=args.thumb, playlist=args.playlist,
                        short_hour=args.short_hour)
-    print(render_plan(items, load_log(args.folder)))
-    errors = validate(items, args.folder)
+    log = load_log(args.folder)
+    print(render_plan(items, log))
+    unused = [] if args.thumb else sorted(p.name for p in args.folder.glob("サムネ*")
+                                          if p.suffix.lower() in (".png", ".jpg", ".jpeg"))
+    if unused:
+        print(f"\n注意: 本編のサムネを入れません。フォルダに {'、'.join(unused)} があります"
+              f"（入れるなら --thumb {unused[0]}）")
+    errors = validate(items, args.folder, log=log)
     if errors:
         print("\n上げる前に止めます:\n" + "\n".join(f"- {e}" for e in errors), file=sys.stderr)
         return 2

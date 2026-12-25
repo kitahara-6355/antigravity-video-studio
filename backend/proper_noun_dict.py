@@ -63,6 +63,7 @@ class ProperNounDictionary:
         self.pending: List[PendingConfirmation] = []
         self.auto_learn = True
         self.learning_threshold = 3
+        self._unreadable = False  # ファイルはあるのに読めなかった（保存すると中身を消してしまう）
         self._load()
     
     def _load(self):
@@ -85,18 +86,24 @@ class ProperNounDictionary:
             except json.JSONDecodeError as e:
                 logger.error(f"辞書JSONパースエラー (破損したJSON): {e}")
                 self.entries = []
+                self._unreadable = True
             except (TypeError, KeyError, ValueError, AttributeError) as e:
                 logger.error(f"辞書データ構造エラー (スキーマ不一致): {e}")
                 self.entries = []
+                self._unreadable = True
             except OSError as e:
                 logger.error(f"辞書ファイルアクセスエラー: {e}")
                 self.entries = []
+                self._unreadable = True
         else:
             logger.info("固有名詞辞書が存在しません。新規作成します。")
             self._save()
     
     def _save(self):
         """辞書を保存"""
+        if self._unreadable:
+            logger.error(f"辞書を読めなかったので保存しません（元の中身を空で上書きしないため）: {self.dict_path}")
+            return
         data = {
             "version": "1.0",
             "description": "固有名詞辞書 - 音声認識の誤変換を自動修正",

@@ -271,8 +271,12 @@ def fetch_videos(service: Any, files: list[dict[str, Any]], dest_dir: str | Path
     dest_dir = Path(dest_dir)
     dest_dir.mkdir(parents=True, exist_ok=True)
     plan = []
+    seen: dict[str, Any] = {}
     for f in files:
         name = Path(str(f.get("name") or f["id"])).name
+        if seen.setdefault(name, f) is not f:  # 後の物で上書きすると、1本が黙って消える
+            raise FetchError(f"Drive に「{name}」という名前の動画が2つ以上あります。"
+                             "どちらかの名前を変えてください。1本も落としていません")
         expected = int(f.get("size") or 0)
         dest = dest_dir / name
         plan.append((f, name, expected, dest, dest.is_file() and dest.stat().st_size == expected))

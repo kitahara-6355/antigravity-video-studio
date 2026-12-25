@@ -408,3 +408,12 @@ def test_main_passes_the_folder_name(monkeypatch):
     raw_source.main(["--list", "--folder", "撮影生データ"])
 
     assert seen["f"] == "撮影生データ"
+
+
+def test_two_videos_with_the_same_name_stop_before_any_download(tmp_path):
+    """同じ名前が2つあると、後の物が前の物を上書きして1本消える。落とす前に止める。"""
+    files = [{"id": "i1", "name": "a.mp4", "size": "3"}, {"id": "i2", "name": "a.mp4", "size": "4"}]
+    got = []
+    with pytest.raises(raw_source.FetchError, match="2つ以上"):
+        raw_source.fetch_videos(MagicMock(), files, tmp_path, download=lambda *a: got.append(a))
+    assert got == []

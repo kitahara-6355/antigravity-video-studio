@@ -793,13 +793,11 @@ class Runner:
 
     def step_fetch(self, step: dict) -> dict:
         from backend import raw_source
-        from backend.services.google_oauth import read_token_info
 
         folder_id = os.environ.get(raw_source.FOLDER_ENV, "")
         if not folder_id:
             raise JobError(f"{raw_source.FOLDER_ENV} が未設定です")
-        info, _, _ = read_token_info()
-        raw_source.check_read_only(info)
+        raw_source._checked_token()  # 公式の CLI を通すときの鍵もここで見分ける
         service = raw_source._build_drive()
         folder = (self.job.get("raw") or {}).get("folder")
         source = raw_source.find_folder(service, folder_id, folder) if folder else folder_id
@@ -834,7 +832,8 @@ class Runner:
             used = [p["name"] for p in saved.get("parts") or []]
             gone = [d["name"] for d in saved.get("dropped") or []]
             if (sorted(used + gone) == sorted(listed) and [n for n in listed if n in used] == used
-                    and saved.get("size") == self.material.stat().st_size):
+                    and saved.get("size") == self.material.stat().st_size
+                    and not (gone and self.job["raw"].get("keep_all"))):  # 除いてつないだ物は使わない
                 manifest = saved  # 前の通しでつないだ物（同じ並び・同じ大きさ）
         if manifest is None:
             # 同じ中身の本（録画の mkv と、それを mp4 にした物など）を除いてからつなぐ（2026-12-18〜）

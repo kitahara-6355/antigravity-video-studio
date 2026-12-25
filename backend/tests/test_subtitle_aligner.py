@@ -998,8 +998,8 @@ def test_読み手は音と聞き取りを渡し_直した行だけを当てる(
 
 
 def test_読み手は混んでいれば別のモデルに替え_だめなら案のまま残す(tmp_path):
-    got, m = _read(tmp_path, [OSError("503"), "[]"])
-    assert [c[0] for c in m.calls] == ["A", "B"] and got["models"] == ["B"]
+    got, m = _read(tmp_path, [OSError("503"), OSError("503"), "[]"])   # 先のモデルのほうが良く直すので2回頼む
+    assert [c[0] for c in m.calls] == ["A", "A", "B"] and got["models"] == ["B"]
     got, m = _read(tmp_path / "2", [OSError("PerDay"), OSError("PerDay")])
     assert got["pending"] == [[0, 3]] and got["edits"] == {} and len(m.calls) == 2
 

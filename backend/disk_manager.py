@@ -8,6 +8,7 @@ Disk Manager — ディスク容量管理の統一モジュール
   - 削除ログを記録
 """
 
+import json
 import logging
 import os
 import shutil
@@ -39,9 +40,15 @@ def get_drive_root(path: Optional[Path] = None) -> str:
 
 
 def get_free_gb(path: Optional[Path] = None) -> float:
-    """指定パスのドライブの空き容量 (GB) を返す"""
-    drive = get_drive_root(path)
-    _, _, free = shutil.disk_usage(drive)
+    """指定パスの置き場の空き容量 (GB) を返す。
+
+    ルート（`/`）ではなく置き場そのものを見る（クラウドや Linux では別のディスクのことがある）。
+    まだ無いフォルダなら、ある所まで親をたどる。
+    """
+    target = Path(path or VAULT_OUTPUTS_DIR).resolve()
+    while not target.exists() and target != target.parent:
+        target = target.parent
+    _, _, free = shutil.disk_usage(str(target))
     return free / (1024 ** 3)
 
 
@@ -74,16 +81,61 @@ def calc_timeout(input_paths: List[Union[str, Path]], base_sec_per_gb: float = 3
     return max(300, min(int(total_gb * base_sec_per_gb), 7200))
 
 
+def _previews_waiting() -> set[Path]:
+    """提案が指していて、まだ書き出していないプレビュー。**消すと承認も書き出しもできなくなる。**
+
+    やり直しを頼み、新しい提案がもう出ている古い提案の分は残さない（残し続けると容量が空かない）。
+    """
+    try:
+        try:
+            from revenue.approval_gate import EXPORT, PROPOSAL
+            from revenue.run_record import RUNS_DIR
+        except ImportError:
+            from backend.revenue.approval_gate import EXPORT, PROPOSAL
+            from backend.revenue.run_record import RUNS_DIR
+    except ImportError as e:
+        logger.warning(f"実行記録を読めないので、承認待ちのプレビューを見分けられません: {e}")
+        return set()
+
+    def read(path: Path) -> dict:
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        return data if isinstance(data, dict) else {}
+
+    waiting = set()
+    proposals = list(Path(os.environ.get("AVS_RUNS_DIR") or RUNS_DIR).glob(f"*/{PROPOSAL}"))
+    proposed = {(read(p.parent / "run.json").get("inputs") or {}).get("session_id") for p in proposals} - {None, ""}
+    for proposal in proposals:
+        if (proposal.parent / EXPORT).is_file():
+            continue
+        if read(proposal.parent / "rerun.json").get("session_id") in proposed:
+            continue
+        try:
+            path = (json.loads(proposal.read_text(encoding="utf-8")).get("preview") or {}).get("path")
+        except (OSError, ValueError, AttributeError) as e:
+            logger.warning(f"提案を読めません: {proposal} — {e}")
+            continue
+        if path:
+            waiting.add(Path(path).resolve())
+    return waiting
+
+
 def _cleanup_old_mp4s(base_dir: Path, keep_latest: int, dry_run: bool) -> tuple[int, List[str]]:
     """中間ディレクトリの古い .mp4 ファイルを削除するヘルパー"""
     freed_bytes = 0
     deleted_files = []
+    waiting = _previews_waiting()
     for subdir in _INTERMEDIATE_DIRS:
         d = base_dir / subdir
         if not d.exists():
             continue
         files = sorted(d.glob("*.mp4"), key=lambda f: f.stat().st_mtime, reverse=True)
         for f in files[keep_latest:]:
+            if f.resolve() in waiting:
+                logger.info(f"承認待ちのプレビューなので残します: {f.name}")
+                continue
             try:
                 size = f.stat().st_size
                 if not dry_run:
@@ -160,6 +212,7 @@ def cleanup_intermediates(
     保護:
         - final/ のファイルは一切削除しない
         - 各ディレクトリの最新 keep_latest 本は残す
+        - 提案が指していて、まだ書き出していないプレビューは残す
     """
     base = outputs_dir or VAULT_OUTPUTS_DIR
     freed_bytes = 0
@@ -227,7 +280,6 @@ def ensure_disk_space(
 
 
 # --- サムネイル品質検証・生成自動化の実装 ---
-import json
 import base64
 from io import BytesIO
 from PIL import Image

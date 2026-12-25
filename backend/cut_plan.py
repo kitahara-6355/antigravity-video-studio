@@ -1093,7 +1093,9 @@ def slider_preview(candidates, total_sec: float, *, step: int = CUT_SLIDER_STEP,
 def recommended_value(candidates, *, step: int = CUT_SLIDER_STEP, decisions: dict | None = None) -> int:
     """「切る」と勧めた候補（rec が cut）をちょうど切る、一番小さい目盛り。勧めが無ければ 0。"""
     decisions = decisions or {}
-    want = {c["id"] for c in candidates if c.get("rec") == "cut"} | {k for k, d in decisions.items() if d == "cut"}
+    # 人が「残す」と決めた候補は、勧めがあっても切らない（入れたままだと、どの目盛りでも届かず 100 になる）
+    want = {c["id"] for c in candidates if c.get("rec") == "cut" and c["id"] not in decisions}
+    want |= {k for k, d in decisions.items() if d == "cut"}
     for v in range(0, 101, step):
         if set(resolve_cuts(candidates, v, decisions)) == want:
             return v

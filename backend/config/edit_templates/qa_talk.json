@@ -1,0 +1,85 @@
+{
+ "id": "qa_talk",
+ "order": 10,
+ "name": "質問に答える",
+ "line": "よくある質問に1つずつ答える",
+ "like": "専門家が質問に答える動画",
+ "status": "使える",
+ "engine": "template",
+ "shape": "横",
+ "length": "3〜8分",
+ "shoot": [
+  {
+   "icon": "❓",
+   "text": "質問を先に読む"
+  },
+  {
+   "icon": "💬",
+   "text": "答えを先に言う"
+  },
+  {
+   "icon": "🖌️",
+   "text": "書いて見せる"
+  }
+ ],
+ "pace": {
+  "head": 0.12,
+  "tail": 0.3,
+  "pause_max": 0.5
+ },
+ "hand": {
+  "speed": 2.0,
+  "seconds": 4.0,
+  "mode": "whole"
+ },
+ "zoom": {
+  "punch": [
+   1.0,
+   1.1
+  ]
+ },
+ "join": {
+  "kind": "cut"
+ },
+ "grade": "eq=contrast=1.03:saturation=1.05:brightness=0.02",
+ "card": {
+  "seconds": 2.0,
+  "font": "gothic",
+  "size": 96,
+  "fill": "#1F3A5F",
+  "bg": "#FFFFFF",
+  "accent": "#E08A1E",
+  "chars": 13
+ },
+ "caption": {
+  "font": "gothic",
+  "size": 62,
+  "fill": "#1F2A37",
+  "plate": "#FFFFFFEE",
+  "shadow": 0.25,
+  "y": 0.875,
+  "chars": 20,
+  "strong": "color",
+  "strong_fill": "#D06A00",
+  "strong_scale": 1.0,
+  "anim": "none"
+ },
+ "side": {
+  "kind": "tag",
+  "font": "gothic",
+  "size": 44,
+  "fill": "#FFFFFF",
+  "bg": "#1F3A5F",
+  "x": 0.025,
+  "y": 0.045
+ },
+ "audio": {
+  "lufs": -16,
+  "bgm": "white_cocktail",
+  "bgm_db": -20,
+  "duck_db": -6,
+  "sfx": [
+   "tick"
+  ]
+ }
+}

@@ -277,8 +277,8 @@ class PreviewEngine:
             raise FileNotFoundError(f"Preview not found: {preview_id}")
         return path
     
-    def cleanup_old_previews(self, days: int = 7):
-        """古いプレビューファイルを削除"""
+    def cleanup_old_previews(self, days: int = 7) -> int:
+        """古いプレビューファイルを削除し、消した本数を返す"""
         import time
         now = time.time()
         cleaned = 0
@@ -293,6 +293,7 @@ class PreviewEngine:
         
         if cleaned > 0:
             logger.info(f"🧹 Cleaned up {cleaned} old preview(s)")
+        return cleaned
 
     def generate_preview_with_subtitles(self, source_video: str, subtitles: list, bgm_path: str = None, duration: int = None, color_preset: str = None, feedback_params: Optional[Any] = None) -> str:
         """

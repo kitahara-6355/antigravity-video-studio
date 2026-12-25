@@ -1,0 +1,74 @@
+{
+ "id": "doc_quiet",
+ "order": 2,
+ "name": "静かな記録",
+ "line": "人の思いや仕事を深く伝える",
+ "like": "テレビの人物ドキュメンタリー",
+ "legacy": "nhk_documentary",
+ "status": "使える",
+ "shape": "横",
+ "length": "8〜15分",
+ "shoot": [
+  {
+   "icon": "🖌️",
+   "text": "手元を長めに"
+  },
+  {
+   "icon": "🌿",
+   "text": "場所と道具"
+  },
+  {
+   "icon": "💬",
+   "text": "静かに語る"
+  }
+ ],
+ "engine": "template",
+ "pace": {
+  "head": 0.3,
+  "tail": 0.7,
+  "pause_max": 1.2
+ },
+ "hand": {
+  "speed": 1.0,
+  "seconds": 4.6,
+  "mode": "whole"
+ },
+ "zoom": {
+  "from": 1.0,
+  "to": 1.05
+ },
+ "join": {
+  "kind": "black",
+  "seconds": 0.35
+ },
+ "grade": "eq=contrast=1.05:saturation=0.78:gamma=0.96,colorbalance=bs=0.03:rh=0.02,vignette=PI/6",
+ "caption": {
+  "font": "mincho",
+  "size": 60,
+  "fill": "#FFFFFF",
+  "shadow": 0.9,
+  "y": 0.885,
+  "chars": 20,
+  "strong": "none",
+  "anim": "fade",
+  "outline": [
+   "#1E1A16",
+   4
+  ]
+ },
+ "side": {
+  "kind": "vertical",
+  "font": "mincho",
+  "size": 62,
+  "fill": "#FFFFFF",
+  "x": 0.9,
+  "y": 0.12
+ },
+ "audio": {
+  "lufs": -20,
+  "bgm": "saikai_no_chikai",
+  "bgm_db": -13,
+  "duck_db": -9,
+  "sfx": []
+ }
+}

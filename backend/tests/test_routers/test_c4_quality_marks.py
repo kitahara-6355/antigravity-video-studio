@@ -2232,6 +2232,10 @@ def test_19周目_CE1_実登録プラグインが検査できなくても見逃�
     assert any("検査されていません" in f for f in (ctx.quality_feedback or [])),         "検査できなかったことが利用者向けの文言に出ていない"
 
     # ── ffmpeg が生きている（門が広すぎないこと） ──
+    # 中身が "x" だけのファイルは ffmpeg が生きていても測れないので、ここでは本物の動画を置く
+    import subprocess
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=440:d=1:r=48000", "-f", "lavfi",
+                    "-i", "color=c=gray:s=64x64:r=10:d=1", "-shortest", "-c:a", "aac", str(プレビュー)], check=True)
     正常 = 走らせる(壊す=False)
     落ちた名2 = {p.get("name") for p in (正常.quality_gate_report.get("failed_plugins") or [])}
     for 名 in ("loudness_check", "resolution_check", "codec_check",
