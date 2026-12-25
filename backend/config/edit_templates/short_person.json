@@ -1,0 +1,91 @@
+{
+ "id": "short_person",
+ "order": 15,
+ "name": "人の紹介",
+ "line": "どんな人かを20秒",
+ "like": "スタッフや先生を紹介する縦の動画",
+ "status": "使える",
+ "shape": "縦",
+ "length": "15〜30秒",
+ "shoot": [
+  {
+   "icon": "🙂",
+   "text": "名前を言う"
+  },
+  {
+   "icon": "🖌️",
+   "text": "仕事の手元"
+  },
+  {
+   "icon": "💬",
+   "text": "ひとこと"
+  }
+ ],
+ "engine": "template",
+ "pace": {
+  "head": 0.1,
+  "tail": 0.2,
+  "pause_max": 0.35
+ },
+ "hand": {
+  "speed": 2.0,
+  "seconds": 4.0,
+  "mode": "whole",
+  "zoom": [
+   1.0,
+   1.0
+  ]
+ },
+ "zoom": {
+  "from": 1.25,
+  "to": 1.29
+ },
+ "join": {
+  "kind": "black",
+  "seconds": 0.13
+ },
+ "grade": "eq=contrast=1.05:saturation=0.98:brightness=0.01",
+ "caption": {
+  "font": "mincho",
+  "size": 66,
+  "fill": "#FFFFFF",
+  "outline": [
+   "#2A2230",
+   8
+  ],
+  "shadow": 0.5,
+  "y": 0.835,
+  "chars": 13,
+  "strong": "none",
+  "anim": "fade",
+  "lines": 2
+ },
+ "side": {
+  "kind": "headline",
+  "main": "name",
+  "font": "mincho",
+  "size": 78,
+  "fill": "#FFFFFF",
+  "bg": "#2A2230E6",
+  "accent": "#8C5A7B",
+  "y": 0.685
+ },
+ "close": {
+  "seconds": 2.2,
+  "font": "mincho",
+  "sub": "mincho",
+  "size": 150,
+  "main": "name",
+  "fill": "#FFFFFF",
+  "bg": "#2A2230E6",
+  "accent": "#C79AB6",
+  "chars": 6
+ },
+ "audio": {
+  "lufs": -15,
+  "bgm": "saikai_no_chikai",
+  "bgm_db": -18,
+  "duck_db": -6,
+  "sfx": []
+ }
+}
