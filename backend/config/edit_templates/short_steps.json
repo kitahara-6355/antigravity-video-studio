@@ -1,8 +1,8 @@
 {
  "id": "short_steps",
  "order": 9,
- "name": "縦・3つの手順",
- "line": "コツを順番に短く見せる",
+ "name": "3つの手順",
+ "line": "コツを順番に",
  "like": "料理や勉強の縦の短い動画",
  "status": "使える",
  "engine": "template",

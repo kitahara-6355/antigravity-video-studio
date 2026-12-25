@@ -1,8 +1,8 @@
 {
  "id": "short_craft",
  "order": 8,
- "name": "縦・一文字",
- "line": "字が書き上がるまでを見せる",
+ "name": "一文字",
+ "line": "書き上がるまで",
  "like": "手仕事を見せる縦の短い動画",
  "status": "使える",
  "engine": "template",

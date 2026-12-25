@@ -1,8 +1,8 @@
 {
  "id": "short_pop",
  "order": 7,
- "name": "縦・ひとこと",
- "line": "伝えたいことを15秒で",
+ "name": "ひとこと",
+ "line": "伝えたいことを15秒",
  "like": "話し手が前に出る縦の短い動画",
  "status": "使える",
  "engine": "template",
