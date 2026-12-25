@@ -58,12 +58,15 @@
 from __future__ import annotations
 
 import argparse
+import glob
 import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
+from contextlib import contextmanager
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -165,9 +168,9 @@ def _sha(obj) -> str:
 
 
 def _stamp(folder: Path, lock: dict) -> None:
-    """焼いた本編が、どの固定から作られたか（字幕と区間の鍵）を残す。"""
-    (folder / STAMP_NAME).write_text(json.dumps({"segments": _sha(lock.get("segments")), "ranges": _sha(lock.get("ranges"))})
-                                     + "\n", encoding="utf-8")
+    """焼いた本編が、どの固定から作られたか（字幕・区間・絵の枠の鍵）を残す。"""
+    (folder / STAMP_NAME).write_text(json.dumps({"segments": _sha(lock.get("segments")), "ranges": _sha(lock.get("ranges")),
+                                                 "picture": _sha(lock.get("picture"))}) + "\n", encoding="utf-8")
 
 
 def _stale(folder: Path, lock: dict) -> str:
@@ -178,7 +181,8 @@ def _stale(folder: Path, lock: dict) -> str:
     if not st.is_file() or not (folder / NAMES["source"]).is_file():
         return ""
     was = json.loads(st.read_text(encoding="utf-8"))
-    if was.get("ranges") != _sha(lock.get("ranges")):
+    # 絵の枠を直すと顔の位置も変わるので、区間と同じに地図から作り直す。控えに枠の鍵が無い前の本編は、枠の直しがあれば作り直す
+    if was.get("ranges") != _sha(lock.get("ranges")) or was.get("picture", _sha(None)) != _sha(lock.get("picture")):
         return "ranges"
     return "segments" if was.get("segments") != _sha(lock.get("segments")) else ""
 
@@ -223,7 +227,12 @@ def job(folder: Path, out: str) -> dict:
 SUB_DIR = "字幕"
 SUB = {"zero": "ゼロ.subtitles.json", "zero_sheet": "ゼロ_確認の控え.json", "reading": "通し読み.json",
        "answers": "聞き直し.json", "pre": "仕上げた.subtitles.json", "pre_sheet": "仕上げた_確認の控え.json",
-       "pre_log": "仕上げの記録.json", "marks": "確認の印.json"}
+       "pre_log": "仕上げの記録.json", "marks": "確認の印.json", "read": "読んだ.subtitles.json",
+       "read_sheet": "読んだ_確認の控え.json", "read_log": "読み手の記録.json"}
+READ_CACHE = "読み手"
+EXAMPLES_ENV = "AVS_CAPTION_EXAMPLES"
+# 直し方の手本（案 → 承認した字幕）。字幕の文が入るので、リポジトリの外に置く
+EXAMPLES_DIR = Path("/mnt/project-files/outputs/caption_examples")
 
 
 def sub_path(folder: Path, key: str) -> Path:
@@ -236,7 +245,55 @@ def _asr_name(raw: Path) -> str:
     return f"_align_rz_{content_digest(raw)[:8]}.json"
 
 
-def pre(folder: Path) -> dict:
+def examples_dir() -> Path:
+    return Path(os.environ.get(EXAMPLES_ENV) or EXAMPLES_DIR)
+
+
+def _about(spec: dict, plan: dict | None = None) -> str:
+    """読み手に渡す、番組と出る人と言葉（台本があれば、その名前・肩書き・流れ）。名前の字はここが正。"""
+    plan = plan or {}
+    pops = "、".join("（".join([p["name"], "・".join(p.get("lines") or [])]).rstrip("（") + ("）" if p.get("lines") else "")
+                    for p in spec.get("name_pops") or [] if p.get("name"))
+    names = "・".join(plan.get("terms") or [])
+    flow = " → ".join(plan.get("flow") or [])
+    return "書家・北原美麗の対談番組「美麗の書道対談」。" + (f"出る人: {pops}。" if pops else "") + (
+        f"出てくる言葉: {names}。" if names else "") + (f"話の流れ: {flow}。" if flow else "")
+
+
+def read_through(folder: Path, *, reader=None) -> dict:
+    """ゼロの字幕を、仕上げの読み手（音と3つの聞き取り・ほかの回の手本）で読み直して 字幕/読んだ… を作る。
+
+    モデルが混んでいて読めなかったまとまりは案のまま残る（記録の pending）。もう一度回すと残りだけを読む。
+    通し読み.json を書いた後は、字幕の番号がずれるので読み直さない。"""
+    from subtitle_engine import aligner, final_reader, review_sheet, tidy
+    raw = folder / NAMES["raw"]
+    side = json.loads(sub_path(folder, "zero").read_text(encoding="utf-8"))
+    asr = folder / SUB_DIR / _asr_name(raw)
+    tokens = aligner.cached_tokens(str(asr)) if asr.is_file() else []
+    spec_path = folder / SPEC_NAME
+    spec = json.loads(spec_path.read_text(encoding="utf-8")) if spec_path.is_file() else {}
+    try:
+        new, log = (reader or final_reader.run)(side, raw, tokens, folder / SUB_DIR / READ_CACHE, about=_about(spec, script_of(folder)),
+                                                examples=examples_dir(), skip=spec.get("recording", ""))
+    except final_reader.NoClient as e:  # 鍵が無い所でも先へ進める。案のまま残し、読んでいないことを記録に出す
+        n = len(side["segments"])
+        new, log = side, {"edits": {}, "dropped": [], "pending": [[0, n - 1]], "models": [], "lines": n, "error": str(e)}
+    from backend.program_package import kigou
+    new, log["mended"] = kigou.mend(new)
+    segs, log["scraps"] = tidy.scraps(new["segments"])
+    new = dict(new, segments=segs)
+    old = json.loads(sub_path(folder, "zero_sheet").read_text(encoding="utf-8"))
+    segs, cut = side["segments"], side.get("ranges") or []
+    unread = [[review_sheet.source_time(segs[a]["start"], cut), review_sheet.source_time(segs[b]["end"], cut)]
+              for a, b in log.get("pending") or [] if b < len(segs)]
+    sheet = review_sheet.export(new, old.get("run", ""), old.get("label", ""), old.get("video", ""), tokens or None,
+                                ear=log.pop("ear", None), unread=unread)
+    for key, data in (("read", new), ("read_sheet", sheet), ("read_log", log)):
+        sub_path(folder, key).write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    return log
+
+
+def pre(folder: Path, *, reader=None) -> dict:
     """人に見せる前の仕上げ（prereview）を、回のフォルダの決まった名前で通す。
 
     第2回は、edit_job の出力（ゼロの字幕・確認の控え・音声認識の控え）を探して、prereview に8つの引数を
@@ -275,14 +332,18 @@ def pre(folder: Path) -> dict:
             shutil.copy2(a, asr)
             copied.append(asr.name)
     if not sub_path(folder, "reading").is_file():
-        return {"copied": copied, "need": "reading"}
-    side = json.loads(sub_path(folder, "zero").read_text(encoding="utf-8"))
-    sheet = json.loads(sub_path(folder, "zero_sheet").read_text(encoding="utf-8"))
+        return {"copied": copied, "need": "reading", "read": read_through(folder, reader=reader)}
+    base = "read" if sub_path(folder, "read").is_file() else "zero"
+    side = json.loads(sub_path(folder, base).read_text(encoding="utf-8"))
+    sheet = json.loads(sub_path(folder, f"{base}_sheet").read_text(encoding="utf-8"))
     reading = json.loads(sub_path(folder, "reading").read_text(encoding="utf-8"))
     ans_path = sub_path(folder, "answers")
     answers = json.loads(ans_path.read_text(encoding="utf-8")) if ans_path.is_file() else {}
     tokens = aligner.to_output(aligner.cached_tokens(str(asr)), side.get("ranges") or []) if asr.is_file() else None
-    sc, sh, log = prereview.build(side, sheet, reading, answers, tokens)
+    plan = script_of(folder) or {}
+    people = [(plan["guest"], plan.get("call") or "")] if plan.get("guest") else []
+    sc, sh, log = prereview.build(side, sheet, reading, answers, tokens, people, plan.get("titles"),
+                                  [w for w in (plan.get("word"), plan.get("motto")) if w])
     sh["overlay"] = True
     sub_path(folder, "pre").write_text(json.dumps(sc, ensure_ascii=False), encoding="utf-8")
     sub_path(folder, "pre_sheet").write_text(json.dumps(sh, ensure_ascii=False, separators=(",", ":")),
@@ -336,8 +397,12 @@ def pack(folder: Path, parent: str = "", *, cut=None, upload=None) -> dict:
         raise KaiError("仕上げた字幕に残す区間（ranges）がありません")
     d = folder / SUB_DIR
     video = d / PACK_VIDEO
-    if not video.is_file():
-        (cut or _cut360)(raw, ranges, video)
+    kept = d / f"{video.stem}.区間.txt"   # 映像を作った時の、残す区間の鍵
+    if not video.is_file() or not kept.is_file() or kept.read_text(encoding="utf-8").strip() != _sha(ranges):
+        part = video.with_name(video.stem + ".part.mp4")   # 途中で止まった物を使い回さない
+        (cut or _cut360)(raw, ranges, part)
+        part.replace(video)
+        kept.write_text(_sha(ranges) + "\n", encoding="utf-8")
     sheet = json.loads(sub_path(folder, "pre_sheet").read_text(encoding="utf-8"))
     spec_path = folder / SPEC_NAME
     label = sheet.get("label") or ""
@@ -492,6 +557,55 @@ def _rules(folder: Path, spec: dict, lock: dict) -> tuple[list[dict], list[str]]
     return found, [f"{f['check']}: {f['text']}（直すか、rules_ok に直さない理由を書く）" for f in found if not f["why"]]
 
 
+LOCK_FILE = ".書き出し中"
+
+
+def left_behind(folder: Path, proc: Path = Path("/proc")) -> list[int]:
+    """回のフォルダの物を扱っている ffmpeg の番号（前の書き出しを強く止めたときに裏へ残った物）。Linux だけ。"""
+    out, here = [], str(folder.resolve()).encode()
+    for d in proc.glob("[0-9]*"):
+        try:
+            args = (d / "cmdline").read_bytes().split(b"\0")
+        except OSError:
+            continue
+        if Path(args[0].decode("utf-8", "replace")).name == "ffmpeg" and any(a.startswith(here + b"/") for a in args[1:]):
+            out.append(int(d.name))
+    return sorted(out)
+
+
+@contextmanager
+def alone(folder: Path):
+    """同じ回の書き出しを1つだけにする。
+
+    2026-12-23、止めた書き出しの ffmpeg が裏に残り、やり直しと同じファイルに2つが書いて壊れた。
+    先に動いている物があれば始めない。途中で止められたら（SIGTERM）、動いている ffmpeg も止めてから終わる。"""
+    folder.mkdir(parents=True, exist_ok=True)
+    with open(folder / LOCK_FILE, "a", encoding="utf-8") as f:
+        try:
+            import fcntl
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except ImportError:  # Windows（予備の PC）。確かめずに進む
+            pass
+        except OSError as e:
+            raise KaiError(f"この回は別の所で書き出し中です（{folder}）。終わるのを待つか、そちらを止めてから") from e
+        left = left_behind(folder)
+        if left:
+            raise KaiError(f"前の書き出しの ffmpeg が裏に残っています（番号 {'・'.join(map(str, left))}）。止めてからもう一度")
+
+        def stop(*_):
+            raise SystemExit("止めました（途中までの小分けは残っていて、次は続きから）")
+
+        try:
+            before = signal.signal(signal.SIGTERM, stop)
+        except ValueError:  # 主の流れでない所から呼ばれた
+            before = None
+        try:
+            yield
+        finally:
+            if before is not None:
+                signal.signal(signal.SIGTERM, before)
+
+
 def run(folder: Path, version: str, music_dir: str | None, *, burn=None, scan=None, finish=None,
         level=None, grab=None) -> dict:
     """回を通す。返り値は仕上げの控え（finish の note）に、place の変更を足したもの。"""
@@ -563,6 +677,21 @@ def run(folder: Path, version: str, music_dir: str | None, *, burn=None, scan=No
             placed["unplaced"].append("OP の名場面: 字幕から候補が出ない（人が決める）")
         if h["missing"] and h["cuts"]:
             notices.append("OP の名場面: 候補が無い枠 " + "・".join(h["missing"]))
+    if not spec.get("telops") and not spec.get("telops_none"):
+        from backend.program_package import telops
+        reading = sub_path(folder, "reading")
+        drafts = json.loads(reading.read_text(encoding="utf-8")).get("telops") if reading.is_file() else None
+        got, unused = telops.ready(lock, drafts)
+        notices += [f"テロップの下書きを使っていない: {u}" for u in unused]
+        if got:
+            spec["telops"] = got
+            spec["auto"] = {**(spec.get("auto") or {}), "テロップ": "・".join(t["head"] for t in got)}
+            spec_path.write_text(json.dumps(spec, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+            placed["changes"].append("テロップ: " + " / ".join(f"{t['at']:.0f} 秒 {t['head']}" for t in got))
+            rest = [c["head"] for c in telops.propose(lock, spec.get("words"), known=[
+                *[p["name"] for p in spec.get("name_pops") or [] if p.get("name")], *[t["head"] for t in got]])]
+            if rest:
+                notices.append(f"テロップの説明が無い言葉: {'・'.join(rest)}（足すなら {SUB['reading']} の telops か telops --take）")
     if not spec.get("telops") and not spec.get("telops_none") and "telop_candidates" not in spec:
         from backend.program_package import telops
         known = [p.get("name", "") for p in spec.get("name_pops") or []]
@@ -629,7 +758,9 @@ def ending_spec(spec: dict) -> tuple[dict, list[str]]:
     need = []
     if e.get("gift_title"):
         # 締切は下絵の別の欄に出る（gift_lines の「締切 {deadline}」は10月のひな形の分）
-        gift = {"title": e["gift_title"], "lines": [x for x in e["gift_lines"] if "{deadline}" not in x], "how": e.get("gift_how") or GIFT_HOW}
+        if not e.get("gift_lines"):
+            need.append("ED: プレゼントの説明 ending.gift_lines（2〜3 行）を書く")
+        gift = {"title": e["gift_title"], "lines": [x for x in e.get("gift_lines") or [] if "{deadline}" not in x], "how": e.get("gift_how") or GIFT_HOW}
         if not e.get("publish_date"):
             need.append("ED: プレゼントの締切を出すため ending.publish_date（公開日）を書く")
         else:
@@ -722,6 +853,9 @@ def package(folder: Path, version: str, main_at: datetime, deadline: date | None
     dst.mkdir(exist_ok=True)
     main_name = f"{rec}_{version}_投稿用.mp4"
     _place(final, dst / main_name)
+    for old in dst.glob(f"{glob.escape(rec)}_*_投稿用.mp4"):   # 前の版の本編が残ると、上げる物を取り違える（元は out/ にある）
+        if old.name != main_name:
+            old.unlink()
     for old in dst.glob("本編_貼り付け用_*.txt"):
         old.unlink()
     shutil.copy2(paste, dst / f"本編_貼り付け用_{rec}.txt")
@@ -754,7 +888,8 @@ def package(folder: Path, version: str, main_at: datetime, deadline: date | None
     program = json.loads(Path(resolve(spec, folder)["program"]).read_text(encoding="utf-8"))
     rows = compare.release(items[0].title, main_at.astimezone(yp.JST), folder / thumb if thumb else None, spec, program)
     problems += [f"{x['label']}: {x['value']}（決まり {x['ref']}）" for x in compare.failed(rows) if x["id"] != "thumb"]
-    now = {"公開日": (spec.get("ending") or {}).get("publish_date"), "タイトル": (spec.get("post") or {}).get("title")}
+    now = {"公開日": (spec.get("ending") or {}).get("publish_date"), "タイトル": (spec.get("post") or {}).get("title"),
+           "テロップ": "・".join(t["head"] for t in spec.get("telops") or [])}
     auto = {k: v for k, v in (spec.get("auto") or {}).items() if now.get(k, v) == v}  # 人が書き直した物は出さない
     if thumb and "サムネ" in auto:
         picked = folder / THUMB_DIR / auto["サムネ"]
@@ -767,7 +902,8 @@ def package(folder: Path, version: str, main_at: datetime, deadline: date | None
     text = (f"# 投稿の表（下書き・{version}）\n\n{table}\n\nショートは {deadline} までに出し切る。\n"
             + ("\n## AI が入れた物（変えたければ言ってください）\n" + "".join(f"- {k}: {v}\n" for k, v in auto.items()) if auto else "")
             + ("\n## 上げる前に直す所\n" + "".join(f"- {x}\n" for x in problems) if problems else "\n直す所はありません。\n")
-            + "\n北原さんの OK の後に `python -m backend.youtube_publish run 公開用 --main-at ... --deadline ... --yes`。\n")
+            + f"\n北原さんの OK の後に `python -m backend.youtube_publish run 公開用 --main-at {main_at.astimezone(yp.JST):%Y-%m-%dT%H:%M} "
+              f"--deadline {deadline} --main {main_name}{f' --thumb {thumb}' if thumb else ''} --yes`。\n")
     (dst / "投稿の表.md").write_text(text, encoding="utf-8")
     return {"folder": str(dst), "items": len(items), "steps": steps, "problems": problems, "table": table,
             "deadline": deadline.isoformat()}
@@ -801,6 +937,13 @@ def telops(folder: Path, take: list[str], none: str = "") -> list[dict]:
     spec.pop("telops_none", None)
     path.write_text(json.dumps(spec, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     return spec["telops"]
+
+
+def table_of(folder: Path, version: str) -> str:
+    """この版の投稿の表の文。まだ無い・別の版の表なら空。"""
+    path = folder / PUBLISH_DIR / "投稿の表.md"
+    text = path.read_text(encoding="utf-8") if path.is_file() else ""
+    return text if f"（下書き・{version}）" in text.split("\n", 1)[0] else ""
 
 
 def next_step(folder: Path, version: str = "v1") -> dict:
@@ -855,7 +998,12 @@ def next_step(folder: Path, version: str = "v1") -> dict:
         return {"step": "lock", "why": "字幕の固定 lock.json が無い。確認の印を当てて作る（書き出し直しなし）",
                 "command": f"{kai} lock {f}"}
     if not (spec.get("ending") or {}).get("image"):
-        need = ending_spec(spec)[1]
+        program = Path(str(resolve(spec, folder).get("program") or ""))
+        dated = program.is_file() and json.loads(program.read_text(encoding="utf-8")).get("release")
+        ending = {**(spec.get("ending") or {})}
+        if dated and not ending.get("publish_date"):
+            ending["publish_date"] = date.today().isoformat()   # 公開日は書き出しのときに choose が番組の決まりから入れる
+        need = ending_spec({**spec, "ending": ending})[1]
         if need:  # 言葉はチャプターの章・ED・概要欄が使う。プレゼントの締切は公開日から
             return {"step": "ending", "why": " / ".join(need) + f"（{SPEC_NAME}）", "command": ""}
     if not (folder / NAMES["package"]).is_file():
@@ -896,7 +1044,7 @@ def next_step(folder: Path, version: str = "v1") -> dict:
         return {"step": "shorts_finish",
                 "why": "ショートは選ぶ画面 → 指示書 → 書き出し（solo_finish）。いまの段と次の1手を見る",
                 "command": f"python -m backend.solo_finish status {f}"}
-    if not (folder / PUBLISH_DIR / "投稿の表.md").is_file():
+    if not table_of(folder, version):
         return {"step": "package", "why": "公開用フォルダと投稿の表がまだ無い（何も上げない）",
                 "command": f"{kai} package {f} --version {version}"}
     return {"step": "done", "why": "投稿の表まで済んでいる。表を見て、予約は人が決める", "command": ""}
@@ -982,6 +1130,7 @@ def chapters_draft(folder: Path) -> list[tuple[float, str]]:
 THUMB_SPEC = "thumbnail.json"
 THUMB_DIR = "サムネ候補"
 THUMB_PICKS = 3
+THUMB_TRIES = 12     # 組めない組をこれだけ試したらやめる
 
 
 def thumbs(folder: Path, n: int = 8, *, size=None) -> dict:
@@ -1001,7 +1150,11 @@ def thumbs(folder: Path, n: int = 8, *, size=None) -> dict:
     if not map_path.is_file():
         raise KaiError("映像の地図がありません（先に run）")
     m = vision.load(map_path)
-    left, right = vision.thumb_candidates(m, "left", n), vision.thumb_candidates(m, "right", n)
+    # 絵の枠を直した場面（オープニングの黒い縁など）は、raw のコマと地図の場所が合わないので使わない
+    lock = json.loads((folder / r["lock"]).read_text(encoding="utf-8")) if r.get("lock") else {}
+    for p in lock.get("picture") or []:
+        m = dict(m, frames=[x for x in m["frames"] if not p["from"] <= x["t"] <= p["to"] + p.get("fade", 0.0)])
+    left, right = (vision.same_place(vision.thumb_candidates(m, side, n)) for side in ("left", "right"))
     if not left or not right:
         raise KaiError("サムネの候補が片側にありません（地図に二人の顔が無い）")
     w, h = size or vision.probe(Path(r["raw"]))[:2]
@@ -1009,8 +1162,10 @@ def thumbs(folder: Path, n: int = 8, *, size=None) -> dict:
     text = {"tag": spec["title"].get("tag", ""), "line1": "", "line2": "",
             "left_name": " ".join([*host.get("lines", [])[:1], host.get("name", "")]).strip(),
             "right_name": guest.get("name", ""), **(spec.get("thumb_text") or {})}
-    pairs = [(a, b) for a, b in vision.pairs(left, right)][:THUMB_PICKS] or \
-        [(left[i], right[j]) for i, j in ((0, 0), (0, 1), (1, 0)) if i < len(left) and j < len(right)]
+    # 二人とも笑っている組が先。足りない分と、組めなかった分は、点の高い順の組み合わせで埋める
+    pairs = vision.pairs(left, right)
+    pairs += [ab for ab in sorted(((a, b) for a in left for b in right), key=lambda ab: -(ab[0]["score"] + ab[1]["score"]))
+              if ab not in pairs]
     lkey = {c["t"]: f"L{i + 1}" for i, c in enumerate(left)}
     rkey = {c["t"]: f"R{i + 1}" for i, c in enumerate(right)}
     tspec = {"recording": spec["recording"], "lock": r["lock"], "layout": "P1",
@@ -1019,24 +1174,27 @@ def thumbs(folder: Path, n: int = 8, *, size=None) -> dict:
              "shikishi": {k: spec["shikishi"][k] for k in ("at", "crop", "clean") if k in spec["shikishi"]},
              "sides": vision.thumb_sides(left, right, (w, h), vision.frame_of(m)),
              "left": {lkey[c["t"]]: c["t"] for c in left}, "right": {rkey[c["t"]]: c["t"] for c in right},
-             "chosen": [[lkey[a["t"]], rkey[b["t"]]] for a, b in pairs]}
-    (folder / THUMB_SPEC).write_text(json.dumps(tspec, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+             "chosen": []}
     out = folder / THUMB_DIR
     out.mkdir(exist_ok=True)
     raw = Path(r["raw"])
     th.options(tspec, raw).save(out / "切り抜き_候補.jpg", quality=90)
     board = th.board_cut(th.frame(tspec, raw, tspec["shikishi"]["at"]), tspec["shikishi"])
     made, skipped = [], []
-    for lk, rk in tspec["chosen"]:
+    for a, b in pairs:
+        lk, rk = lkey[a["t"]], rkey[b["t"]]
+        if len(made) == THUMB_PICKS or len(skipped) >= THUMB_TRIES:
+            break
         try:
-            im = th.compose(tspec, th.side(tspec, raw, tspec["left"][lk], "left"),
-                            th.side(tspec, raw, tspec["right"][rk], "right"), board)
+            im = th.compose(tspec, th.side(tspec, raw, a["t"], "left"), th.side(tspec, raw, b["t"], "right"), board)
         except ValueError as e:
             skipped.append(f"{lk}+{rk}: {e}")
             continue
         path = out / f"サムネ_P1_{lk}_{rk}.png"
         im.save(path)
         made.append(path.name)
+        tspec["chosen"].append([lk, rk])
+    (folder / THUMB_SPEC).write_text(json.dumps(tspec, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     if made and not any((folder / n).is_file() for n in THUMB_NAMES):  # AI が1枚入れておく（人は変えたいときだけ選ぶ）
         shutil.copy2(out / made[0], folder / THUMB_NAMES[0])
         spec["auto"] = {**(spec.get("auto") or {}), "サムネ": made[0]}
@@ -1184,7 +1342,11 @@ def main(argv: list[str] | None = None) -> int:
             if got["copied"]:
                 print(f"写しました（{SUB_DIR}/）: " + "・".join(got["copied"]))
             if got["need"] == "reading":
-                print(f"次: 字幕を通しで読んで {a.folder / SUB_DIR / SUB['reading']} を書く（caption-review 手順1〜2）")
+                rd = got["read"]
+                print(f"読み手が直した字幕 {len(rd['edits'])} / {rd['lines']} 枚")
+                if rd["pending"]:
+                    print(f"知らせ: モデルが混んでいて読めなかったまとまりが {len(rd['pending'])} つ（もう一度 pre で残りだけ読む）")
+                print(f"次: 字幕（{SUB['read']}）を通しで読んで {a.folder / SUB_DIR / SUB['reading']} を書く（caption-review 手順1〜2）")
                 return 0
             print(f"仕上げました: {a.folder / SUB_DIR / SUB['pre']}（要確認 {got['flags']} か所・カットの候補 {got['cuts']}）")
             if got["standards_failed"]:
@@ -1280,7 +1442,8 @@ def main(argv: list[str] | None = None) -> int:
             if nx["command"]:
                 print(nx["command"])
             return 0
-        note = run(a.folder, a.version, a.music_dir or os.environ.get("AVS_MUSIC_DIR"))
+        with alone(a.folder):
+            note = run(a.folder, a.version, a.music_dir or os.environ.get("AVS_MUSIC_DIR"))
     except KaiError as e:
         print(f"止めました: {e}", file=sys.stderr)
         return 1

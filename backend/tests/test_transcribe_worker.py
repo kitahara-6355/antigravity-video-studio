@@ -544,3 +544,21 @@ def test_an_unknown_engine_fails_the_stage(tmp_path, monkeypatch):
 
     assert not result.success
     assert "AVS_TRANSCRIBE_ENGINE" in result.detail
+
+
+def test_a_failed_gemini_uses_the_local_listener_when_it_is_ready(tmp_path, monkeypatch):
+    from subtitle_engine import aligner, gemini_transcriber
+    monkeypatch.setenv("AVS_TRANSCRIBE_ENGINE", "gemini")
+
+    def boom(path, **kw):
+        raise gemini_transcriber.TranscriptionError("枠切れ")
+    monkeypatch.setattr(gemini_transcriber, "transcribe", boom)
+    monkeypatch.setattr(aligner, "available", lambda: True)
+    monkeypatch.setattr(aligner, "tokens_for", lambda media: [("あ", 1.0), ("い", 1.2), ("う", 4.0)])
+    ctx = PipelineContext(video_path=str(_video(tmp_path)))
+
+    result = asyncio.run(TranscribeWorker().execute(ctx))
+
+    assert result.success and result.data["engine"] == "local"
+    assert [s["text"] for s in ctx.segments] == ["あい", "う"]
+    assert any("手元の音声認識で起こしました" in w and "枠切れ" in w for w in ctx.warnings)

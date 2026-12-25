@@ -5375,6 +5375,15 @@
    "fingerprint": []
   },
   {
+   "id": "backend/program_package/kai.py::thumbs",
+   "file": "backend/program_package/kai.py",
+   "symbol": "thumbs",
+   "category": "品質スコア",
+   "status": "out_of_scope",
+   "reason": "左右の候補の `score`（thumb_candidates の実測の点）の和で、サムネの組を試す順番を決めるだけ。点は返さず控えにも書かない。候補が片側に無ければ KaiError で止まり、既定の点は作らない。動画の品質スコアではない。",
+   "fingerprint": []
+  },
+  {
    "id": "backend/program_package/vision.py::pairs",
    "file": "backend/program_package/vision.py",
    "symbol": "pairs",

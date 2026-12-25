@@ -239,6 +239,18 @@ def test_S32_one_opening_and_no_ok_give_no_cut_candidates():
     assert prereview.auto_cuts(segs) == []
 
 
+def test_S32_staff_talk_in_the_middle_becomes_a_cut_candidate():
+    from subtitle_engine import prereview
+    rows = [(0, 3, "書いていただきます"), (6, 8, "はい　どうでしょうか?　こんな感じ"), (8.4, 10, "これでいいかな?\nオッケー"),
+            (10.1, 11, "はい　じゃあ先生"), (15, 18, "書きました"), (18.1, 20, "オッケーって言ったら\nみんな拍手してね")]
+    segs = [{"start": float(a), "end": float(b), "text": t} for a, b, t in rows]
+    got = prereview.staff_talk(segs)
+    assert [(c["from_i"], c["to_i"], c["rec"]) for c in got] == [(1, 3, "cut")]
+    segs[2]["text"] = "オッケー"
+    segs[1]["text"] = "そう言ったら向こうは"
+    assert prereview.staff_talk(segs) == []   # 段取りの確かめの言葉が無ければ、話の中の返事とみなす
+
+
 def test_S32_auto_cut_candidates_reach_the_sheet_unless_claude_already_has_them():
     from subtitle_engine import prereview
     sidecar = {"ranges": [[0.0, 200.0]], "segments": _take_segments()}

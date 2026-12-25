@@ -1201,6 +1201,20 @@ SIDE_UP = 0.5     # 頭の高さのこの倍だけ上に広げる
 SIDE_DOWN = 2.2   # 頭の下から、頭の高さのこの倍まで（胸まで）
 
 
+def same_place(cands: list[dict]) -> list[dict]:
+    """顔がいつもの場所にある候補だけ（真ん中の値から頭1つ分より離れた物を外す）。
+
+    切り抜き枠は候補ぜんぶの頭が入る四角なので、引きの絵や、書くために乗り出したコマが1枚あるだけで、
+    枠がほかの全部のコマに合わなくなる（第2回の素材を自動で通したとき、左の8枚が全部切れた）。"""
+    if len(cands) < 3:
+        return cands
+    b = np.array([c["box"] for c in cands], dtype=float)
+    mid = np.column_stack([(b[:, 0] + b[:, 2]) / 2, (b[:, 1] + b[:, 3]) / 2])
+    wide = np.median(b[:, 2] - b[:, 0])
+    off = np.abs(mid - np.median(mid, axis=0)).max(axis=1)
+    return [c for c, d in zip(cands, off, strict=True) if d <= wide] or cands
+
+
 def thumb_sides(left: list[dict], right: list[dict], source_size: tuple[int, int],
                 pic: list[int] | None = None) -> dict:
     """サムネの左右の人の切り抜き枠（source の画素・[左, 上, 右, 下]）を、候補のコマの頭の位置から決める。

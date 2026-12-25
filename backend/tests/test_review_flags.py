@@ -118,3 +118,43 @@ def test_a_different_number_gets_the_number_of_the_other_reading_as_its_option()
     flags = review_flags.flag_with_readings(caps, sources)
     assert [(o["t"], o["by"]) for o in flags[0]["options"]] == \
         [("なるであろうね　十一月にはね", ["音声認識"]), ("なるであろうね　11月にはね", ["2回目"])]
+
+
+def test_two_ears_flag_by_the_sum_and_a_reread_caption_needs_both():
+    caps = _caps(("暑いわ　焦るわ", 710.0, 713.0), ("山川さん", 713.0, 715.0))
+    ears = [{"start": 710.0, "end": 713.0, "text": "暑いわ、折れるわ。"}, {"start": 713.0, "end": 715.0, "text": "久保山田さん"}]
+    tokens = _tokens("暑いわ折れるわ", 710.0, 713.0) + _tokens("山川さん", 713.0, 715.0)
+    ear = review_flags.reading_tokens(ears)
+    raw = review_flags.flag_two_ears(caps, tokens, ear)
+    assert 0 in [f["i"] for f in raw] and raw[0]["options"][0]["t"] == "暑いわ　折れるわ"
+    # 読み手が音を聞いて読んだ字幕は、片方の耳だけの食い違いでは印を付けない
+    both = review_flags.flag_two_ears(caps, tokens, ear, lambda c: True)
+    assert [f["i"] for f in both] == [0]
+
+
+def test_the_sheet_uses_two_ears_and_treats_unread_stretches_as_raw():
+    sidecar = {"segments": [{"start": 0.0, "end": 3.0, "text": "山川の筆文字の会"}], "ranges": [[710.0, 713.0]]}
+    ear = [{"start": 710.0, "end": 713.0, "text": "久保田屋敷の筆文字の会"}]
+    args = (sidecar, "z", "ゼロ", "v.mp4", _tokens("山川の筆文字の会", 710.0, 713.0))
+    assert review_sheet.export(*args, ear=ear)["flags"] == []
+    assert len(review_sheet.export(*args, ear=ear, unread=[[700.0, 720.0]])["flags"]) == 1
+
+
+def test_短い切れ端は次の字幕にまとめ_はいだけの字幕と間の空いた言葉は残す():
+    from subtitle_engine import tidy
+    rows = [("40歳", 0, 0.7), ("40歳から45歳くらい", 0.8, 3), ("今", 3.1, 4), ("やろうと思ってる", 4.1, 6),
+            ("はい", 6.1, 6.6), ("はい今日は晴れです", 6.7, 8), ("で", 8.1, 9), ("習っています", 9.1, 13), ("今", 13.1, 14),
+            ("その次", 16, 17)]
+    got, less = tidy.scraps([{"text": t, "start": a, "end": b} for t, a, b in rows])
+    assert less == 3
+    assert [(s["text"], s["start"]) for s in got] == [
+        ("40歳から45歳くらい", 0), ("今　やろうと思ってる", 3.1), ("はい", 6.1), ("はい今日は晴れです", 6.7), ("習っています", 8.1),
+        ("今", 13.1), ("その次", 16)]
+
+
+def test_でだけが長く出ていれば_詰まった前の字幕を割り直す():
+    from subtitle_engine import tidy
+    rows = [("前の話です", 0, 3), ("学校を受けることは大事で", 3.1, 3.9), ("受けるね", 4, 6), ("で", 6.1, 11.8), ("受かったんです", 12, 14)]
+    got, less = tidy.scraps([{"text": t, "start": a, "end": b} for t, a, b in rows])
+    assert less == 1 and [s["text"] for s in got] == [r[0] for r in rows if r[0] != "で"]
+    assert (got[1]["start"], got[2]["end"]) == (3.1, 11.8) and got[1]["end"] == got[2]["start"] and 9 < got[1]["end"] < 10

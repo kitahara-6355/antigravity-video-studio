@@ -155,6 +155,7 @@ def _compare(captions: list[dict], tokens: list, threshold: int) -> tuple[list[d
 # 印には、ほかの聞き取りのその字幕の所の字を候補として付ける。正しい字が候補にあれば、人は選ぶだけで済む。
 
 RECOGNISER = "音声認識"
+EARS_SUM = 6   # 2つの耳の食い違いの大きさの和。これ以上で印（flag_two_ears）
 # 候補の字の窓（字幕の前後の秒）。聞き取りの時刻は粗いので広めに取って、字の並びで切り出す
 OPTION_PAD = 2.0
 # 字幕の字のうち、これだけが聞き取りの字と並ばなければ候補にしない（並べ損ね）
@@ -249,13 +250,27 @@ def _replaced(text: str, regions: list[tuple[int, int, str]]) -> str:
     return text
 
 
-def flag_with_readings(captions: list[dict], sources: dict, threshold: int = THRESHOLD) -> list[dict]:
+def flag_two_ears(captions: list[dict], tokens: list, ear: list, reread=None) -> list[dict]:
+    """音声認識（``tokens``）と、文字起こし専用のモデルの聞き取り（``ear``）の、2つの耳で付ける印。
+
+    食い違いの大きさの和が ``EARS_SUM`` 以上なら印。2回とも、音声認識だけのときより印が減って当たりが増えた
+    （2026-12-24: 第1回 180 枚中 60 → 157 枚中 67、第2回 92 枚中 42 → 96 枚中 51）。仕上げの読み手が音を聞いて
+    読んだ字幕（``reread`` が真）は、残る間違いがほとんど書き方の違いなので、両方の耳が食い違うときだけにする
+    （第2回で 72 枚 → 30 枚。減った分に、人が聞き違いとして直した所は1つだけ）。"""
+    def pick(c: dict, scores: dict) -> bool:
+        both = len(scores) == 2 or not (reread and reread(c))
+        return both and sum(scores.values()) >= EARS_SUM
+    return flag_with_readings(captions, {RECOGNISER: tokens, "聞き直し": ear}, 1, pick)
+
+
+def flag_with_readings(captions: list[dict], sources: dict, threshold: int = THRESHOLD, pick=None) -> list[dict]:
     """``sources``（名前 → ``[字, 素材の秒]``）と食い違う字幕。音声認識（``RECOGNISER``）が食い違うか、
     2つ以上の聞き取りが食い違えば印。返り値は ``{i, score, why, by, tier, options}``:
     ``tier`` は 1（2つ以上が食い違う・先に見る）か 2（音声認識だけ）、``options`` は ``{t, by}`` の候補。
 
     候補は、字幕の字のうち、その聞き取りと食い違った所だけをその聞き取りの字に替えたもの（空白と改行は
     字幕のまま）。食い違った所が分からない印（数の違いだけ）は、聞き取りの字幕の所の字で替える。
+    ``pick``（字幕, 名前 → 食い違いの大きさ）を渡すと、印を付けるかをそれで決める。
     """
     per, where = {}, {}
     for name, toks in sources.items():
@@ -265,7 +280,8 @@ def flag_with_readings(captions: list[dict], sources: dict, threshold: int = THR
     out = []
     for c in captions:
         by = [name for name in sources if c["i"] in per[name]]
-        if not (len(by) >= 2 or RECOGNISER in by):
+        if not by or not (pick(c, {name: per[name][c["i"]]["score"] for name in by}) if pick
+                          else len(by) >= 2 or RECOGNISER in by):
             continue
         options: dict[str, list[str]] = {}
         for name in by:
