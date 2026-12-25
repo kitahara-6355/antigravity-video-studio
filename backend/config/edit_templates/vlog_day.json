@@ -1,0 +1,80 @@
+{
+ "id": "vlog_day",
+ "order": 12,
+ "name": "一日の記録",
+ "line": "ふだんの様子をやさしく残す",
+ "like": "暮らしの記録の動画",
+ "status": "使える",
+ "engine": "template",
+ "shape": "横",
+ "length": "5〜10分",
+ "shoot": [
+  {
+   "icon": "☀️",
+   "text": "朝や道具の絵"
+  },
+  {
+   "icon": "🚶",
+   "text": "歩く・準備する"
+  },
+  {
+   "icon": "🌙",
+   "text": "終わりの一言"
+  }
+ ],
+ "pace": {
+  "head": 0.25,
+  "tail": 0.5,
+  "pause_max": 0.9
+ },
+ "hand": {
+  "speed": 1.2,
+  "seconds": 5.0,
+  "mode": "whole"
+ },
+ "zoom": {
+  "from": 1.0,
+  "to": 1.03
+ },
+ "join": {
+  "kind": "black",
+  "seconds": 0.2
+ },
+ "grade": "eq=contrast=0.94:saturation=0.86:brightness=0.04,colorbalance=rs=0.05:bs=-0.04:rh=0.03:bh=-0.05",
+ "layout": {
+  "pic": [
+   192,
+   70,
+   1536,
+   864
+  ],
+  "bg": "#EFE8DC",
+  "edge": 16
+ },
+ "caption": {
+  "font": "pen",
+  "size": 62,
+  "fill": "#5A4A3C",
+  "shadow": 0,
+  "y": 0.935,
+  "chars": 34,
+  "width": 0.9,
+  "strong": "none",
+  "anim": "fade"
+ },
+ "side": {
+  "kind": "stamp",
+  "font": "pen",
+  "size": 56,
+  "fill": "#FFFFFF",
+  "x": 0.125,
+  "y": 0.12
+ },
+ "audio": {
+  "lufs": -18,
+  "bgm": "saikai_no_chikai",
+  "bgm_db": -12,
+  "duck_db": -8,
+  "sfx": []
+ }
+}

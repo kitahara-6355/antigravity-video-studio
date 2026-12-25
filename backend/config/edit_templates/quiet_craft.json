@@ -1,0 +1,74 @@
+{
+ "id": "quiet_craft",
+ "order": 5,
+ "name": "手元と余白",
+ "line": "書く手元をじっくり見せる",
+ "like": "作業を静かに見せる動画",
+ "legacy": "asmr_relaxation",
+ "status": "使える",
+ "shape": "横",
+ "length": "3〜10分",
+ "shoot": [
+  {
+   "icon": "🖌️",
+   "text": "寄りの手元"
+  },
+  {
+   "icon": "🎙️",
+   "text": "筆の音を録る"
+  },
+  {
+   "icon": "🤫",
+   "text": "話さなくてよい"
+  }
+ ],
+ "engine": "template",
+ "pace": {
+  "head": 0.5,
+  "tail": 0.9,
+  "pause_max": 3.0
+ },
+ "hand": {
+  "speed": 1.0,
+  "seconds": 6.0,
+  "mode": "whole"
+ },
+ "zoom": {
+  "from": 1.06,
+  "to": 1.0
+ },
+ "join": {
+  "kind": "black",
+  "seconds": 0.6
+ },
+ "grade": "eq=contrast=1.08:saturation=0.6:brightness=-0.02:gamma=0.95,vignette=PI/5",
+ "bars": 0.115,
+ "caption": {
+  "font": "mincho",
+  "size": 46,
+  "fill": "#EDE6D8",
+  "shadow": 0,
+  "y": 0.943,
+  "chars": 30,
+  "strong": "none",
+  "anim": "fade"
+ },
+ "side": {
+  "kind": "none"
+ },
+ "title": {
+  "font": "fude",
+  "size": 110,
+  "fill": "#F4EFE4",
+  "seconds": 3.0,
+  "cx": 0.77,
+  "y": 0.74
+ },
+ "audio": {
+  "lufs": -22,
+  "bgm": "saikai_no_chikai",
+  "bgm_db": -6,
+  "duck_db": -8,
+  "sfx": []
+ }
+}

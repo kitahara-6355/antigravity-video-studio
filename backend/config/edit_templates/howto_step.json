@@ -1,0 +1,83 @@
+{
+ "id": "howto_step",
+ "order": 4,
+ "name": "手順がわかる教室",
+ "line": "書き方のコツを順番に見せる",
+ "like": "料理や学びのハウツー動画",
+ "status": "使える",
+ "shape": "横",
+ "length": "3〜8分",
+ "shoot": [
+  {
+   "icon": "✍️",
+   "text": "真上から手元"
+  },
+  {
+   "icon": "🔢",
+   "text": "手順で区切る"
+  },
+  {
+   "icon": "🏁",
+   "text": "最後に完成の字"
+  }
+ ],
+ "engine": "template",
+ "pace": {
+  "head": 0.12,
+  "tail": 0.25,
+  "pause_max": 0.45
+ },
+ "hand": {
+  "speed": 1.6,
+  "seconds": 8.4,
+  "mode": "steps"
+ },
+ "zoom": {
+  "from": 1.0,
+  "to": 1.0
+ },
+ "join": {
+  "kind": "cut"
+ },
+ "grade": "eq=contrast=1.02:saturation=1.03:brightness=0.02",
+ "layout": {
+  "pic": [
+   40,
+   130,
+   1312,
+   738
+  ],
+  "bg": "#F6F1E7"
+ },
+ "caption": {
+  "font": "gothic",
+  "size": 64,
+  "fill": "#2B2A28",
+  "shadow": 0,
+  "y": 0.92,
+  "cx": 0.3625,
+  "chars": 21,
+  "strong": "color",
+  "strong_fill": "#C8402F",
+  "strong_scale": 1.0,
+  "anim": "none"
+ },
+ "side": {
+  "kind": "steps",
+  "font": "gothic",
+  "size": 56,
+  "fill": "#2B2A28",
+  "accent": "#C8402F",
+  "x": 0.722,
+  "y": 0.12
+ },
+ "audio": {
+  "lufs": -16,
+  "bgm": "white_cocktail",
+  "bgm_db": -20,
+  "duck_db": -6,
+  "sfx": [
+   "tick"
+  ]
+ }
+}

@@ -1,0 +1,75 @@
+{
+ "id": "news_brief",
+ "order": 11,
+ "name": "お知らせ",
+ "line": "催しや募集をきちんと伝える",
+ "like": "テレビの情報コーナー",
+ "status": "使える",
+ "engine": "template",
+ "shape": "横",
+ "length": "1〜2分",
+ "shoot": [
+  {
+   "icon": "📅",
+   "text": "日にちと場所"
+  },
+  {
+   "icon": "🎥",
+   "text": "正面で落ち着く"
+  },
+  {
+   "icon": "🖼️",
+   "text": "会場や作品の絵"
+  }
+ ],
+ "pace": {
+  "head": 0.15,
+  "tail": 0.3,
+  "pause_max": 0.5
+ },
+ "hand": {
+  "speed": 1.5,
+  "seconds": 4.0,
+  "mode": "whole"
+ },
+ "zoom": {
+  "from": 1.0,
+  "to": 1.02
+ },
+ "join": {
+  "kind": "cut"
+ },
+ "grade": "eq=contrast=1.04:saturation=1.0",
+ "caption": {
+  "font": "gothic",
+  "size": 54,
+  "fill": "#FFFFFF",
+  "outline": [
+   "#10233F",
+   9
+  ],
+  "shadow": 0.4,
+  "y": 0.7,
+  "chars": 22,
+  "strong": "none",
+  "anim": "none"
+ },
+ "side": {
+  "kind": "headline",
+  "font": "gothic",
+  "size": 62,
+  "fill": "#FFFFFF",
+  "bg": "#10233FEE",
+  "accent": "#C22F3D",
+  "y": 0.83
+ },
+ "audio": {
+  "lufs": -16,
+  "bgm": "white_cocktail",
+  "bgm_db": -20,
+  "duck_db": -6,
+  "sfx": [
+   "tick"
+  ]
+ }
+}

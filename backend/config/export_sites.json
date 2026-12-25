@@ -685,6 +685,16 @@
       "tools": [
         "compose"
       ]
+    },
+    {
+      "id": "backend/program_package/template_render.py::render",
+      "file": "backend/program_package/template_render.py",
+      "symbol": "render",
+      "status": "intermediate",
+      "reason": "編集テンプレート（型）で書き出した案の動画を、人が --out で指した所に書く。完成品の置き場（vault-outputs の final・shorts）を指すと断る。投稿の口は無く、公開は北原さんの OK の後に投稿の表から行う（走査は音の途中のファイルの write_bytes に掛かった）",
+      "tools": [
+        "write_bytes"
+      ]
     }
   ]
 }
