@@ -1,0 +1,290 @@
+"""編集テンプレートの書き出し。切れごとに小さく作ってつなぎ、音は最後に1回で乗せる（映像を圧縮し直さない）。"""
+from __future__ import annotations
+
+import math
+import subprocess
+import tempfile
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+
+from backend.program_package import template_look as look
+from backend.program_package.edit_templates import FPS, Shot, TemplateError, shots, total
+
+W, H, RATE = look.W, look.H, 48000
+FADE = 0.25        # 字の出入り（秒）
+WORKERS = 2
+
+
+def _run(args: list[str]) -> bytes:
+    r = subprocess.run(["ffmpeg", "-hide_banner", "-v", "error", "-nostdin", *args], capture_output=True)
+    if r.returncode:
+        raise TemplateError("ffmpeg: " + r.stderr.decode(errors="replace")[-600:])
+    return r.stdout
+
+
+def duration(path: str | Path) -> float:
+    r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path)],
+                       capture_output=True, text=True)
+    if r.returncode:
+        raise TemplateError(f"素材を読めません: {path}")
+    return float(r.stdout)
+
+
+# ─── 絵 ────────────────────────────────────────────────
+
+Overlay = tuple[Image.Image, int, int, bool]     # 絵、何コマ目から、何コマ目まで（含まない）、ふわっと出すか
+
+
+def overlays(t: dict, draft: dict, rows: list[Shot], i: int) -> list[Overlay]:
+    s, out, n = rows[i], [], rows[i].n
+    cap, side, title = t["caption"], t.get("side") or {}, draft.get("title", "")
+    if t.get("bars"):
+        out.append((look.bars(float(t["bars"])), 0, n, False))
+    kind = side.get("kind", "none")
+    if kind == "vertical" and i == 0 and title:
+        out.append((look.vertical(title, side), 0, n, True))
+    elif kind == "vertical" and draft.get("name") and s.kind == "talk" and s.first and \
+            not any(r.kind == "talk" for r in rows[:i]):
+        out.append((look.vertical(draft["name"], side), 0, n, True))
+    elif kind == "tag" and title:
+        out.append((look.tag(title, side), 0, n, False))
+    elif kind == "steps":
+        names = next((r.steps for r in rows if r.steps), [])
+        now = s.step
+        if now is None:                          # 手元の後の話は、全部済んだ形で出す
+            now = len(names) if any(r.steps for r in rows[:i]) else None
+        out.append((look.steps(names, now, title, side), 0, n, False))
+    elif kind == "progress":
+        out.append((look.progress((s.at + n) / (rows[-1].at + rows[-1].n), side), 0, n, False))
+    if s.kind == "hook":
+        y = float(t["hook"].get("y", 0.5))
+        big = look.big(s.text, {**t["hook"], "outline": cap.get("outline")}, y)
+        for k, (a, b) in zip((1.6, 1.15, 1.0), ((0, 2), (2, 4), (4, n))):
+            out.append((look.scaled(big, k, y) if k != 1 else big, a, min(b, n), False))
+    if t.get("title") and i == 0 and title:
+        out.append((look.big(title, t["title"], float(t["title"].get("y", 0.5))), 0, min(n, round(t["title"]["seconds"] * FPS)), True))
+    text, strong = s.text, s.strong
+    if s.kind == "hand" and s.step is not None and s.steps:
+        text, strong = s.steps[s.step], ""
+    if s.kind != "hook" and text:
+        img = look.caption(text, strong, cap)
+        if cap.get("anim") == "pop" and s.first and n > 8:
+            cy, cx = float(cap["y"]), float(cap.get("cx", 0.5))
+            out += [(look.scaled(img, 0.7, cy, cx), 0, 2, False), (look.scaled(img, 1.1, cy, cx), 2, 4, False),
+                    (img, 4, n, False)]
+        else:
+            out.append((img, 0, n, cap.get("anim") == "fade"))
+    return out
+
+
+def picture(t: dict, s: Shot) -> str:
+    """素材の1切れを、寄り・色味・つなぎの順に整えるフィルタ。"""
+    z0, z1 = s.zoom
+    g = [f"setpts=(PTS-STARTPTS)/{s.speed}", f"fps={FPS}", f"scale={W}:{H}:force_original_aspect_ratio=increase:flags=bicubic",
+         f"crop={W}:{H}", f"tpad=stop_mode=clone:stop_duration=1,trim=end_frame={s.n},setpts=PTS-STARTPTS"]
+    if (z0, z1) != (1.0, 1.0):
+        # 寄りは小数の位置で補間する（1画素ずつの拡大だと、ゆっくりのときに震えて見える）
+        z = f"({z0}+({z1}-{z0})*on/{max(1, s.n - 1)})" if z0 != z1 else f"{z0}"
+        fx, fy = s.focus
+        x0, y0 = f"(W*{fx}*(1-1/{z}))", f"(H*{fy}*(1-1/{z}))"
+        x1, y1 = f"({x0}+W/{z})", f"({y0}+H/{z})"
+        g.append(f"perspective=x0='{x0}':y0='{y0}':x1='{x1}':y1='{y0}':x2='{x0}':y2='{y1}':x3='{x1}':y3='{y1}'"
+                 f":interpolation=cubic:sense=source:eval={'init' if z0 == z1 else 'frame'}")
+    if t.get("grade"):
+        g.append(t["grade"])
+    box = t.get("layout")
+    if box:
+        x, y, w, h = box["pic"]
+        g.append(f"scale={w}:{h}:flags=bicubic,pad={W}:{H}:{x}:{y}:color=0x{box['bg'].lstrip('#')}")
+    return ",".join(g)
+
+
+def joins(t: dict, rows: list[Shot], i: int) -> str:
+    """切れの端の暗転・白い光。字にも掛かるので最後に入れる。"""
+    j, n = t.get("join") or {}, rows[i].n
+    if j.get("kind") not in ("black", "flash"):
+        return ""
+    f = max(1, round(float(j["seconds"]) * FPS))
+    f = min(f, n // 2)
+    if j["kind"] == "flash":
+        return f",fade=t=in:s=0:n={f}:color=white" if i and rows[i].first and f else ""
+    return f",fade=t=in:s=0:n={f},fade=t=out:s={n - f}:n={f}" if f else ""
+
+
+def _shot_args(t: dict, draft: dict, rows: list[Shot], i: int, folder: Path) -> tuple[list[str], str]:
+    s = rows[i]
+    args = ["-ss", f"{s.start:.3f}", "-t", f"{s.end - s.start + 0.2:.3f}", "-i", str(draft["material"])]
+    g, cur = [f"[0:v]{picture(t, s)},format=yuv420p[v0]"], "v0"
+    for k, (img, a, b, soft) in enumerate(overlays(t, draft, rows, i), 1):
+        path = folder / f"{i:03d}_{k}.png"
+        img.save(path, compress_level=1)
+        args += ["-i", str(path)]
+        fade = min(round(FADE * FPS), max(1, (b - a) // 3))
+        soften = f",fade=t=in:s={a}:n={fade}:alpha=1,fade=t=out:s={b - fade}:n={fade}:alpha=1" if soft else ""
+        g.append(f"[{k}:v]format=rgba,loop=loop=-1:size=1,setpts=N/{FPS}/TB,trim=end_frame={s.n + 1}{soften}[o{k}]")
+        g.append(f"[{cur}][o{k}]overlay=0:0:eof_action=pass:enable='between(n,{a},{b - 1})'[v{k}]")
+        cur = f"v{k}"
+    g.append(f"[{cur}]null{joins(t, rows, i)},format=yuv420p[v]")
+    return args, ";".join(g)
+
+
+def _each(rows: list[Shot], work: Callable[[int], Path]) -> list[Path]:
+    with ThreadPoolExecutor(WORKERS) as pool:
+        return list(pool.map(work, range(len(rows))))
+
+
+# ─── 音 ────────────────────────────────────────────────
+
+def _pcm(path: str | Path, start: float = 0.0, seconds: float | None = None) -> np.ndarray:
+    more = ["-t", f"{seconds:.3f}"] if seconds is not None else []
+    raw = _run(["-ss", f"{start:.3f}", *more, "-i", str(path), "-vn", "-ac", "2", "-ar", str(RATE), "-f", "f32le", "-"])
+    return np.frombuffer(raw, np.float32).reshape(-1, 2).copy()
+
+
+def _db(v: float) -> float:
+    return 10 ** (v / 20)
+
+
+def _rms(x: np.ndarray) -> float:
+    return float(np.sqrt((x ** 2).mean())) if len(x) else 0.0
+
+
+def effect(name: str) -> np.ndarray:
+    """効果音。計算で作る（よその音源を使わないので、公開しても申し立ての心配が無い）。"""
+    def t(sec):
+        return np.arange(round(sec * RATE)) / RATE
+    if name == "pop":
+        x = t(0.12)
+        y = np.sin(2 * math.pi * (520 * x + 2600 * x ** 2)) * np.exp(-x * 38)
+    elif name == "tick":
+        x = t(0.35)
+        y = (np.sin(2 * math.pi * 1318 * x) + 0.5 * np.sin(2 * math.pi * 1976 * x)) * np.exp(-x * 14) * 0.6
+    elif name == "hit":
+        x = t(0.5)
+        y = np.sin(2 * math.pi * (55 * x + 9 * (1 - np.exp(-x * 30)))) * np.exp(-x * 9) * 1.4
+    elif name == "whoosh":
+        x = t(0.32)
+        noise = np.random.default_rng(7).standard_normal(len(x))
+        y = np.convolve(noise, np.ones(24) / 24, "same") * np.sin(math.pi * x / 0.32) ** 2 * 1.6
+    else:
+        raise TemplateError(f"効果音「{name}」はありません")
+    return np.repeat((y * 0.35).astype(np.float32)[:, None], 2, 1)
+
+
+def _soft(x: np.ndarray, sec: float = 0.012) -> np.ndarray:
+    """切れ目のプチッという音を消す。"""
+    k = min(round(sec * RATE), len(x) // 2)
+    if k:
+        ramp = np.linspace(0, 1, k, dtype=np.float32)[:, None]
+        x[:k] *= ramp
+        x[-k:] *= ramp[::-1]
+    return x
+
+
+def sound(t: dict, draft: dict, rows: list[Shot], music_dir: str | Path | None) -> np.ndarray:
+    size = round(total(rows) * RATE)
+    voice = np.zeros((size + RATE, 2), np.float32)
+    active = np.zeros(size + RATE, np.float32)
+    talk = [s for s in rows if s.kind == "talk"]
+    for s in talk:
+        at = round(s.at / FPS * RATE)
+        x = _pcm(draft["material"], s.start, s.seconds)
+        # 1つの発話を途中で分けた所は切れ目なしにつなぐ
+        x = _soft(x) if s.first and s.last else x
+        voice[at:at + len(x)] += x[: len(voice) - at]
+        active[at:at + len(x)] = 1
+    a = t["audio"]
+    level = _rms(voice[active > 0]) or _db(-22)
+    mix = voice.copy()
+    if a.get("bgm") and music_dir:
+        from backend.program_package import music
+        track = music.load_ledger()["tracks"].get(a["bgm"])
+        path = Path(music_dir) / (track or {}).get("file", "")
+        if not track or not path.is_file():
+            raise TemplateError(f"曲「{a['bgm']}」が {music_dir} にありません（python -m backend.program_package.music fetch）")
+        bgm = _pcm(path, float(a.get("bgm_start", 0)), total(rows) + 0.5)
+        reps = math.ceil(size / max(1, len(bgm)))
+        bgm = np.tile(bgm, (reps, 1))[:size]
+        bgm *= level * _db(a["bgm_db"]) / (_rms(bgm) or 1)
+        # 話している間は下げる。急に動かすと波打って聞こえるので 0.4 秒でならす
+        k = round(0.4 * RATE)
+        c = np.cumsum(np.pad(active[:size], (k // 2, k - k // 2)))
+        near = (c[k:] - c[:-k])[:size] / k
+        bgm *= (1 - near * (1 - _db(a.get("duck_db", 0))))[:, None].astype(np.float32)
+        out = min(size, round(1.5 * RATE))
+        bgm[-out:] *= np.linspace(1, 0, out, dtype=np.float32)[:, None]
+        mix[:size] += bgm
+    names = a.get("sfx") or []
+    if names:
+        for k, s in enumerate([s for s in rows if s.first or s.step is not None]):
+            e = effect(names[k % len(names)]) * (level / _db(-22))
+            at = round(s.at / FPS * RATE)
+            mix[at:at + len(e)] += e[: len(mix) - at]
+    return mix[:size]
+
+
+def _lufs(path: Path) -> float:
+    from backend.program_package import music
+    return music.lufs(path)
+
+
+# ─── 書き出し ───────────────────────────────────────────
+
+def render(t: dict, draft: dict, out: str | Path, *, music_dir: str | Path | None = None, crf: int = 18) -> Path:
+    out = Path(out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    rows = shots(t, draft, duration(draft["material"]))
+    look.thumbnail.ensure_fonts()
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = Path(tmp)
+
+        def one(i: int) -> Path:
+            args, graph = _shot_args(t, draft, rows, i, folder)
+            path = folder / f"{i:03d}.mp4"
+            _run([*args, "-filter_complex", graph, "-map", "[v]", "-frames:v", str(rows[i].n), "-r", str(FPS),
+                  "-c:v", "libx264", "-preset", "medium", "-crf", str(crf), "-video_track_timescale", "15360", str(path)])
+            return path
+
+        files = _each(rows, one)
+        (folder / "list.txt").write_text("".join(f"file '{p.name}'\n" for p in files), encoding="utf-8")
+        wav = folder / "mix.f32"
+        wav.write_bytes(sound(t, draft, rows, music_dir).astype("<f4").tobytes())
+        pcm = ["-f", "f32le", "-ar", str(RATE), "-ac", "2", "-i", str(wav)]
+        flat = folder / "mix.wav"
+        _run([*pcm, "-c:a", "pcm_f32le", str(flat)])
+        gain = float(t["audio"]["lufs"]) - _lufs(flat) if _rms(np.frombuffer(wav.read_bytes(), "<f4")) > 1e-4 else 0.0
+        limit = f"volume={gain:.2f}dB,aresample=192000,alimiter=limit={_db(-1.5):.4f}:level=0,aresample={RATE}"
+        _run(["-y", "-f", "concat", "-safe", "0", "-i", str(folder / "list.txt"), *pcm, "-map", "0:v", "-map", "1:a",
+              "-c:v", "copy", "-af", limit, "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(out)])
+    want, got = total(rows), duration(out)
+    if abs(want - got) > 0.15:
+        raise TemplateError(f"出来上がりの長さが合いません（{want:.2f} 秒のはずが {got:.2f} 秒）")
+    return out
+
+
+def sheet(t: dict, draft: dict, out: str | Path, width: int = 480) -> Path:
+    """書き出す前の下見。切れごとに真ん中の1コマを並べる。"""
+    rows = shots(t, draft, duration(draft["material"]))
+    look.thumbnail.ensure_fonts()
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = Path(tmp)
+
+        def one(i: int) -> Path:
+            args, graph = _shot_args(t, draft, rows, i, folder)
+            path = folder / f"{i:03d}.png"
+            _run([*args, "-filter_complex", graph + f";[v]select='eq(n,{rows[i].n // 2})',scale={width}:-2[s]",
+                  "-map", "[s]", "-frames:v", "1", str(path)])
+            return path
+
+        cells = [Image.open(p).convert("RGB") for p in _each(rows, one)]
+        cols = min(4, len(cells))
+        h = cells[0].height
+        img = Image.new("RGB", (cols * width, math.ceil(len(cells) / cols) * h), "#222222")
+        for k, c in enumerate(cells):
+            img.paste(c, (k % cols * width, k // cols * h))
+    img.save(out, quality=90)
+    return Path(out)

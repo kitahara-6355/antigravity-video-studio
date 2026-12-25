@@ -339,3 +339,104 @@ def test_new_robust_guards():
     assert rules["lead_frames"] == 3
     assert rules["trail_frames"] == 4
     assert rules["min_display_seconds"] == 1.2
+
+
+# ─── 編集テンプレート（型を選ぶ自動編集・2026-12-25）─────────────────────────
+
+def _draft(**more):
+    return {"title": "米を書く", "name": "名前", "material": "raw.mp4", "items": [
+        {"kind": "talk", "start": 1.0, "end": 3.0, "text": "字は生まれつきだと諦めていませんか？"},
+        {"kind": "hand", "start": 5.0, "end": 25.0,
+         "steps": [{"at": 5.0, "text": "点"}, {"at": 9.0, "text": "横と縦"}, {"at": 18.0, "text": "はらい"}]},
+        {"kind": "talk", "start": 26.0, "end": 28.0, "text": "3つの決まりで書けます"},
+        {"kind": "talk", "start": 28.5, "end": 30.0, "text": "書いてみましょう"}], **more}
+
+
+def test_edit_templates_all_fit_the_portal():
+    from backend.program_package import edit_templates as et
+    every = et.load_all()
+    assert list(every)[0] == "talk_birei" and len(every) == 6
+    assert [p for t in every.values() for p in et.problems(t)] == []
+    media = {k: {"poster": "P" + k, "sample": "S" + k} for k in every if k != "howto_step"}
+    data = et.portal(every, media)
+    assert (data["kind"], data["version"]) == ("avs.edit_templates", 1)
+    assert "howto_step" not in [r["id"] for r in data["templates"]]       # 絵の無い型は出さない
+    assert not any("caption" in r or "engine" in r for r in data["templates"])
+
+
+def test_edit_templates_find_the_first_four_by_the_old_id():
+    from backend.program_package import edit_templates as et
+    from backend.template_constants import PRODUCTION_TEMPLATES
+    assert {et.load(k)["legacy"] for k in PRODUCTION_TEMPLATES} == set(PRODUCTION_TEMPLATES)
+    with pytest.raises(et.TemplateError):
+        et.load("no_such")
+
+
+@pytest.mark.parametrize("key", ["doc_quiet", "talk_pop", "howto_step", "quiet_craft", "challenge_fast"])
+def test_edit_template_shots_are_gapless_and_stay_in_the_material(key):
+    from backend.program_package import edit_templates as et
+    rows = et.shots(et.load(key), _draft(), 30.0)
+    at = 0
+    for s in rows:
+        assert s.at == at and 0 <= s.start < s.end <= 30.0
+        at += s.n
+    # 次の発話の声が入らない
+    first = next(s for s in reversed(rows) if s.kind == "talk" and s.text == "3つの決まりで書けます")
+    assert first.end <= 28.5
+
+
+def test_edit_template_pace_and_steps():
+    from backend.program_package import edit_templates as et
+    quiet, fast = (et.shots(et.load(k), _draft(pick={k: [0]}), 30.0) for k in ("doc_quiet", "talk_pop"))
+    assert et.total(quiet) > et.total(fast)                                 # 静かな型は間を残す
+    steps = [s for s in et.shots(et.load("howto_step"), _draft(), 30.0) if s.kind == "hand"]
+    assert [s.step for s in steps] == [0, 1, 2]
+    assert steps[1].end == 18.0 and steps[1].start >= 9.0                   # 手順は書き上がりの側を残す
+    assert et.shots(et.load("challenge_fast"), _draft(), 30.0)[0].kind == "hook"
+
+
+def test_edit_template_strong_word_and_draft_from_lock():
+    from backend.program_package import edit_templates as et
+    assert et.strong_of({"text": "3つの決まりで書けます"}) == "3つの"
+    assert et.strong_of({"text": "なんでも", "strong": "も"}) == "も"
+    assert et.strong_of({"text": "はい"}) == ""
+    lock = {"ranges": [[10, 14], [20, 25]], "segments": [{"start": 1, "end": 3, "text": "あ\nい"},
+                                                         {"start": 5, "end": 8, "text": "う"}]}
+    items = et.draft_of(lock, "raw.mp4")["items"]
+    assert [(i["start"], i["end"], i["text"]) for i in items] == [(11, 13, "あい"), (21, 24, "う")]
+
+
+def test_edit_template_caption_wrap_keeps_the_strong_word():
+    from backend.program_package.template_look import wrap
+    assert wrap("ルールが分かれば、もうどんな文字が来ても大丈夫！", 15) == ["ルールが分かれば、", "もうどんな文字が来ても大丈夫！"]
+    lines = wrap("これは生まれつきだと思うことはありませんか", 12, "生まれつき")
+    assert any("生まれつき" in line for line in lines) and "".join(lines) == "これは生まれつきだと思うことはありませんか"
+
+
+def test_edit_template_of_the_talk_show_is_left_to_its_own_tool(tmp_path, capsys):
+    from backend.program_package import edit_templates as et
+    f = tmp_path / "d.json"
+    f.write_text("{}", encoding="utf-8")
+    assert et.main(["render", "talk_birei", "--draft", str(f), "--out", str(tmp_path / "o.mp4")]) == 1
+    assert "kai init" in capsys.readouterr().err
+
+
+def test_edit_template_render_has_the_planned_length(tmp_path, monkeypatch):
+    import shutil
+    import subprocess
+    if not shutil.which("ffmpeg"):
+        pytest.skip("ffmpeg が無い")
+    from PIL import Image
+    from backend.program_package import edit_templates as et, template_render as tr
+    raw = tmp_path / "raw.mp4"
+    made = subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=320x180:r=30:d=4", "-f", "lavfi",
+                           "-i", "sine=440:d=4", "-c:v", "libx264", "-c:a", "aac", "-shortest", str(raw)])
+    if made.returncode:
+        pytest.skip("この ffmpeg では素材を作れない")
+    monkeypatch.setattr(tr.look.thumbnail, "ensure_fonts", lambda: False)
+    monkeypatch.setattr(tr, "overlays", lambda t, d, rows, i: [(Image.new("RGBA", (1920, 1080)), 0, rows[i].n, True)])
+    draft = {"title": "", "material": str(raw), "items": [{"kind": "talk", "start": 0.5, "end": 1.5, "text": "あ"},
+                                                          {"kind": "hand", "start": 2.0, "end": 3.0}]}
+    t = et.load("quiet_craft")
+    out = tr.render(t, draft, tmp_path / "out.mp4")
+    assert abs(tr.duration(out) - et.total(et.shots(t, draft, 4.0))) < 0.15
