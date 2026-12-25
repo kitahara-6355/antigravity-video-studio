@@ -103,6 +103,13 @@ class ModelGovernanceEngine:
     MAX_RETRY_PER_MODEL = 2
     RETRY_DELAY_SECONDS = 2
     BACKOFF_MAX_SECONDS = 60.0
+    # ここで再試行しない呼び出し元。自分で数十秒待って替えのモデルへ回す。1日 20 回の枠では断られた 503 も数に入り、
+    # 数秒おきの叩き直しで、良いほうのモデルの枠が 9 まとまりのうち 2 つで尽きた（2026-12-25 の実測: 503 が 18 回）
+    SINGLE_TRY_CALLERS = frozenset({"caption_reader"})
+
+    def retries(self, caller: str) -> int:
+        """同じモデルを叩き直す回数。"""
+        return 0 if caller in self.SINGLE_TRY_CALLERS else self.MAX_RETRY_PER_MODEL
 
     def __new__(cls):
         if cls._instance is None:
@@ -686,11 +693,11 @@ def _attempt_with_backoff(call, *, model: str, caller: str):
     再試行が尽きたとき・再試行対象外のエラーのときは例外をそのまま
     送出する。**降格するかどうかは呼び出し元のフォールバックループが決める。**
     """
-    for attempt in range(model_governance.MAX_RETRY_PER_MODEL + 1):
+    for attempt in range(model_governance.retries(caller) + 1):
         try:
             return call()
         except (APIError, GoogleAPICallError) as e:
-            if attempt >= model_governance.MAX_RETRY_PER_MODEL:
+            if attempt >= model_governance.retries(caller):
                 raise
             if not model_governance.is_retryable_error(e):
                 raise
@@ -708,11 +715,11 @@ async def _attempt_with_backoff_async(call, *, model: str, caller: str):
     """`_attempt_with_backoff` の非同期版。`call` はコルーチンを返すこと。"""
     import asyncio
 
-    for attempt in range(model_governance.MAX_RETRY_PER_MODEL + 1):
+    for attempt in range(model_governance.retries(caller) + 1):
         try:
             return await call()
         except (APIError, GoogleAPICallError) as e:
-            if attempt >= model_governance.MAX_RETRY_PER_MODEL:
+            if attempt >= model_governance.retries(caller):
                 raise
             if not model_governance.is_retryable_error(e):
                 raise
@@ -735,7 +742,7 @@ def _note_fallback(requested: str, to: str, last_error, hops: int, caller: str) 
     上限＋1回、404 のように再試行しないなら段ごとに1回）。記録の失敗で呼び出しを落とさない。
     """
     try:
-        per_hop = (model_governance.MAX_RETRY_PER_MODEL + 1
+        per_hop = (model_governance.retries(caller) + 1
                    if last_error is not None and model_governance.is_retryable_error(last_error) else 1)
         record_fallback(requested=requested, to=to,
                         reason=model_governance._classify_error(last_error) if last_error else "unknown",

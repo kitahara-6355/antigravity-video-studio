@@ -566,3 +566,12 @@ def test_枠が戻ったらまた叩く(engine, monkeypatch):
     monkeypatch.setattr(_mg.time, "monotonic", lambda: now + 40000)
 
     assert engine.exhausted_error("model-a") is None
+
+
+def test_自分で待つ呼び出し元は叩き直さない(engine):
+    """字幕の読み手は1日 20 回の枠で、断られた 503 も数に入る。ここで叩き直すと枠が先に尽きる。"""
+    real = MagicMock()
+    real.generate_content.side_effect = _api_error(503, "UNAVAILABLE")
+    with pytest.raises(APIError):
+        GovernedModelsProxy(real, "caption_reader").generate_content(model="model-b")
+    assert real.generate_content.call_count == 1
