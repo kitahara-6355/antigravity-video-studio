@@ -562,3 +562,140 @@ def test_a_failed_gemini_uses_the_local_listener_when_it_is_ready(tmp_path, monk
     assert result.success and result.data["engine"] == "local"
     assert [s["text"] for s in ctx.segments] == ["あい", "う"]
     assert any("手元の音声認識で起こしました" in w and "枠切れ" in w for w in ctx.warnings)
+
+
+# --- お客さまの素材（customer_mode・local_listeners）------------------------------------
+
+
+@pytest.fixture
+def customer(monkeypatch):
+    """お客さま用にする。鍵は本物の形の値を入れておき、外れることも見る。"""
+    import http.client
+
+    import httpx
+    import requests
+
+    from backend import customer_mode
+    monkeypatch.setenv("GOOGLE_API_KEY", "not-a-dummy")
+    monkeypatch.setenv(customer_mode.ENV, "1")
+    for owner, name in ((http.client.HTTPConnection, "putrequest"), (httpx.Client, "send"),
+                        (httpx.AsyncClient, "send"), (requests.Session, "send")):
+        monkeypatch.setattr(owner, name, getattr(owner, name))   # 終わったら見張りを外す
+    customer_mode.enter()
+    return customer_mode
+
+
+class _Heard:
+    """区間の番号を字にして返す、手元の聞き取りの代わり。"""
+
+    def __init__(self, key):
+        self.key, self.n = key, 0
+
+    def create_stream(self):
+        import types
+        return types.SimpleNamespace(accept_waveform=lambda *a: None, result=types.SimpleNamespace(text=""))
+
+    def decode_stream(self, stream):
+        stream.result.text = f"こんにちは皆さんお元気ですか{self.n}番です"
+        self.n += 1
+
+
+def _listen(monkeypatch, seconds=20):
+    import numpy as np
+    from subtitle_engine import aligner, local_listeners
+    pcm = np.ones(16000 * seconds, dtype=np.float32) * 0.1
+    pcm[16000 * 10 - 4000:16000 * 10 + 4000] = 0    # 10 秒の所で2つに切れる
+    monkeypatch.setattr(aligner, "_read_pcm", lambda m: pcm)
+    monkeypatch.setattr(local_listeners, "missing", lambda: [])
+    monkeypatch.setattr(local_listeners.listen, "__kwdefaults__", {"recognizer": _Heard, "pcm": None})
+    return local_listeners
+
+
+def test_customer_material_never_reaches_gemini_and_waits_for_the_reading(tmp_path, monkeypatch, customer):
+    from subtitle_engine import gemini_transcriber
+    monkeypatch.setenv("AVS_TRANSCRIBE_ENGINE", "gemini")   # 指定があっても、お客さま用が勝つ
+    monkeypatch.setattr(gemini_transcriber, "transcribe", lambda *a, **k: pytest.fail("Gemini を呼んだ"))
+    local = _listen(monkeypatch)
+    video = _video(tmp_path)
+
+    first = asyncio.run(TranscribeWorker().execute(PipelineContext(video_path=str(video))))
+    assert not first.success and "Claude が読んで" in first.detail
+
+    page = next(tmp_path.glob("_local_sheet_*.md"))
+    assert page.read_text(encoding="utf-8").count("- whisper: ") == 2
+    local._cache(video, "reading").write_text(json.dumps(
+        {"rows": {"0": "はい、皆さんこんにちは。／お元気ですか。", "1": "ありがとうございます。"}}), encoding="utf-8")
+    ctx = PipelineContext(video_path=str(video))
+    second = asyncio.run(TranscribeWorker().execute(ctx))
+    assert second.success and second.data["engine"] == "local"
+    assert [s["text"] for s in ctx.segments] == ["はい、皆さんこんにちは。", "お元気ですか。", "ありがとうございます。"]
+    assert ctx.segments[0]["start"] == 0 and ctx.segments[-1]["end"] == pytest.approx(20, abs=0.1)
+
+
+def test_a_reading_with_holes_or_invented_words_is_sent_back(tmp_path, monkeypatch):
+    local = _listen(monkeypatch)
+    got = local.listen(_video(tmp_path))
+    assert local.problems({"0": "はい皆さんこんにちはお元気ですか"}, got) == ["1 番の答えが無い"]
+    bad = local.problems({"0": "", "1": "聞いていない言葉" * 10}, got)
+    assert "ほとんど無い" in bad[0] and "ずっと長い" in bad[1]
+
+
+def test_audio_is_cut_at_quiet_places_without_gaps():
+    import numpy as np
+    from subtitle_engine import local_listeners
+    pcm = np.ones(16000 * 30, dtype=np.float32) * 0.2
+    pcm[16000 * 9:16000 * 9 + 8000] = 0
+    spans = local_listeners.cut(pcm)
+    assert 9 <= spans[0][1] <= 9.5
+    assert all(b - a <= local_listeners.MAX_SEC for a, b in spans)
+    assert [a for a, _ in spans[1:]] == [b for _, b in spans[:-1]] and spans[-1][1] == 30
+
+
+def test_customer_mode_drops_the_key_and_blocks_other_hosts(customer):
+    import importlib.util
+    import urllib.request
+
+    import httpx
+    import requests
+    assert "GOOGLE_API_KEY" not in os.environ
+    os.environ["GOOGLE_API_KEY"] = "back-again"   # .env を読み直して鍵が戻っても渡さない
+    # 他のテストが偽物に差し替えていることがあるので、本物をファイルから読む
+    spec = importlib.util.spec_from_file_location(
+        "factory_for_customer", Path(__file__).resolve().parents[1] / "gemini_client_factory.py")
+    factory = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(factory)
+    assert factory._get_raw_client() is None
+    url = "https://generativelanguage.googleapis.com/v1beta/models"
+    for send in (httpx.get, requests.get, urllib.request.urlopen):
+        with pytest.raises(customer.SendBlocked):
+            send(url)
+    customer.check("www.googleapis.com")
+
+
+def test_customer_mode_is_off_unless_the_episode_says_so(tmp_path, monkeypatch):
+    from backend import customer_mode
+    monkeypatch.delenv(customer_mode.ENV, raising=False)
+    spec = tmp_path / "episode.json"
+    assert customer_mode.enter_if(spec) is False
+    spec.write_text("{}", encoding="utf-8")
+    assert customer_mode.enter_if(spec) is False
+    customer_mode.check("generativelanguage.googleapis.com")
+    entered = []
+    monkeypatch.setattr(customer_mode, "enter", lambda: entered.append(1))
+    spec.write_text('{"customer": true}', encoding="utf-8")
+    customer_mode.enter_if(spec)
+    assert entered == [1]
+
+
+def test_customer_run_record_names_no_outside_model(monkeypatch):
+    from agents.pipeline_coordinator import PipelineCoordinator
+    from agents.workers import ProofreadWorker
+
+    from backend import customer_mode
+    args = lambda w: PipelineCoordinator._stage_args(None, w, PipelineContext(video_path="x.mp4"))[1]  # noqa: E731
+    monkeypatch.delenv(customer_mode.ENV, raising=False)
+    assert args(ProofreadWorker())["task"] == "proofreader"
+    monkeypatch.setenv(customer_mode.ENV, "1")
+    for worker in (TranscribeWorker(), ProofreadWorker()):
+        got = args(worker)
+        assert "task" not in got and got["model"].startswith("local:")
