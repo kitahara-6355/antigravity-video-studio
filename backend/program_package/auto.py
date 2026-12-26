@@ -265,6 +265,9 @@ def _run(folder: Path, version: str, music: str | None) -> None:
             got = kai.run(folder, version, music)
     for x in got["kai"]["placed"]:
         print("決めた: " + x, flush=True)
+    told = [x for x in got["kai"].get("notices") or [] if x.startswith("顔の直し")]
+    if told:
+        note(folder, "顔の直し", " / ".join(x.split(": ", 1)[-1] for x in told))
     if not got.get("review"):
         raise Stop("run", "門を通らない: " + " / ".join(f"{c['label']}（{c['detail']}）" for c in got["checks"] if not c["ok"]), 1)
 

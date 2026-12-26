@@ -106,6 +106,7 @@ def init(recording: str, episode: str, guest: str, lines: list[str], tag: str,
         "opening": d["opening"], "op_chapter": d["op_chapter"], "chapter_seconds": d["chapter_seconds"],
         "chapters_skip": d["chapters_skip"], "telops": [], "height": d["height"], "theme": d["theme"],
         "ending": {**d["ending"], "gift_title": "", "gift_lines": [], "publish_date": None, "image": None},
+        "face": {k: v for k, v in (d.get("face") or {"light": "なし"}).items() if k != "note"},
         "name_pops": [host, {**gp, "name": guest, "lines": list(lines), "at": None}],
         # 概要欄で回ごとに人が書く所だけ（頭・チャプター・プレゼント・音楽は番組の型と仕上げから作る）
         "post": {"title": "", "summary": "", "intro": "", "word": "", "word_kind": "", "call": "",
@@ -170,7 +171,8 @@ def _sha(obj) -> str:
 def _stamp(folder: Path, lock: dict) -> None:
     """焼いた本編が、どの固定から作られたか（字幕・区間・絵の枠の鍵）を残す。"""
     (folder / STAMP_NAME).write_text(json.dumps({"segments": _sha(lock.get("segments")), "ranges": _sha(lock.get("ranges")),
-                                                 "picture": _sha(lock.get("picture"))}) + "\n", encoding="utf-8")
+                                                 "picture": _sha(lock.get("picture")),
+                                                 "face": (lock.get("face") or {}).get("key", "")}) + "\n", encoding="utf-8")
 
 
 def _stale(folder: Path, lock: dict) -> str:
@@ -184,7 +186,9 @@ def _stale(folder: Path, lock: dict) -> str:
     # 絵の枠を直すと顔の位置も変わるので、区間と同じに地図から作り直す。控えに枠の鍵が無い前の本編は、枠の直しがあれば作り直す
     if was.get("ranges") != _sha(lock.get("ranges")) or was.get("picture", _sha(None)) != _sha(lock.get("picture")):
         return "ranges"
-    return "segments" if was.get("segments") != _sha(lock.get("segments")) else ""
+    # 顔まわりを直しても、区間と顔の場所は同じなので地図はそのまま
+    face = was.get("face", "") != (lock.get("face") or {}).get("key", "")
+    return "segments" if face or was.get("segments") != _sha(lock.get("segments")) else ""
 
 
 def fix(folder: Path, fixes: list[dict], by: str, evidence: str) -> list[dict]:
@@ -624,6 +628,16 @@ def run(folder: Path, version: str, music_dir: str | None, *, burn=None, scan=No
     lock = json.loads(Path(r["lock"]).read_text(encoding="utf-8"))
     steps = [f"AI が入れた: {x}" for x in chosen]
     map_path = folder / MAP_NAME
+    face_notes: list[str] = []
+    if spec.get("face"):   # 冒頭で1人で話す場面の、光と影・肌と、人が掛けた補正（字幕を焼く前の絵に入れる）
+        from backend.program_package import face
+        sys.path.insert(0, str(ROOT / "backend"))
+        try:
+            put, face_notes = face.prepare(folder, spec, lock, Path(r["raw"]))
+        except face.FaceError as e:
+            raise KaiError(str(e)) from e
+        if put:
+            lock = {**lock, "face": put}
     stale = _stale(folder, lock)
     if stale:
         for f in (Path(r["source"]), *([map_path] if stale == "ranges" else [])):
@@ -631,7 +645,7 @@ def run(folder: Path, version: str, music_dir: str | None, *, burn=None, scan=No
                 f.unlink()
         (folder / PICTURE_NAME).unlink(missing_ok=True)
         steps.append("固定（lock.json）が変わったので" + ("字幕を焼いた本編と地図を作り直す" if stale == "ranges"
-                                                      else "字幕を焼き直す（区間は同じなので地図はそのまま）"))
+                                                      else "字幕か顔まわりを焼き直す（区間は同じなので地図はそのまま）"))
     if not Path(r["source"]).is_file():
         (burn or _burn)(lock, r["raw"], r["source"])
         _stamp(folder, lock)
@@ -647,7 +661,7 @@ def run(folder: Path, version: str, music_dir: str | None, *, burn=None, scan=No
     if changed:
         spec.update(changed)
         spec_path.write_text(json.dumps(spec, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
-    notices = []
+    notices = [*face_notes]
     if not spec.get("shikishi"):
         pick = _shikishi(m, lock, r["raw"], r["lock"], grab)
         if pick and pick.get("problems") and spec.get("thumbnail"):

@@ -347,6 +347,7 @@ def _kai_folder(tmp_path):
     spec = kai.init("20270110_山田太郎", "第3回", "山田太郎", ["市立病院 院長"], "院長")
     spec["shikishi"] = {"at": 310.0, "crop": [400, 100, 800, 600], "note": "試験（地図に色紙が無いので決めておく）"}
     spec["post"].update(word="一期一会", word_kind="座右の銘")
+    spec["face"] = {"light": "なし", "hand": False}  # raw.mp4 が本物の動画でないので
     spec["telops_none"] = "試験"
     (f / "episode.json").write_text(json.dumps(spec, ensure_ascii=False), encoding="utf-8")
     return f
@@ -2095,3 +2096,120 @@ def test_auto_は固定の手当ての途中で止まっても_次に打つと�
     with pytest.raises(auto.Stop):
         auto.go(tmp_path, say=lambda x: None)
     assert len(calls) == 3   # 済んだ固定には、もう手を付けない
+
+
+def _rows(change, seconds=30.0):
+    """冒頭の1人の場面の見え方: change=(替わり始めの秒, 替わる秒の長さ)。"""
+    at, long = change
+
+    def faces(a, b, fps):
+        for i in range(round((b - a) * fps)):
+            t = a + i / fps
+            yield t, 1 if t < at + long / 2 else 2, 0.01 if at - 1e-6 <= t < at + long - 1e-6 else 0.001
+    return faces
+
+
+def test_顔の直しは冒頭で1人で話す場面の終わりを切り替えでも溶け替わりでも見つける():
+    from backend.program_package import face
+    lock = {"ranges": [[0.0, 300.0]]}
+    assert face.opening(lock, _rows((18.0, 1 / 30))) == {"from": 0.0, "to": 18.0, "fade": 0.0}
+    assert face.opening(lock, _rows((37.0, 1.0))) == {"from": 0.0, "to": 37.0, "fade": 1.0}
+    framed = {**lock, "picture": [{"from": 0.0, "to": 18.933, "fade": 0.967}]}   # 絵の枠の直しで測ってあれば、それを使う
+    assert face.opening(framed, _rows((18.9, 1.0))) == {"from": 0.0, "to": 18.933, "fade": 0.967}
+    assert face.opening(lock, lambda a, b, fps: iter([(0.0, 2, 0), (0.5, 2, 0), (1.0, 2, 0)])) is None
+
+
+def test_顔の補正が途中で切れた所と急に変わる所を見つける():
+    """第1回は頭の 2.2 秒と最後の 1 秒に補正が無く、顔が急に細くなる所が公開版に残った。"""
+    from backend.program_package import face
+    good = [0.037 + 0.002 * (i % 3 - 1) for i in range(600)]
+    got = face.judge(good)
+    assert got["usual"] == 0.037 and not got["jumps"] and not got["off"]
+    late = [0.0] * 66 + good[:500] + [0.0] * 28
+    got = face.judge(late)
+    assert [a for a, _ in got["jumps"]] == [65, 565] or len(got["jumps"]) == 2
+    assert got["off"][0][0] == 0 and abs(got["off"][0][1] - 65) <= 1 and got["off"][1][1] == 593
+    # 横を向くと頬の片側が隠れ、効きがなだらかに下がって戻る（第2回の実物は 5.6% → 2.1% → 4.4%）。抜けではない
+    turn = [0.05] * 300 + [0.05 - 0.029 * (1 - abs(i - 20) / 20) for i in range(41)] + [0.05] * 30
+    assert not face.judge(turn)["off"] and not face.judge(turn)["jumps"]
+    fade = [0.05] * 300 + [0.05 - 0.05 * i / 40 for i in range(41)] + [0.0] * 30   # なだらかでも、無くなれば抜け
+    assert face.judge(fade)["off"]
+    assert not face.judge([0.0] * 300)["off"]   # 光だけの直しは、顔の幅が変わらない
+
+
+def _wall(n, seed=1):
+    """動く模様（顔の代わりの絵。人の写真は使わない）。"""
+    import numpy as np
+    rng = np.random.default_rng(seed)
+    base = np.repeat(np.repeat(rng.integers(40, 215, (34, 60, 3), np.uint8), 8, 0), 8, 1)
+    return [np.roll(base, 3 * i, axis=1) for i in range(n)]
+
+
+def test_戻った動画は頭のずれをそろえ短い物と小さい物は入れない(tmp_path, monkeypatch):
+    import numpy as np
+    from backend.program_package import face
+    monkeypatch.setattr(face, "SIZE", (480, 272))
+    monkeypatch.setattr(face, "SMALL", (480, 272))
+    f = _wall(120)
+    size = (480, 272)
+    src = tmp_path / "元.mp4"
+    face.write(iter(f), src, size)
+    boxes = np.tile([180.0, 60, 300, 220] + [0.0] * 10, (120, 1))
+    late, short, slip = (tmp_path / f"{n}.mp4" for n in ("late", "short", "slip"))
+    face.write(iter([f[0], f[0], *f]), late, size)
+    got = face.inspect(src, late, boxes)
+    assert got["offset"] == 2 and got["problems"] == []
+    face.write(iter(f[:100]), short, size)
+    assert "長さが足りない" in face.inspect(src, short, boxes)["problems"][0]
+    face.write(iter([*f[:70], *f[72:], *_wall(4, 2)]), slip, size)
+    assert "途中でコマがずれる" in face.inspect(src, slip, boxes)["problems"][0]
+    small = tmp_path / "small.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(src), "-vf", "scale=240:136", str(small)], check=True)
+    assert "1080p" in face.inspect(src, small, boxes)["problems"][0]
+
+
+def test_光の補正は明るさだけを変え顔の外と画素の位置は動かさない():
+    import numpy as np
+    from backend.program_package import face
+    img = np.full((540, 960, 3), (120, 90, 110), np.uint8)
+    img[120:420, 380:600] = (214, 170, 148)
+    img[230:240, 420:460] = img[230:240, 520:560] = (60, 40, 40)
+    at = np.array([380, 120, 600, 420, 440, 235, 540, 235, 490, 290, 450, 345, 530, 345], np.float32)
+    change = []
+    for name in ("弱め", "強め", "とても強め"):
+        new = face.light(img, at, face.LEVELS[name])
+        d = np.abs(new.astype(int) - img).max(2)
+        assert d[:, :150].max() == d[:, 830:].max() == d[:20].max() == 0
+        assert (new[232:238, 425:455].mean() < 90) and d[120:420, 380:600].max() < 90   # 目は目の所に残る
+        change.append(d[120:420, 380:600].mean())
+    assert change[0] < change[1] < change[2]
+
+
+def test_顔の直しは人の補正を待つ間も進み戻った物が不合格なら止まる(tmp_path, monkeypatch):
+    from backend.program_package import face, kai
+    f = _kai_folder(tmp_path)
+    lock = json.loads((f / "lock.json").read_text(encoding="utf-8"))
+    spec = {"face": {"light": "なし", "hand": True}, "title": {"episode": "第3回"}}
+    monkeypatch.setattr(face, "shape", lambda p: {"frames": 540})
+    tools = {"faces": _rows((18.0, 1 / 30)), "clean": lambda lock, raw, a, b, out, size: Path(out).write_bytes(b"v")}
+    put, notes = face.prepare(f, spec, lock, f / "raw.mp4", **tools)
+    assert put is None and "人の補正はまだ" in notes[0]
+    assert "リシェイプ" in (f / face.DIR / face.STEPS).read_text(encoding="utf-8")
+    (f / face.DIR / "直した.mp4").write_bytes(b"w")
+    monkeypatch.setattr(face, "inspect", lambda a, b: {"problems": ["顔の幅が急に変わる: 2.20 秒"], "notes": []})
+    with pytest.raises(face.FaceError, match="急に変わる"):
+        face.prepare(f, spec, lock, f / "raw.mp4", **tools)
+    assert kai.init("r", "第3回", "山田太郎", [], "")["face"] == {"light": "強め", "hand": True}
+
+
+def test_使った補正の場所と測った顔の幅は次の回の手順の目安に出る(tmp_path, monkeypatch):
+    from backend.program_package import face
+    f = _kai_folder(tmp_path)
+    book = tmp_path / "records.json"
+    monkeypatch.setattr(face, "check", lambda folder: {"narrow": 0.049})
+    face.record(f, "スリム補正", "美麗さん", path=book)
+    face.record(f, "リシェイプ", "美麗さん", path=book)   # 同じ回は書き直す
+    assert len(json.loads(book.read_text(encoding="utf-8"))["records"]) == 1
+    text = face.steps({"seconds": 19.0}, face.last_record(book))
+    assert "「リシェイプ」" in text and "第3回は顔の幅が約 5% 細い" in text
+    assert "顔を細くする補正" in face.steps({"seconds": 19.0}, None)

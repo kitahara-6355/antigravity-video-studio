@@ -148,6 +148,54 @@ def _in_window(picture: list[dict], a: float, b: float) -> list[dict]:
     return out
 
 
+def face_filter(face: dict | None, size: tuple[int, int], after: float = 0.0) -> str:
+    """顔まわりを直した絵（``program_package.face``）を、``from``〜``to`` 秒に入れるフィルター。字幕より下・絵の枠の直しより上。
+
+    次の場面へ溶けて替わるなら、直した絵の最後のコマから溶かす（元の絵から溶けると、そこで顔が戻って見える）。
+    ``after`` は、この秒より前のコマが無い小分けで使う。"""
+    if not face:
+        return ""
+    w, h = size
+    t0, t1, fade = float(face["from"]), float(face["to"]), float(face.get("fade", 0))
+    path = str(face["file"]).replace("\\", "/").replace(":", "\\:")
+    graph = (f"null[fc_in];movie='{path}',setpts=(N+{round(t0 * 30)})/30/TB,fps=30,scale={w}:{h}:flags=lanczos,setsar=1[fc_new];"
+             f"[fc_in][fc_new]overlay=eof_action=pass:repeatlast=0:enable='gte(t,{t0 - 0.01:.3f})*lt(t,{t1 - 0.01:.3f})'[fc_out];[fc_out]")
+    full = [0, 0, w, h]
+    return graph + (picture_filter([{"from": max(t0, after), "to": t1, "fade": fade, "crop": full, "place": full}]) if fade else "null")
+
+
+def clean(lock: dict, material: str | Path, start: float, end: float, out: str | Path, size: tuple[int, int]) -> Path:
+    """本編の ``start``〜``end`` 秒を、字幕もロゴも無い絵（絵の枠の直しは入る）で書く。人に直してもらう所を渡すとき用。"""
+    import render_parts as rp
+    import smart_cut_engine as sce
+    from cut_plan import read_rates
+
+    check(lock, material)
+    ranges, at = [], 0.0
+    for a, b in lock["ranges"]:
+        a, b = float(a), float(b)
+        lo, hi = max(start, at), min(end, at + b - a)
+        if hi - lo > 0.5 / rp.FPS:
+            ranges.append((a + lo - at, a + hi - at))
+        at += b - a
+    if not ranges:
+        raise LockError(f"本編に {start}〜{end} 秒がありません")
+    pics = [{**p, "from": max(0.0, float(p["from"]) - start), "to": min(end, float(p["to"])) - start, "fade": 0}
+            for p in lock.get("picture") or [] if float(p["from"]) < end and float(p["to"]) > start]
+    keep = "+".join(f"gte(t,{(round(a * rp.FPS) - 0.5) / rp.FPS:.6f})*lt(t,{(round(b * rp.FPS) - 0.5) / rp.FPS:.6f})" for a, b in ranges)
+    rate, sample_rate = read_rates(Path(material))
+    sound = sce._frame_cut_graph(ranges, rate, sample_rate).split(";", 1)[1] if sample_rate else ""
+    graph = (f"[0:v]fps={rp.FPS},select='{keep}',setpts=round(N/{rp.FPS}/TB),fps={rp.FPS},"
+             + (picture_filter(pics) + "," if pics else "") + f"scale={size[0]}:{size[1]}:flags=lanczos,setsar=1[v]")
+    rp.ffmpeg(["-t", f"{ranges[-1][1] + 2:.3f}", "-i", str(material), "-filter_complex", graph + (";" + sound if sound else ""),
+               "-map", "[v]", *(["-map", "[a]", "-c:a", "aac", "-b:a", "192k"] if sound else []), "-r", str(rp.FPS),
+               "-c:v", "libx264", "-preset", "medium", "-crf", "12", "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(out)])
+    want, got = sum(round(b * rp.FPS) - round(a * rp.FPS) for a, b in ranges), len(rp.frame_times(out))
+    if want != got:
+        raise LockError(f"切り出したコマの数が違います（{got}・決めた数 {want}）")
+    return Path(out)
+
+
 def _render_parts(lock: dict, material: Path, out: Path, ffmpeg) -> bool:
     """本編を小分け（render_parts）で作る。前に作った小分けは使い回す。できない素材なら False（全編を1本で作る）。
 
@@ -161,8 +209,10 @@ def _render_parts(lock: dict, material: Path, out: Path, ffmpeg) -> bool:
     if rate != rp.FPS or not sample_rate or abs(float(rp.probe(material, "stream=start_time") or 1)) > 1e-3:
         return False
     picture = lock.get("picture") or []
+    face = lock.get("face")
+    size = tuple(int(v) for v in rp.probe(material, "stream=width,height").split(",")[:2]) if face else (0, 0)
     parts = rp.plan(lock["ranges"], keep=[(float(p["to"]) - 0.1, float(p["to"]) + float(p["fade"]) + 0.1)
-                                          for p in picture if p.get("fade")])
+                                          for p in [*picture, *([face] if face else [])] if p.get("fade")])
     store = out.with_name(out.stem + ".parts")
     store.mkdir(parents=True, exist_ok=True)
     enc = ffmpeg._get_encode_args("balanced")
@@ -176,13 +226,19 @@ def _render_parts(lock: dict, material: Path, out: Path, ffmpeg) -> bool:
     def shown(p: "rp.Part") -> list[dict]:
         return [s for s in lock["segments"] if float(s["start"]) * rp.FPS < p.end and float(s["end"]) * rp.FPS > p.at]
 
+    def faced(p: rp.Part) -> dict | None:
+        got = _in_window([face], p.at / rp.FPS, p.end / rp.FPS) if face else []
+        return got[0] if got else None
+
     def key(p: "rp.Part") -> str:
         a, b = p.at / rp.FPS, p.end / rp.FPS
         rows = [[s["text"], max(0, round(float(s["start"]) * rp.FPS) - p.at),
                  min(p.n, round(float(s["end"]) * rp.FPS) - p.at)] for s in shown(p)]
         pics = [{**q, "from": max(0, round(float(q["from"]) * rp.FPS) - p.at),
                  "to": min(p.n, round(float(q["to"]) * rp.FPS) - p.at)} for q in _in_window(picture, a, b)]
-        return rp.key(stage="burn", raw=raw_key, src=p.src, n=p.n, rows=rows, pics=pics, style=style[3], logo=logo, enc=enc)
+        put = {} if not faced(p) else {"face": [face["key"], face.get("fade", 0), round(float(face["from"]) * rp.FPS) - p.at,
+                                                min(p.n, round(float(face["to"]) * rp.FPS) - p.at)]}
+        return rp.key(**put, stage="burn", raw=raw_key, src=p.src, n=p.n, rows=rows, pics=pics, style=style[3], logo=logo, enc=enc)
 
     with tempfile.TemporaryDirectory(dir=store) as d:
         def args(p: "rp.Part") -> list[str]:
@@ -193,7 +249,8 @@ def _render_parts(lock: dict, material: Path, out: Path, ffmpeg) -> bool:
             # setpts はコマ数の情報を落とし、溶け替わりを伸ばす tpad が何も足さない。もう一度 fps で付ける
             cut = (f"[0:v]fps={rp.FPS},select='gte(t,{(p.src - 0.5) / rp.FPS:.6f})*lt(t,{(p.src + p.n - 0.5) / rp.FPS:.6f})',"
                    f"setpts=round((N+{p.at})/{rp.FPS}/TB),fps={rp.FPS}[cut];[cut]")
-            _, logo_in, flag, vf = sce._burn_filter(srt, picture_filter(pics) if pics else "")
+            over = ",".join(x for x in (picture_filter(pics) if pics else "", face_filter(faced(p), size, p.at / rp.FPS)) if x)
+            _, logo_in, flag, vf = sce._burn_filter(srt, over)
             if not srt.stat().st_size:  # 字幕の無い所。空の SRT は読めない
                 vf = vf.split("subtitles='", 1)[0] + "null"
             graph = vf.replace("[0:v]", cut) if flag == "-filter_complex" else cut + vf
@@ -248,7 +305,11 @@ def render(lock: dict, material: str | Path, out: str | Path, ffmpeg=None, parts
         if not sce._cut_kept_ranges_exact(ffmpeg, Path(material), ranges, cut):
             raise LockError("残す区間で切れませんでした（ffmpeg）")
         # 焼けなければ字幕なしでコピーして "fallback_no_subtitle" を返す作りなので、True だけを成功とみる
-        extra = {"picture_vf": picture_filter(lock["picture"])} if lock.get("picture") else {}
+        over = [picture_filter(lock["picture"])] if lock.get("picture") else []
+        if lock.get("face"):
+            w, h = (int(v) for v in rp.probe(material, "stream=width,height").split(",")[:2])
+            over.append(face_filter(lock["face"], (w, h)))
+        extra = {"picture_vf": ",".join(over)} if over else {}
         if sce._burn_subtitles_ffmpeg(str(cut), [dict(s) for s in lock["segments"]], str(burnt), ffmpeg,
                                       **extra) is not True:
             raise LockError("字幕を焼けませんでした（ffmpeg）")
