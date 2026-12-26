@@ -1,0 +1,14 @@
+{
+ "_doc": "人が顔の形の補正（スリム補正など）で使った名前と強さ。回ごとに1行。python -m backend.program_package.face record が足し、次の回の手順に出る。第1回は名前と強さの控えが無い",
+ "records": [
+  {
+   "episode": "第1回",
+   "app": "PowerDirector",
+   "effect": "",
+   "strength": "",
+   "by": "美麗さん",
+   "narrow": null,
+   "light": "なし"
+  }
+ ]
+}
