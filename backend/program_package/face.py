@@ -4,7 +4,7 @@
 
 - 光と影・肌（``light``）: 道具が毎回入れる。画素の位置は動かさない（顔の形は変えない）。強さは回の指定で選ぶ
 - 顔の形（スリム補正など）: 人が PowerDirector で掛ける。道具は前と後だけをする
-  （字幕の無い場面を切り出す → 戻った動画のコマをそろえて点検 → 字幕を焼く前の絵に入れる → 使った補正の名前と強さを控える）
+  （字幕の無い場面を切り出す → 戻った動画のコマをそろえて点検 → 字幕を焼く前の絵に入れる → 使った補正と、測った顔の幅を控える）
 
 第1回は字幕の入った完成版を直したので、補正が途中で切れて顔が急に変わる所が残った。字幕を焼く前の絵を渡し、
 戻った物は1コマずつ元と比べて、急に変わる所があれば本編に入れない。
@@ -16,7 +16,7 @@
 回のフォルダの ``顔の直し/``::
 
     元.mp4        人に渡す（字幕・名前・ロゴなし・1080p・30コマ）
-    手順.md       人に渡す手順（前の回で使った補正の名前と強さが入る）
+    手順.md       人に渡す手順（前の回で使った補正の場所と、顔の幅の目安が入る）
     直した.mp4    人から戻った物をこの名前で置く（.mov でもよい）
     点検.json     戻った物の点検の結果
     仕上げた.mp4  本編に入れる絵（kai run が作る）
@@ -26,7 +26,7 @@
     python -m backend.program_package.face cut 回のフォルダ
     python -m backend.program_package.face check 回のフォルダ
     python -m backend.program_package.face compare 元.mp4 直した.mp4      # 回のフォルダを使わずに2本を比べる
-    python -m backend.program_package.face record 回のフォルダ --effect スリム補正 --strength 40 --by 北原
+    python -m backend.program_package.face record 回のフォルダ --effect リシェイプ --by 美麗さん
 """
 from __future__ import annotations
 
@@ -59,7 +59,7 @@ SMALL = (960, 540)       # 点検で比べる大きさ
 OFFSET = 5               # 戻った動画の頭が、何コマまでずれていてもそろえるか
 PAD = 2                  # 端の足りないコマを、何コマまで隣のコマで埋めるか
 JUMP = .012              # 1コマで顔の幅がこの割合より変われば「急に変わる」
-OFF = .5                 # ふだんの効きの、この割合より弱い（強い）コマは「補正が外れている」
+OFF = (.2, 2.0)          # ふだんの効きの、この割合より弱い・強いコマは「補正が外れている」（横を向くと、なだらかに4割ほどまで下がる）
 LEAST_NARROW = .01       # ふだんの効きがこれより小さければ、顔の形の補正は掛かっていないとみる
 BENT = 14.0              # 顔から離れた所の明るさが、この段（0〜255）より変われば、背景がゆがんだか色が変わった
 
@@ -314,7 +314,11 @@ def judge(narrow: list[float]) -> dict:
     usual = float(np.median(v))
     step = np.abs(calm[2:] - calm[:-2])
     jumps = [int(i) + 1 for i in np.flatnonzero(step > JUMP)]
-    off = np.flatnonzero(np.abs(calm - usual) > max(LEAST_NARROW, abs(usual) * OFF)).tolist() if len(v) else []
+    if abs(usual) < LEAST_NARROW:
+        out = np.abs(calm - usual) > LEAST_NARROW
+    else:
+        out = (calm / usual < OFF[0]) | (calm / usual > OFF[1])
+    off = np.flatnonzero(out).tolist()
     return {"usual": round(usual, 4), "jumps": _runs(jumps), "off": _runs(off)}
 
 
@@ -397,20 +401,23 @@ def last_record(path: Path = RECORDS) -> dict | None:
 
 
 def steps(meta: dict, last: dict | None) -> str:
-    """人に渡す手順。前の回で使った補正の名前と強さから始める。"""
+    """人に渡す手順。前の回で使った補正の場所と、測った顔の幅を目安に出す。"""
     s = meta["seconds"]
-    if last:
-        start = f"{last['effect']}・強さ {last.get('strength') or '控えなし'}（{last['episode']}で使った物）"
-    else:
-        start = "スリム補正（前の回の控えがまだ無いので、強さは見て決める）"
+    where = f"「{last['effect']}」" if last else "顔を細くする補正"
+    was = []
+    if last and last.get("strength"):
+        was.append(f"強さ {last['strength']}")
+    if last and last.get("narrow"):
+        was.append(f"顔の幅が約 {abs(last['narrow']):.0%} 細い")
+    how = f"（目安: {last['episode']}は{'・'.join(was)}）" if was else ""
     return f"""# 冒頭の顔の補正（{s:.0f} 秒の動画1本）
 
 1. `{SOURCE}` を PowerDirector で開く（字幕は入っていません。後から道具が入れます）
-2. 顔の補正を掛ける。始める所: {start}
+2. {where}を掛ける。強さは見て決める。やりすぎると変形する{how}
 3. **頭の1コマ目から最後まで、同じ強さで** 掛ける（途中で切れると、顔が急に変わって見える）
 4. 切ったり、速さや音を変えたりしない
 5. 1080p・30 コマ/秒で書き出す
-6. Drive の `00_受付` に置き、使った補正の名前と強さの数字をチャットに送る
+6. Drive の `00_受付` に置き、入れたことを知らせる（顔の幅は道具が測って、次の回の目安にします）
 
 確かめること: 長さが {s:.1f} 秒のまま。顔が急に変わる所は、戻った後に道具が1コマずつ見ます。
 """
@@ -521,8 +528,8 @@ def _finish(d: Path, meta: dict, hand: Path | None, off: int, level: str, notes:
     return level
 
 
-def record(folder: Path, effect: str, strength: str, by: str, app: str = "PowerDirector", path: Path = RECORDS) -> dict:
-    """使った補正の名前と強さを控える。次の回の手順の「始める所」に出る。同じ回は書き直す。"""
+def record(folder: Path, effect: str, by: str, strength: str = "", app: str = "PowerDirector", path: Path = RECORDS) -> dict:
+    """使った補正の場所と、測った顔の幅を控える（次の回の手順の目安）。強さの数字は分かるときだけ。同じ回は書き直す。"""
     spec = _json(folder / "episode.json")
     seen = check(folder) or {}
     row = {"episode": (spec.get("title") or {}).get("episode") or spec.get("recording", ""), "app": app, "effect": effect,
@@ -536,12 +543,12 @@ def record(folder: Path, effect: str, strength: str, by: str, app: str = "PowerD
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description="冒頭の顔まわりの直し（切り出し・点検・控え）")
     sub = p.add_subparsers(dest="cmd", required=True)
-    for name, text in (("cut", "字幕の無い場面と手順を作る"), ("check", "戻った動画を点検する"), ("record", "使った補正の名前と強さを控える")):
+    for name, text in (("cut", "字幕の無い場面と手順を作る"), ("check", "戻った動画を点検する"), ("record", "使った補正と、測った顔の幅を控える")):
         s = sub.add_parser(name, help=text)
         s.add_argument("folder", type=Path)
         if name == "record":
             s.add_argument("--effect", required=True)
-            s.add_argument("--strength", required=True)
+            s.add_argument("--strength", default="", help="分かるときだけ")
             s.add_argument("--by", required=True)
             s.add_argument("--app", default="PowerDirector")
     c = sub.add_parser("compare", help="渡した動画と戻った動画を比べる（回のフォルダは要らない）")
@@ -549,7 +556,7 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("returned", type=Path)
     a = p.parse_args(argv)
     if a.cmd == "record":
-        print("控えました: " + json.dumps(record(a.folder, a.effect, a.strength, a.by, a.app), ensure_ascii=False))
+        print("控えました: " + json.dumps(record(a.folder, a.effect, a.by, a.strength, a.app), ensure_ascii=False))
         return 0
     if a.cmd == "cut":
         meta = cut(a.folder, _json(a.folder / "episode.json"), _json(a.folder / "lock.json"), a.folder / "raw.mp4")

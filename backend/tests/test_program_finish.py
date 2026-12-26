@@ -2129,6 +2129,11 @@ def test_顔の補正が途中で切れた所と急に変わる所を見つけ�
     got = face.judge(late)
     assert [a for a, _ in got["jumps"]] == [65, 565] or len(got["jumps"]) == 2
     assert got["off"][0][0] == 0 and abs(got["off"][0][1] - 65) <= 1 and got["off"][1][1] == 593
+    # 横を向くと頬の片側が隠れ、効きがなだらかに下がって戻る（第2回の実物は 5.6% → 2.1% → 4.4%）。抜けではない
+    turn = [0.05] * 300 + [0.05 - 0.029 * (1 - abs(i - 20) / 20) for i in range(41)] + [0.05] * 30
+    assert not face.judge(turn)["off"] and not face.judge(turn)["jumps"]
+    fade = [0.05] * 300 + [0.05 - 0.05 * i / 40 for i in range(41)] + [0.0] * 30   # なだらかでも、無くなれば抜け
+    assert face.judge(fade)["off"]
     assert not face.judge([0.0] * 300)["off"]   # 光だけの直しは、顔の幅が変わらない
 
 
@@ -2189,7 +2194,7 @@ def test_顔の直しは人の補正を待つ間も進み戻った物が不合�
     tools = {"faces": _rows((18.0, 1 / 30)), "clean": lambda lock, raw, a, b, out, size: Path(out).write_bytes(b"v")}
     put, notes = face.prepare(f, spec, lock, f / "raw.mp4", **tools)
     assert put is None and "人の補正はまだ" in notes[0]
-    assert "スリム補正" in (f / face.DIR / face.STEPS).read_text(encoding="utf-8")
+    assert "リシェイプ" in (f / face.DIR / face.STEPS).read_text(encoding="utf-8")
     (f / face.DIR / "直した.mp4").write_bytes(b"w")
     monkeypatch.setattr(face, "inspect", lambda a, b: {"problems": ["顔の幅が急に変わる: 2.20 秒"], "notes": []})
     with pytest.raises(face.FaceError, match="急に変わる"):
@@ -2197,11 +2202,14 @@ def test_顔の直しは人の補正を待つ間も進み戻った物が不合�
     assert kai.init("r", "第3回", "山田太郎", [], "")["face"] == {"light": "強め", "hand": True}
 
 
-def test_使った補正の名前と強さは次の回の手順の始める所に出る(tmp_path):
+def test_使った補正の場所と測った顔の幅は次の回の手順の目安に出る(tmp_path, monkeypatch):
     from backend.program_package import face
     f = _kai_folder(tmp_path)
     book = tmp_path / "records.json"
-    face.record(f, "スリム補正", "35", "北原", path=book)
-    face.record(f, "スリム補正", "40", "北原", path=book)   # 同じ回は書き直す
+    monkeypatch.setattr(face, "check", lambda folder: {"narrow": 0.049})
+    face.record(f, "スリム補正", "美麗さん", path=book)
+    face.record(f, "リシェイプ", "美麗さん", path=book)   # 同じ回は書き直す
     assert len(json.loads(book.read_text(encoding="utf-8"))["records"]) == 1
-    assert "スリム補正・強さ 40（第3回で使った物）" in face.steps({"seconds": 19.0}, face.last_record(book))
+    text = face.steps({"seconds": 19.0}, face.last_record(book))
+    assert "「リシェイプ」" in text and "第3回は顔の幅が約 5% 細い" in text
+    assert "顔を細くする補正" in face.steps({"seconds": 19.0}, None)

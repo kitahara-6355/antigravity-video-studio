@@ -1,5 +1,5 @@
 {
- "_doc": "人が顔の形の補正（スリム補正など）で使った名前と強さ。回ごとに1行。python -m backend.program_package.face record が足し、次の回の手順に出る。第1回は名前と強さの控えが無い",
+ "_doc": "人が顔の形の補正（リシェイプなど）で使った場所と、測った顔の幅の変わり方（narrow。0.05 = 5% 細い）。回ごとに1行。python -m backend.program_package.face record が足し、次の回の手順の目安に出る。強さの数字は分かるときだけ",
  "records": [
   {
    "episode": "第1回",
@@ -7,7 +7,16 @@
    "effect": "",
    "strength": "",
    "by": "美麗さん",
-   "narrow": null,
+   "narrow": 0.037,
+   "light": "なし"
+  },
+  {
+   "episode": "第2回",
+   "app": "PowerDirector",
+   "effect": "編集→人物→美白→リシェイプ（顔や目を整える）",
+   "strength": "",
+   "by": "美麗さん",
+   "narrow": 0.049,
    "light": "なし"
   }
  ]
