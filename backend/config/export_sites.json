@@ -705,6 +705,16 @@
       "tools": [
         "write_bytes"
       ]
+    },
+    {
+      "id": "backend/program_package/face.py::write",
+      "file": "backend/program_package/face.py",
+      "symbol": "write",
+      "status": "intermediate",
+      "reason": "冒頭で1人で話す場面だけの、音も字幕も無い絵（回のフォルダの 顔の直し/仕上げた.mp4）を書く。本編を焼くときに字幕の下へ敷く素材で、これ単体を投稿する口は無い。本編は今までどおり仕上げの門と投稿の表を通る",
+      "tools": [
+        "Popen"
+      ]
     }
   ]
 }

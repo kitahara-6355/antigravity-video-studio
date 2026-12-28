@@ -250,3 +250,38 @@ def test_a_video_changed_after_the_note_is_not_taken_as_parts(tmp_path, long_mat
     edit_lock.render(edit_lock.make(LONG, long_material, run="r1", label="1回目"), long_material, out)
     out.write_bytes(out.read_bytes() + b"x")
     assert rp.parts_of(out) == []
+
+
+def test_a_fixed_face_clip_goes_under_the_captions_and_melts_into_the_next_scene(tmp_path, long_material):
+    """顔まわりを直した絵は字幕より下に入り、溶け替わりは直した絵の最後のコマから始まる。関係ない小分けは作り直さない。"""
+    import numpy as np
+    lock = edit_lock.make(LONG, long_material, run="r1", label="1回目")
+    plain, faced = tmp_path / "plain.mp4", tmp_path / "body.mp4"
+    edit_lock.render(lock, long_material, plain)
+    edit_lock.render(lock, long_material, faced)
+    before = {f.name for f in (tmp_path / "body.parts").glob("*.mp4")}
+    clip = tmp_path / "直した.mp4"   # 2〜20 秒を灰色の絵に替える（小分けの切れ目 19.5 秒をまたぐ）
+    subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i", "color=gray:size=640x360:rate=30",
+                    "-frames:v", "540", "-pix_fmt", "yuv420p", str(clip)], check=True)
+    put = {"from": 2.0, "to": 20.0, "fade": 1.0, "file": str(clip), "key": "k1"}
+    edit_lock.render({**lock, "face": put}, long_material, faced)
+    after = {f.name for f in (tmp_path / "body.parts").glob("*.mp4")}
+    assert len(after - before) == 2 and len(before - after) == 0  # 掛かる2つだけ新しい（前の物は次の版まで残る）
+    a, b = _pictures(plain, 1), _pictures(faced, 1)
+    assert len(a) == len(b)
+    top = [float(x[:60].std()) for x in b]          # 灰色の所は模様が無い
+    assert max(top[60:600]) < 2 < min(top[:60]) and top[599] < top[615] < top[629]
+    assert np.abs(a[640:] - b[640:]).mean() < 1 and np.abs(a[:59] - b[:59]).mean() < 1
+    assert b[75][70:].std() > 5                     # 字幕は直した絵の上に出る
+
+
+def test_the_clip_for_a_person_has_no_captions_and_the_same_frames(tmp_path, long_material):
+    import numpy as np
+    import render_parts as rp
+    lock = edit_lock.make(LONG, long_material, run="r1", label="1回目")
+    out = edit_lock.clean(lock, long_material, 23.0, 26.0, tmp_path / "元.mp4", (640, 360))   # カットをまたぐ
+    assert len(rp.frame_times(out)) == 90
+    body = tmp_path / "body.mp4"
+    edit_lock.render({**lock}, long_material, body)
+    a, b = _pictures(out, 1), _pictures(body, 1)[690:780]
+    assert np.abs(a - b).mean() < 4                 # 23〜26 秒は字幕の無い所
