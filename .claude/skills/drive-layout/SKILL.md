@@ -40,6 +40,11 @@ description: Google Drive の「動画制作」（共有ドライブ「美麗書
 | raw を読む | `ANTIGRAVITY_GOOGLE_TOKEN_JSON` | drive.readonly | `raw_source`・`drive_layout audit/plan` |
 | 資産を書く | `AVS_ASSETS_GOOGLE_TOKEN_JSON` | drive.file | `asset_store`・`drive_layout prepare/hold` |
 | 整理する | `AVS_DRIVE_ORGANIZER_TOKEN_JSON` | drive（全体） | `drive_organize` だけ |
+| 公式の CLI | `AVS_GWS_AI_TOKEN_JSON` | 使うときに上のどれか1つに絞る | 上の全部（下）と `gws_drive` の短い命令 |
+
+- **2027-02-01 から、Claude の作業では上の3つの鍵で直接の API を開けない**（Google の決まり）。道具は自動で公式の CLI に替わる。
+  1つ置く・取り込む・一覧・ラベルの確かめは、curl や Python を書かずに `python -m backend.services.gws_drive put|get|ls|labels` を使う。
+  詳しくは `docs/GWS_AGENT_RULE_20261229.md`
 
 - drive.file は**アプリが作った物にしか触れない。** 人が作ったフォルダ（動画制作・10_raw）の中には書けず、
   raw も動かせない。資産を置くのはこの鍵のまま
@@ -135,9 +140,9 @@ python -m backend.drive_layout qc-list
 - 同じ id のまま「新しい版をアップロード」で中身が変わると、`audit`・`qc-list` が qc_changed（FAIL）を出す。見直しが要る
 - **画面での印は Drive の分類ラベル「品質確認」**（10-22 北原さんが選び、作成。項目は 状態〔目視OK／要直し〕・確認日・確認者）。
   人が 40_完成 の動画に付ける。id は `drive_layout.json` の `qc_label`。確認済み用のフォルダは作らない（ラベルと台帳で分かる）
-- `python -m backend.drive_layout qc-sync` がラベルを読み（読み取りの鍵の `files.listLabels`）、まだ控えていない動画を台帳に足す。
+- `python -m backend.drive_layout qc-sync` がラベルを読み、まだ控えていない動画を台帳に足す。
   足したら台帳をコミットする。確認者は表示名だけ残し、メールアドレスは残さない
-- **AI はラベルを付けない。** 自分の書き出しを自分で目視OK にしない（憲法第4条）。整理の道具にもラベルを書く口は無い
+- **AI は「品質確認」のラベルを付けない。** 自分の書き出しを自分で目視OK にしない（憲法第4条）。整理の道具にもラベルを書く口は無い
 - ラベルが付いたまま中身が差し替わった動画は、控え直さずに qc_changed を出す。見直して人がラベルを付け直し、
   台帳の古い控えを消してから qc-sync する
 

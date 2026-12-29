@@ -1,6 +1,6 @@
 ---
 name: ops-console
-description: 対談の回ごとの運用（字幕の確認・選ぶ画面・仕上げの確認・投稿の表・予約投稿）を、GWS のウェブアプリ「運用の画面」で北原さん・美麗さんがスマホから見て進められるようにする。回の状態ファイル ops_state.json を作り直すとき、投稿の表を画面に出して北原さんの OK を受けるとき、月1の報告を画面で見せるとき、運用の画面を送り込む（gas_deploy）ときに使う。
+description: 対談の回ごとの運用（字幕の確認・選ぶ画面・仕上げの確認・投稿の表・予約投稿）を、GWS のウェブアプリ「運用の画面」で北原さん・美麗さんがスマホから見て進められるようにする。回の状態ファイル ops_state.json を作り直すとき、投稿の表を画面に出して北原さんの OK を受けるとき、月1の報告を画面で見せるとき、運用の画面を送り込むときに使う。
 ---
 
 # 運用の画面（段取り10・2026-12-16）
@@ -28,7 +28,7 @@ description: 対談の回ごとの運用（字幕の確認・選ぶ画面・仕�
 | 設定 | `backend/config/ops_console.json` | 案件台帳のシートの列の名前（仮）・ファイル名・スクリプトのプロパティの一覧 |
 | 画面 | `webapp/`（このフォルダ） | `Code.js`・`Index.html`（今日・投稿・対談・道具）・`Publish.html`（投稿の確認）・`Monthly.html`（月のふりかえり）・`Style.html`（共通の見た目） |
 | 手元の下見 | `preview/fake_gas.js` | シートと Drive を偽物にして `Code.js` をそのまま動かす。試験と、送る前にスマホ幅で触るときに使う |
-| 送り込み | `python -m backend.gas_deploy create|push|deploy ops-console` | 台帳 `backend/config/gas_projects.json` |
+| 送り込み | gws-apps の main に入れる → GitHub の自動実行 | 台帳は gws-apps の `scripts/projects.json` |
 
 ## 今日の画面が読む先（2026-12-23）
 
@@ -93,16 +93,10 @@ description: 対談の回ごとの運用（字幕の確認・選ぶ画面・仕�
 `MONTHLY_FOLDER_ID`（月1の報告の置き場）を入れる。案件台帳のシートの列の形は仮なので、`LEDGER_COLUMNS` で名前だけ変えられる。
 画面側の既定の列（`Code.js` の `DEFAULT_COLUMNS`）は設定の `columns` と同じにしておく（テストで確かめる）。
 
-## 送り込む（鍵のある所で・初回だけ create）
+## 送り込む（main に入れるだけ）
 
-```
-python -m backend.gas_deploy create ops-console --dry-run --allow-new-scopes   # 足すファイルと権限を見る（鍵なしで流せる）
-python -m backend.gas_deploy create ops-console --allow-new-scopes             # 作って公開。出た scriptId・deploymentId を台帳に書いてコミット
-python -m backend.gas_deploy deploy ops-console                                # 2回目から（同じ URL のまま）
-```
-
-- 権限は字幕の画面と同じ組（drive・spreadsheets・script.scriptapp）。初回は info@ で一度 URL を開いて「許可」を押す（人がするのはこれだけ）
-- `create` は台帳を書き換えない。出た id を台帳に書いてコミットする（記録は GitHub に残す）
+画面の正本は gws-apps の `ops-console/gas`（2026-12-25 から）。main に入れると GitHub の自動実行が同じ URL へ送る。
+このリポジトリの `webapp/` は古い写しなので送らない。`gas_deploy` は 2027-02-01 から Claude の作業では止まる。
 
 ## 確かめ
 

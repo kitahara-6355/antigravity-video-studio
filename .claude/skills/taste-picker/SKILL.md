@@ -9,7 +9,7 @@ description: チャンネル主（美麗さん）の好みを、スマホの二�
 美麗さんに曲を「選んで」もらうのをやめて、**本物の場面に当てた 2 本を「比べて」もらう**。
 答えは全部残し、好みカルテとして育てる。北原さんの手を借りずに、美麗さんが 1 人で回せることが目的。
 
-- 費用は0円。AI を呼ばない。ページは info@ の Apps Script（clasp で送る）、答えは Drive のシート
+- 費用は0円。AI を呼ばない。ページは info@ の Apps Script（main に入れると GitHub の自動実行が送る）、答えは Drive のシート
 - 比べる見本は曲の大きさをそろえる（大きい方を良いと感じる癖を消す）。曲名は結果の画面まで見せない
 - 両方を番組名のところ（11 秒）まで聞くと押せるようになる。曲は番組名で山が来るように合わせてある
 - YouTube などの音は落とさない・解析しない（規約）。候補は出どころの分かる無料曲だけ
@@ -56,7 +56,7 @@ python -m backend.program_package.taste put OUT --dest 好みカルテ/OP曲え�
 - 1 本 15 秒・幅 640・数百 KB。12 本でクラウド 1 分ほど
 - 出力の各行で「番組名で何 dB 上がるか」を見る。0 に近い曲は山が合っていない
 - `put` は drive.file のトークンで書くので、**PC で作ったフォルダ（候補曲の親など）は見えない**（同じ名前のフォルダが別にできる）。
-  候補曲と同じ親に置くときは、Drive 全体のトークン（AVS_DRIVE_ORGANIZER_TOKEN_JSON）で親の id を指して置く。
+  候補曲と同じ親に置くときは、`python -m backend.services.gws_drive put <ファイル> --to <親の id>` で1つずつ置く（公式の CLI。2027-02-01 からも使える）。
   2026-11-13 の初回はこの方法で `OP曲えらび_20261113/見本`（id 1UTCkiyVpE5hfnIMVieLc6DbFbWeuYc_W）に置いた
 - 速さ（bpm）は 70〜150 に寄せる（拍の細分を倍の速さと数えない）。ページの BPM と照らすと New Departure 95 → 92、South Wind 120 → 120
 
@@ -68,7 +68,7 @@ info@ のドメイン（kitahara-birei.com）の Google アカウントでログ
 
 ### 4. 答えを読む
 
-シート「好みの答え」を CSV で書き出し（読み取りトークンの Drive export）、
+シート「好みの答え」を Google Sheets のコネクタで読んで CSV にし、
 
 ```
 python -m backend.program_package.taste report --pack OUT/taste_pack.json --answers 答え.csv --karte 美麗
@@ -79,11 +79,10 @@ python -m backend.program_package.taste report --pack OUT/taste_pack.json --answ
 - 一言はそのままカルテの行にする。どれも 未確認 で足す。美麗さんに見せて そう／違う を押してもらうまで決まりにしない
 - 決めた曲（decided）があれば、曲の台帳 `backend/config/music.json` を直す前に北原さんに一言確かめる
 
-### 5. 公開（clasp・PC）
+### 5. 公開（main に入れるだけ）
 
-PC の `Desktop\script\clasp\taste-picker` に webapp/ の 3 ファイルを写し、`clasp push -f` →
-初回は `clasp deploy`、以後は `clasp update-deployment <id>`。初回だけ info@ で許可が要る（北原さん）。
-info@ の clasp は Workspace の再認証で切れることがある（invalid_rapt → 北原さんが `clasp login`）。
+`webapp/` を直して main に入れると、gws-apps の自動実行（毎朝 5:43、急ぐときは Actions の「deploy」を手で動かす）が
+同じ URL のまま送る。Claude から直接送る道（`gas_deploy`）は 2027-02-01 に閉じる。PC の clasp は人が使う予備。
 
 ## この先（提案書の段）
 

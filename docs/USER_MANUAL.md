@@ -159,7 +159,7 @@
 | Google Vids との併用 | `.claude/skills/vids-assist` |
 | 開発者ソウル（北原さんの指示と文書のズレの点検） | `.claude/skills/dev-soul` |
 
-字幕の画面と選ぶ画面を直したときは、クラウドから `python -m backend.gas_deploy push caption-review` と `deploy caption-review` で同じ URL に出します（憲法 第7条・dev-records 0012）。PC の clasp とブラウザのエディタは予備です。
+字幕の画面・選ぶ画面・好みえらびを直したときは、main に入れると、GitHub の自動実行が毎朝 5:43 に同じ URL へ送ります（gws-apps の deploy。急ぐときは手で動かせます）。PC の clasp とブラウザのエディタは予備です。
 
 ### 0.8 美麗さんのスマホの手順（画面の流れ1枚）
 

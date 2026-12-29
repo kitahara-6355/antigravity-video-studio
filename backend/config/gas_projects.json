@@ -13,6 +13,17 @@
       "note": "webapp/ は PR #113 で入る"
     },
     {
+      "name": "taste-picker",
+      "title": "好みえらび（曲と顔写真の二択）",
+      "account": "info@kitahara-birei.com",
+      "kind": "webapp",
+      "scriptId": "14ikGvZKg4FEh0XwJEfWqGDIVPw0i4EpgoM3ZWBEJiB28j0kjxVcWdwho",
+      "deploymentId": "AKfycbygOushvtGMVohsNB_aJg2z1pEJ5hmf2UaeJn_ZZuujKTB84wkTulcQQbaMjDsplash",
+      "source": ".claude/skills/taste-picker/webapp",
+      "include": ["Code.js", "Index.html", "appsscript.json"],
+      "note": "2026-12-30 に台帳へ。本番（版3）は main と同じ中身。main に入れると gws-apps の自動実行が送る"
+    },
+    {
       "name": "ops-console",
       "title": "運用の画面（回の一覧・投稿の表の確認・月1の報告）",
       "account": "info@kitahara-birei.com",

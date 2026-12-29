@@ -5,5 +5,5 @@ set -euo pipefail
 cd "$(dirname "$0")"
 cp ../caption_review.html Index.html
 cp ../pick.html Pick.html
-# 送るのはクラウドの gas_deploy（台帳の prebuild としてこのファイルが先に流れる）。PC の clasp は予備（決定0012）
-echo "Index.html と Pick.html を作りました。python -m backend.gas_deploy push caption-review → deploy caption-review で同じ URL に出ます（PC の clasp は予備）"
+# 本番へは、main に入れると gws-apps の自動実行が送る（このファイルは使わない）。gas_deploy で送るときは prebuild として先に流れる。PC の clasp は予備
+echo "Index.html と Pick.html を作りました。main に入れると GitHub の自動実行が同じ URL に出します"

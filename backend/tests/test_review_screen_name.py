@@ -102,9 +102,9 @@ def test_pick_intro_and_skill_say_questions_are_listed_on_one_page():
     assert "問いは上から順に並んでいます。押すとその場で保存されます" in plan
 
 
-def test_webapp_says_gas_deploy_is_the_main_way():
+def test_webapp_says_merging_to_main_is_the_main_way():
     code = (SKILL / "webapp" / "Code.js").read_text(encoding="utf-8")
     build = (SKILL / "webapp" / "build.sh").read_text(encoding="utf-8")
     assert "（clasp で送る）" not in code
     for text in (code, build):
-        assert "gas_deploy" in text and "clasp は予備" in text
+        assert "main に入れると" in text and "clasp は予備" in text   # 2027-02-01 から Claude は直接送れない
