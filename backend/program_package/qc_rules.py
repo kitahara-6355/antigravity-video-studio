@@ -352,6 +352,20 @@ def hum(m: Material) -> list[str]:
     return out
 
 
+NOISE_UNDER = 20.0    # 声と、声の止まった所の差（dB）。第1回 26・第2回 24。空調ほどの雑音（-36dB）を足すと 17〜18
+
+
+def noise(m: Material) -> list[str]:
+    """空調の「サーッ」。1分ごとに、声とその分でいちばん静かな所の差を取り、真ん中で見る。"""
+    if m.audio is None or len(m.audio) < 20 * RATE:
+        return []
+    e = _db(m.audio)
+    voice, part = np.percentile(e, 60), int(60 / STEP)
+    rows = [(np.percentile(w, 60), np.percentile(w, 2)) for k in range(0, len(e), part) if len(w := e[k:k + part]) >= part // 3]
+    under = float(np.median([v - low for v, low in rows if v > voice - 8]))   # 揮毫のように、ほとんど話さない分は数えない
+    return [f"空調などの「サーッ」という音が大きい（声との差 {under:.0f} dB。{NOISE_UNDER:.0f} 以上が目安）"] if under < NOISE_UNDER else []
+
+
 def clicks(m: Material) -> list[str]:
     """継ぎ目の「プツッ」。波の荒さが、継ぎ目でだけ跳ね上がる。"""
     if m.audio is None:
@@ -664,11 +678,11 @@ CHECKS: dict[str, Callable[[Material], list[str]]] = {
     "字幕の字": text_marks, "同じ字幕": same_twice, "書き方の混ざり": mixed_spelling, "名前の誤字": wrong_names,
     "字幕の時刻": caption_times, "声とのずれ": caption_sync, "字幕の抜け": lost_captions,
     "字幕の無い声": speech_without_caption, "残した区間": cut_list, "声の途中のカット": cut_in_voice,
-    "音": sound, "電源の音": hum, "継ぎ目の音": clicks, "長い間": long_silence, "継ぎ目の間": tight_joins, "マイクの息": thumps,
+    "音": sound, "電源の音": hum, "空調の音": noise, "継ぎ目の音": clicks, "長い間": long_silence, "継ぎ目の間": tight_joins, "マイクの息": thumps,
     "映像": picture, "顔の映り": faces, "サ行": hiss, "テロップの読みやすさ": telop_reading, "飾りの時刻": overlays,
     "話の運び": flow, "冒頭の場面": opening_scenes, "サムネの言葉": thumbnail_words, "題名": video_title, "サムネと題名": thumbnail_says_the_title, "決め忘れ": left_blank,
 }
-NEEDS = {"声とのずれ": "audio", "字幕の無い声": "audio", "声の途中のカット": "audio", "音": "audio", "電源の音": "audio", "継ぎ目の音": "audio",
+NEEDS = {"声とのずれ": "audio", "字幕の無い声": "audio", "声の途中のカット": "audio", "音": "audio", "電源の音": "audio", "空調の音": "audio", "継ぎ目の音": "audio",
          "長い間": "audio", "継ぎ目の間": "audio", "マイクの息": "audio", "映像": "clip", "顔の映り": "clip", "サ行": "clip", "テロップの読みやすさ": "spec",
          "名前の誤字": "spec", "飾りの時刻": "spec", "話の運び": "spec", "冒頭の場面": "spec", "サムネの言葉": "spec", "題名": "spec", "サムネと題名": "spec", "決め忘れ": "spec"}
 

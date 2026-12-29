@@ -293,6 +293,12 @@ def _hum(x: np.ndarray, rng: random.Random) -> np.ndarray:
     return (x + 0.005 * np.sin(2 * np.pi * 2 * f * t) + 0.0025 * np.sin(2 * np.pi * f * t)).astype(x.dtype)
 
 
+def _air(x: np.ndarray, rng: random.Random) -> np.ndarray:
+    """空調の「サーッ」（ふだんの声より 17 dB ほど小さい、広がった雑音）。"""
+    level = 0.14 * float(np.sqrt(np.mean(np.square(x, dtype=np.float64))))
+    return (x + np.random.default_rng(rng.randrange(1 << 30)).normal(0, level, len(x))).astype(x.dtype)
+
+
 def _click(m: Material, rng: random.Random) -> Material:
     """継ぎ目で波が飛ぶ（つなぎのぼかし忘れ）。"""
     x, k = m.audio.copy(), int(rng.choice(m.lock["cut_points"]) * RATE)
@@ -506,6 +512,7 @@ DEFECTS = [
     Defect("half_quiet", "途中から音が小さい（-10dB）", _sound(_drop_level(-10)), "audio"),
     Defect("distorted", "音が割れる", _sound(_loud_clip), "audio"),
     Defect("hum", "電源の音が混ざる", _sound(_hum), "audio"),
+    Defect("air", "空調の音が大きい", _sound(_air), "audio"),
     Defect("click", "継ぎ目でプツッと鳴る", _click, "audio"),
     Defect("dead_air", "誰も話さない3秒が残る", _dead_air, "audio"),
     Defect("tight", "継ぎ目の間を全部詰める", _tight, "audio"),
