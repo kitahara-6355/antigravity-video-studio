@@ -269,19 +269,41 @@ def _put(token: str, folder: str, name: str, data: bytes, mime: str) -> str:
     return rp._create(token, {"name": name, "parents": [folder]}, data, mime)["id"]
 
 
+def _putter(folder: str):
+    """「置く」口を1つ返す: (名前, ファイル, 種類) → id。公式の CLI を通すかは `gws_drive.enabled` が決める。"""
+    from backend.services import gws_drive
+
+    if not gws_drive.enabled():
+        token = rp.access_token()
+        return lambda name, path, mime: _put(token, folder, name, path.read_bytes(), mime)
+    from backend.asset_store import _media
+    from backend.services.google_oauth import DRIVE_FILE_SCOPES
+
+    files = gws_drive.build_drive(DRIVE_FILE_SCOPES).files()
+
+    def put(name: str, path: Path, mime: str) -> str:
+        have = files.list(q=f"'{folder}' in parents and name = '{name}' and trashed = false").execute()["files"]
+        media = _media(path, True, mime)
+        if have:
+            files.update(fileId=have[0]["id"], media_body=media).execute()
+            return have[0]["id"]
+        return files.create(body={"name": name, "parents": [folder]}, media_body=media).execute()["id"]
+    return put
+
+
 def upload(outdir: str | Path, pack: str) -> str:
     """絵・音と問いの控えを、字幕の確認用の小分けのフォルダに置く。開く URL の続きを返す。"""
     outdir = Path(outdir)
     doc = json.loads((outdir / CHOICES).read_text(encoding="utf-8"))
-    token = rp.access_token()
+    put = _putter(pack)
     for q in doc["questions"]:
         for o in q.get("options") or []:
             if not o.get("file"):  # 文字の案（id は案の名前）。置くファイルは無い
                 continue
-            o["id"] = _put(token, pack, o["file"], (outdir / o["file"]).read_bytes(), o["mime"])
+            o["id"] = put(o["file"], outdir / o["file"], o["mime"])
             print(f"置きました {o['file']}")
     (outdir / CHOICES).write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
-    _put(token, pack, CHOICES, (outdir / CHOICES).read_bytes(), "application/json")
+    put(CHOICES, outdir / CHOICES, "application/json")
     tail = f"?pack={pack}&ui=pick"
     print(f"選ぶ画面: <ウェブアプリの URL>{tail}")
     return tail

@@ -319,9 +319,9 @@ class FakeClient:
 def test_registry_has_ops_console_with_same_scopes_as_caption_review():
     entry = gd.load_registry()["ops-console"]
     assert entry["account"] == "info@kitahara-birei.com" and entry["kind"] == "webapp"
-    src = gd.resolve_source(entry)
-    assert src == WEBAPP
-    names = {(f["name"], f["type"]) for f in gd.collect_files(src, entry.get("include"))}
+    # 2026-12-25 から正本は gws-apps。ここに残る古い写しを本番へ送らない
+    assert gd.resolve_source(entry).as_posix() == "/home/user/gws-apps/ops-console/gas"
+    names = {(f["name"], f["type"]) for f in gd.collect_files(WEBAPP, entry.get("include"))}
     assert names == {("appsscript", "JSON"), ("Code", "SERVER_JS"), ("Index", "HTML"),
                      ("Publish", "HTML"), ("Monthly", "HTML"), ("Style", "HTML")}
     mine = json.loads((WEBAPP / "appsscript.json").read_text("utf-8"))
@@ -331,7 +331,7 @@ def test_registry_has_ops_console_with_same_scopes_as_caption_review():
 
 
 def test_create_makes_project_version_and_webapp_deployment():
-    entry = dict(gd.load_registry()["ops-console"], scriptId="")
+    entry = dict(gd.load_registry()["ops-console"], scriptId="", source=str(WEBAPP))
     with pytest.raises(gd.GuardError):  # 権限は全部が新しいので、明示しないと作らない
         gd.create(FakeClient(), entry, say=lambda s: None)
     client = FakeClient()

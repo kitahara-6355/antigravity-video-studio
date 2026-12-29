@@ -19,8 +19,8 @@
       "kind": "webapp",
       "scriptId": "1DTLxSqtoeo3mxuyM7sJIhkRRJG4v56YKLsIUAEGjPfEQbhThcP020SVF",
       "deploymentId": "AKfycbxPiwAOrIuymXgyj4gAJGFn86H2E7erEVrJcQu78FwCkiNWYttO4_nCrRzCTM3MfQ0",
-      "source": ".claude/skills/ops-console/webapp",
-      "note": "2026-12-16 北原さんが info@ のブラウザで作成（版1）。スクリプトのプロパティ CAPTION_URL には caption-review の /exec を入れる。コードのファイル名は「コード.gs」なので、最初の push は --dry-run で消えるファイルを確かめてから送る"
+      "source": "/home/user/gws-apps/ops-console/gas",
+      "note": "2026-12-25 から正本は kitahara-birei/gws-apps の ops-console/gas。このリポジトリの .claude/skills/ops-console/webapp は古い写しなので送らない。2026-12-16 北原さんが info@ のブラウザで作成（版1）。スクリプトのプロパティ CAPTION_URL には caption-review の /exec を入れる。コードのファイル名は「コード.gs」なので、最初の push は --dry-run で消えるファイルを確かめてから送る"
     },
     {
       "name": "dream-interview",
