@@ -30,7 +30,8 @@
  "hand": {
   "speed": 1.8,
   "seconds": 9.0,
-  "mode": "steps"
+  "mode": "steps",
+  "rest": 0.6
  },
  "zoom": {
   "from": 1.0,
@@ -60,7 +61,8 @@
   "strong_fill": "#C8402F",
   "strong_scale": 1.0,
   "anim": "none",
-  "lines": 3
+  "lines": 3,
+  "width": 0.86
  },
  "side": {
   "kind": "number",

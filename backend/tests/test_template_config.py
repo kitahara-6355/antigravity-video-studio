@@ -669,3 +669,90 @@ def test_edit_template_label_moves_below_a_two_line_title():
             m.setattr(tr.look, "Canvas", lambda shape: Pen())
             tr.overlays(t, d, et.shots(t, d, 30.0), 0)
     assert seen[0] == t["label"]["y"] and seen[1] > seen[0] + 0.05
+
+
+def test_edit_template_shop_videos_carry_the_pr_mark_on_every_frame():
+    from backend.program_package import edit_templates as et, template_render as tr
+    seen = []
+
+    class Pen:
+        h = 1920
+
+        def __getattr__(self, name):
+            return lambda *a: seen.append(a[0]) if name == "notice" else None
+    ads = ("product_intro", "short_item", "short_shop", "short_before", "short_voice")
+    for key in et.load_all():
+        t = et.load(key)
+        assert et.pr_of(t, {}) == ("PR" if key in ads else "")
+        assert et.pr_of(t, {"customer": True}) == "PR" and et.pr_of(t, {"customer": True, "pr": False}) == ""
+    t, d = et.load("short_shop"), _draft(pr="広告")
+    rows = et.shots(t, d, 30.0)
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(tr.look, "Canvas", lambda shape: Pen())
+        for i, s in enumerate(rows):                        # 終わりの札まで、切れの頭から尻まで
+            assert tr.overlays(t, d, rows, i)[-1][1:] == (0, s.n, False)
+    assert seen == ["広告"] * len(rows)
+    assert "PR" in et.cautions(t, _draft(pr=False))[0] and et.cautions(et.load("vlog_day"), _draft()) == []
+
+
+def test_edit_template_customer_draft_never_calls_the_outside_listener(monkeypatch, tmp_path):
+    from backend import customer_mode
+    from backend.program_package import edit_templates as et, face_runtime, template_render as tr, vision
+    from backend.subtitle_engine import aligner, coverage, gemini_transcriber, local_listeners
+    monkeypatch.setenv(customer_mode.ENV, "")
+    monkeypatch.setattr(customer_mode, "enter", lambda: monkeypatch.setenv(customer_mode.ENV, "1"))
+    monkeypatch.setattr(face_runtime, "tools", lambda **k: [object()])
+    monkeypatch.setattr(vision, "scan", lambda *a, **k: {"source_size": (1920, 1080), "frames": [], "duration": 9.0})
+    monkeypatch.setattr(tr, "has_sound", lambda p: True)
+    monkeypatch.setattr(aligner, "tokens_for", lambda p: [("あ", 1.0)])
+    monkeypatch.setattr(aligner, "align_captions", lambda s, t: None)
+    monkeypatch.setattr(coverage, "speech_intervals", lambda p: ([(0.0, 9.0)], None))
+
+    def outside(*a, **k):
+        raise AssertionError("声を外へ送ろうとした")
+    monkeypatch.setattr(gemini_transcriber, "transcribe", outside)
+
+    def waiting(p):
+        raise local_listeners.ReadingNeeded("表を読んでください")
+    monkeypatch.setattr(local_listeners, "transcribe", waiting)
+    raw, out = str(tmp_path / "raw.mp4"), tmp_path / "draft.json"
+    assert et.main(["draft", "--customer", "--material", raw, "--out", str(out)]) == 1 and not out.exists()
+    monkeypatch.setattr(local_listeners, "transcribe", lambda p: [{"start": 0.0, "end": 9.0, "text": "お店の話"}])
+    assert et.main(["draft", "--customer", "--material", raw, "--out", str(out)]) == 0
+    import json
+    made = json.loads(out.read_text(encoding="utf-8"))
+    assert made["customer"] is True and made["items"][0]["text"] == "お店の話"
+    assert et.pr_of(et.load("talk_pop"), made) == "PR"
+
+
+def test_edit_template_long_speech_becomes_short_captions():
+    from backend.program_package import edit_templates as et
+    text = "図形とリズムとプロポーションをキーワードとしてお伝えしていきます。さあ一緒に楽しく学んでまいりましょう。"
+    rows = et.short_captions([{"start": 1.0, "end": 11.0, "text": text}, {"start": 12.0, "end": 13.0, "text": "短い"}])
+    assert "".join(r["text"] for r in rows) == text + "短い" and rows[0]["start"] == 1.0 and rows[-2]["end"] == 11.0
+    pytest.importorskip("budoux")
+    assert len(rows) > 2 and max(len(r["text"]) for r in rows) <= 28
+
+
+def test_edit_template_finished_work_rests_and_stays_in_the_frame():
+    from backend.program_package import edit_templates as et, template_look as look, template_render as tr
+    t = et.load("short_craft")
+    last = [s for s in et.shots(t, _draft(), 30.0) if s.kind == "hand"][-1]
+    assert last.seconds - (last.end - last.start) / last.speed == pytest.approx(t["hand"]["rest"], abs=0.05)
+    real = round((last.end - last.start) / last.speed * et.FPS)
+    assert real < last.n and f"trim=end_frame={real}," in tr.picture(t, last)       # 次の場面のコマで止めない
+    quiet = et.load("quiet_craft")
+    x, y, w, h = tr.frame(quiet)["pic"]                     # 黒い帯の間に収めて、頭を隠さない
+    assert (x, w, 2 * y + h) == (0, 1920, 1080) and y == pytest.approx(1080 * quiet["bars"], abs=2)
+    assert tr.frame(et.load("doc_quiet")) is None
+    assert look.wrap("さあ、一緒に楽しく学んでまいりましょう！", 9, "楽しく", 3)[0] != "さあ、"
+    person = et.load("short_person")
+    rows = et.shots(person, _draft(), 30.0)
+    i = next(i for i, s in enumerate(rows) if s.kind == "hand")
+    assert tr._side(None, person, person["side"], _draft(), rows, i, "題") == []
+
+
+def test_edit_template_draft_does_not_play_the_same_voice_twice():
+    from backend.program_package import edit_templates as et
+    said = [{"start": 17.45, "end": 21.06, "text": "お伝えします"}, {"start": 20.75, "end": 24.1, "text": "次の話"}]
+    assert [i["end"] for i in et.draft_from(said, [], 25.0, "raw.mp4")["items"] if i["kind"] == "talk"] == [20.75, 24.1]

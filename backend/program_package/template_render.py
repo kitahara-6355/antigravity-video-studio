@@ -12,7 +12,7 @@ import numpy as np
 from PIL import Image
 
 from backend.program_package import template_look as look
-from backend.program_package.edit_templates import FPS, Shot, TemplateError, shots, title_of, total
+from backend.program_package.edit_templates import FPS, Shot, TemplateError, pr_of, shots, title_of, total
 
 RATE = 48000
 FADE = 0.25        # 字の出入り（秒）
@@ -56,11 +56,22 @@ Overlay = tuple[Image.Image, int, int, bool]     # 絵、何コマ目から、�
 
 
 def overlays(t: dict, draft: dict, rows: list[Shot], i: int) -> list[Overlay]:
+    out = _looks(t, draft, rows, i)
+    words = pr_of(t, draft)
+    if words:                                    # 広告だと分かる札は、終わりの札の上にも、ずっと出す
+        place = t["pr"] if isinstance(t.get("pr"), dict) else PR[t.get("shape", "横")]
+        out.append((look.Canvas(t.get("shape", "横")).notice(words, place), 0, rows[i].n, False))
+    return out
+
+
+# 「PR」の札の置き場。横は右上、縦は右上の少し下（アプリの検索の印と重ならない所）
+PR = {"横": {"right": 0.025, "y": 0.04, "size": 50}, "縦": {"right": 0.055, "y": 0.145, "size": 56}}
+
+
+def _looks(t: dict, draft: dict, rows: list[Shot], i: int) -> list[Overlay]:
     s, out, n = rows[i], [], rows[i].n
     draw = look.Canvas(t.get("shape", "横"))
     cap, side, title = t["caption"], t.get("side") or {}, title_of(t, draft)
-    if t.get("bars"):
-        out.append((draw.bars(float(t["bars"])), 0, n, False))
     if s.kind == "card":
         return out + [(draw.card(s.text, t["card"]), 0, n, True)]
     if s.kind == "close":
@@ -85,6 +96,7 @@ def overlays(t: dict, draft: dict, rows: list[Shot], i: int) -> list[Overlay]:
     text, strong = s.text, s.strong
     if s.kind == "hand" and s.step is not None and s.steps and side.get("kind") != "number":
         text, strong = s.steps[s.step], ""
+    text = text.rstrip("、")                     # 次の字幕へ続く読点は残さない
     if s.kind != "hook" and text:
         img = draw.caption(text, strong, cap)
         if cap.get("anim") == "pop" and s.first and n > 8:
@@ -134,6 +146,8 @@ def _side(draw: look.Canvas, t: dict, side: dict, draft: dict, rows: list[Shot],
     if kind == "plate":
         return [(draw.plate(title, side), 0, n, False)]
     if kind == "headline":
+        if s.kind == "hand" and not side.get("on_hand", True):       # 手元の仕事を隠さない
+            return []
         main, tag = (name, title) if side.get("main") == "name" and name else (title, name)
         return [(draw.headline(main, tag, side), 0, n, False)]
     if kind == "stamp":
@@ -153,14 +167,25 @@ def cover(size: tuple[int, int], box: tuple[int, int], focus: tuple[float, float
             ((vw * focus[0] - x) / w, (vh * focus[1] - y) / h))
 
 
-def picture(t: dict, s: Shot, size: tuple[int, int] = (1920, 1080)) -> str:
+def frame(t: dict) -> dict | None:
+    """絵を入れる枠。上下の黒い帯がある型は、帯の間に絵をまるごと収める（頭が帯に隠れないように）。"""
+    if t.get("layout") or not t.get("bars"):
+        return t.get("layout")
+    W, H = look.SIZES[t.get("shape", "横")]
+    top = round(H * float(t["bars"]) / 2) * 2
+    return {"pic": [0, top, W, H - 2 * top], "bg": "#000000"}
+
+
+def picture(t: dict, s: Shot, size: tuple[int, int] = (1920, 1080), fade: str = "") -> str:
     """素材の1切れを、切り抜き・寄り・色味・枠の順に整えるフィルタ。"""
     W, H = look.SIZES[t.get("shape", "横")]
     z0, z1 = s.zoom
-    box = t.get("layout")
+    box = frame(t)
     w, h = box["pic"][2:] if box else (W, H)
     crop, focus = cover(size, (w, h), s.focus)
-    g = [f"setpts=(PTS-STARTPTS)/{s.speed:.6f}", f"fps={FPS}", crop,
+    # 絵を止めて見せる切れは、場面の終わりのコマで止める（余分に読んだ次の場面のコマで止めない）
+    real = min(s.n, max(1, round((s.end - s.start) / s.speed * FPS)))
+    g = [f"setpts=(PTS-STARTPTS)/{s.speed:.6f}", f"fps={FPS}", *([f"trim=end_frame={real}"] if real < s.n else []), crop,
          f"tpad=stop_mode=clone:stop_duration={s.seconds + 1:.2f},trim=end_frame={s.n},setpts=PTS-STARTPTS"]
     if (z0, z1) != (1.0, 1.0):
         # 寄りは小数の位置で補間する（1画素ずつの拡大だと、ゆっくりのときに震えて見える）
@@ -175,6 +200,8 @@ def picture(t: dict, s: Shot, size: tuple[int, int] = (1920, 1080)) -> str:
     if s.kind in ("card", "close"):
         g.append("boxblur=24:2,eq=brightness=-0.12")
     if box:
+        if fade:                                 # 暗くするのは絵だけ。まわりの紙の色と題はそのまま
+            g.append(fade.lstrip(","))
         x, y = box["pic"][:2]
         edge = int(box.get("edge", 0))           # 絵のまわりの白い縁
         if edge:
@@ -199,7 +226,8 @@ def _shot_args(t: dict, draft: dict, rows: list[Shot], i: int, folder: Path,
                size: tuple[int, int] = (1920, 1080)) -> tuple[list[str], str]:
     s = rows[i]
     args = ["-ss", f"{s.start:.3f}", "-t", f"{s.end - s.start + 0.2:.3f}", "-i", str(draft["material"])]
-    g, cur = [f"[0:v]{picture(t, s, size)},format=yuv420p[v0]"], "v0"
+    edge, inside = joins(t, rows, i), frame(t) is not None
+    g, cur = [f"[0:v]{picture(t, s, size, edge if inside else '')},format=yuv420p[v0]"], "v0"
     for k, (img, a, b, soft) in enumerate(overlays(t, draft, rows, i), 1):
         path = folder / f"{i:03d}_{k}.png"
         img.save(path, compress_level=1)
@@ -209,7 +237,7 @@ def _shot_args(t: dict, draft: dict, rows: list[Shot], i: int, folder: Path,
         g.append(f"[{k}:v]format=rgba,loop=loop=-1:size=1,setpts=N/{FPS}/TB,trim=end_frame={s.n + 1}{soften}[o{k}]")
         g.append(f"[{cur}][o{k}]overlay=0:0:eof_action=pass:enable='between(n,{a},{b - 1})'[v{k}]")
         cur = f"v{k}"
-    g.append(f"[{cur}]null{joins(t, rows, i)},format=yuv420p[v]")
+    g.append(f"[{cur}]null{'' if inside else edge},format=yuv420p[v]")
     return args, ";".join(g)
 
 
