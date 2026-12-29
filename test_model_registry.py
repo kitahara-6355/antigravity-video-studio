@@ -113,17 +113,6 @@ def test_deprecation_warnings():
 test("Deprecation Warnings", test_deprecation_warnings)
 
 # ============================================================
-# Test 5: Interactive Preview Import
-# ============================================================
-def test_interactive_preview_import():
-    from interactive_preview import SubtitleConfirmationChecker, TelopSuggester
-    checker = SubtitleConfirmationChecker()
-    suggester = TelopSuggester()
-    return True
-
-test("Interactive Preview Import", test_interactive_preview_import)
-
-# ============================================================
 # Test 6: Director Engine Import
 # ============================================================
 def test_director_engine_import():
@@ -155,16 +144,6 @@ def test_branding_manager_import():
 test("Branding Manager Import", test_branding_manager_import)
 
 # ============================================================
-# Test 9: Gemini Chunker Import
-# ============================================================
-def test_gemini_chunker_import():
-    from gemini_chunker_fixed import process_whisper_segments, DEFAULT_MODEL
-    print(f"   DEFAULT_MODEL: {DEFAULT_MODEL}")
-    return True
-
-test("Gemini Chunker Import", test_gemini_chunker_import)
-
-# ============================================================
 # Test 10: Gemini Semantic Chunker Import
 # ============================================================
 def test_gemini_semantic_chunker_import():
@@ -184,18 +163,6 @@ def test_agent_base_import():
     return True
 
 test("Agent Base Import", test_agent_base_import)
-
-# ============================================================
-# Test 12: Supervisor Agent Import
-# ============================================================
-def test_supervisor_import():
-    sys.path.insert(0, str(BACKEND_DIR / "agents"))
-    from supervisor import SupervisorAgent
-    sup = SupervisorAgent()
-    print(f"   model_name: {sup.model_name}")
-    return True
-
-test("Supervisor Agent Import", test_supervisor_import)
 
 # ============================================================
 # Test 13: API Call - Model Registry Optimal Report

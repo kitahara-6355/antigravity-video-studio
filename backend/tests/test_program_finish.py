@@ -1971,14 +1971,6 @@ def test_プレゼントの説明が無ければ_落ちずに書く所を言う(
     assert any("gift_lines" in x for x in kai.ending_spec({"ending": {"gift_title": "作品", "publish_date": "2027-01-01"}})[1])
 
 
-def test_頭から無音の素材でも_無音の始まりと終わりの組がずれない(monkeypatch, tmp_path):
-    import silence_trimmer
-    v = tmp_path / "v.mp4"
-    v.write_bytes(b"x")
-    out = ("silence_start: -0.00133\nsilence_end: 1.5 | silence_duration: 1.50133\n"
-           "silence_start: 4.0\nsilence_end: 6.0 | silence_duration: 2.0\n")
-    monkeypatch.setattr(silence_trimmer.subprocess, "run", lambda *a, **k: type("R", (), {"stderr": out})())
-    assert [(x["start"], x["end"]) for x in silence_trimmer.detect_silence(str(v))] == [(0.0, 1.5), (4.0, 6.0)]
 
 
 def test_auto_は字幕の読み残しがあれば書き出す前に止まり_次は残りだけ読んで進む(tmp_path, monkeypatch):

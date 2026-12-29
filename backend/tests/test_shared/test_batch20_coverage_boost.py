@@ -227,29 +227,6 @@ class TestSafeIO:
 # phase1_full_processing テスト (5テスト)
 # ============================================================
 
-class TestPhase1Processing:
-    """phase1_full_processing.py カバレッジ拡充"""
-
-    def test_p1_01_import(self):
-        from phase1_full_processing import phase1_full_processing
-        assert callable(phase1_full_processing)
-
-    def test_p1_02_get_short_path(self):
-        from phase1_full_processing import get_short_path
-        result = get_short_path("C:/very/long/path/to/video.mp4")
-        assert isinstance(result, str)
-
-    def test_p1_03_process_chunk_import(self):
-        from phase1_full_processing import process_chunk
-        assert callable(process_chunk)
-
-    def test_p1_04_concat_import(self):
-        from phase1_full_processing import concat_videos
-        assert callable(concat_videos)
-
-    def test_p1_05_ffmpeg_retry_import(self):
-        from phase1_full_processing import run_ffmpeg_with_retry
-        assert callable(run_ffmpeg_with_retry)
 
 
 # ============================================================

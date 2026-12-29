@@ -171,26 +171,6 @@
       ]
     },
     {
-      "id": "backend/draft_manager.py::DraftManager.create_prefinal",
-      "file": "backend/draft_manager.py",
-      "symbol": "DraftManager.create_prefinal",
-      "status": "intermediate",
-      "reason": "下書き（`temp/drafts/prefinal/`）を作る。本番コードから呼ばれていない（`routers/render.py` にコメントで言及があるだけ）",
-      "tools": [
-        "copy"
-      ]
-    },
-    {
-      "id": "backend/draft_manager.py::DraftManager.create_final",
-      "file": "backend/draft_manager.py",
-      "symbol": "DraftManager.create_final",
-      "status": "intermediate",
-      "reason": "下書きの最終版（`temp/drafts/final/`）。本番コードから呼ばれておらず、投稿用の置き場でもない。**呼び口を作るときは門を引くこと**",
-      "tools": [
-        "copy"
-      ]
-    },
-    {
       "id": "backend/edit_job.py::place",
       "file": "backend/edit_job.py",
       "symbol": "place",
@@ -211,16 +191,6 @@
       ]
     },
     {
-      "id": "backend/fix_video_quality.py::fix_and_concat",
-      "file": "backend/fix_video_quality.py",
-      "symbol": "fix_and_concat",
-      "status": "out_of_scope",
-      "reason": "開発用の単発スクリプト（`__main__` から実行する画質の手直し）。サーバに載っておらず、投稿の経路ではない",
-      "tools": [
-        "copy"
-      ]
-    },
-    {
       "id": "backend/harness/evaluator_optimizer.py::ImprovementExecutor._action_audio_normalization",
       "file": "backend/harness/evaluator_optimizer.py",
       "symbol": "ImprovementExecutor._action_audio_normalization",
@@ -229,26 +199,6 @@
       "tools": [
         "move",
         "run_command"
-      ]
-    },
-    {
-      "id": "backend/integrated_preview.py::_burn_subtitles_to_video",
-      "file": "backend/integrated_preview.py",
-      "symbol": "_burn_subtitles_to_video",
-      "status": "intermediate",
-      "reason": "プレビューに字幕を焼き込む中間工程。完成品の置き場には書かない",
-      "tools": [
-        "copy"
-      ]
-    },
-    {
-      "id": "backend/production_preview.py::create_production_preview",
-      "file": "backend/production_preview.py",
-      "symbol": "create_production_preview",
-      "status": "intermediate",
-      "reason": "`backend/temp/production_preview/` に確認用のプレビューを作る。完成品ではない",
-      "tools": [
-        "copy"
       ]
     },
     {
@@ -322,16 +272,6 @@
       ]
     },
     {
-      "id": "backend/quick_check.py::run_segment",
-      "file": "backend/quick_check.py",
-      "symbol": "run_segment",
-      "status": "out_of_scope",
-      "reason": "開発用の確認スクリプト。`check_*.mp4` を作業用フォルダに作るだけで投稿の経路ではない",
-      "tools": [
-        "Popen"
-      ]
-    },
-    {
       "id": "backend/routers/legacy_production_router.py::apply_color_grading",
       "file": "backend/routers/legacy_production_router.py",
       "symbol": "apply_color_grading",
@@ -389,16 +329,6 @@
       "reason": "**完成品の置き場（`vault-outputs/shorts/`）に 1080x1920 を書く**（1周目の反例そのもの）。唯一の呼び口 `POST /api/shorts/render` を 2026-09-25 に 409 で閉じたので本番から到達しない。Shorts を承認の流れに載せ直すとき（D-48）は、ここで門を引くこと",
       "tools": [
         "run_command"
-      ]
-    },
-    {
-      "id": "backend/run_self_improvement_loop.py::run_pipeline",
-      "file": "backend/run_self_improvement_loop.py",
-      "symbol": "run_pipeline",
-      "status": "out_of_scope",
-      "reason": "自己改善ループの実験用スクリプト。`backend/auto_full_build.py` を別プロセスで起動する。サーバに載っておらず投稿の経路ではない",
-      "tools": [
-        "copy"
       ]
     },
     {
@@ -492,36 +422,6 @@
       "tools": [
         "move",
         "write_bytes"
-      ]
-    },
-    {
-      "id": "backend/verified_preview_generator.py::_overlay_logo",
-      "file": "backend/verified_preview_generator.py",
-      "symbol": "_overlay_logo",
-      "status": "intermediate",
-      "reason": "検証用プレビューにロゴを重ねる中間工程。完成品の置き場には書かない",
-      "tools": [
-        "copy"
-      ]
-    },
-    {
-      "id": "backend/verified_preview_generator.py::_composite_telops",
-      "file": "backend/verified_preview_generator.py",
-      "symbol": "_composite_telops",
-      "status": "intermediate",
-      "reason": "検証用プレビューにテロップを合成する中間工程",
-      "tools": [
-        "copy"
-      ]
-    },
-    {
-      "id": "backend/verified_preview_generator.py::_export_screenshots",
-      "file": "backend/verified_preview_generator.py",
-      "symbol": "_export_screenshots",
-      "status": "intermediate",
-      "reason": "検証用の**静止画**を書き出す。動画ではない",
-      "tools": [
-        "copy"
       ]
     },
     {

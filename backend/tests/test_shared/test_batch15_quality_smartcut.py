@@ -11,6 +11,9 @@ from pathlib import Path
 from unittest.mock import patch, MagicMock, PropertyMock
 from datetime import datetime
 
+# 下の patch.dict(sys.modules) は抜けるときに中で読んだ部品を消す。numpy は2回読めないので先に読む
+import numpy  # noqa: F401
+
 _backend_dir = str(Path(__file__).resolve().parent.parent.parent)
 if _backend_dir not in sys.path:
     sys.path.insert(0, _backend_dir)

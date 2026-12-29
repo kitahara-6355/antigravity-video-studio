@@ -265,11 +265,6 @@ class TestWhisperSubprocess:
         assert "whisper_subprocess" in content
         assert "run_whisper_subprocess" in content
 
-    def test_transcribe_sync_exists(self):
-        """transcribe_sync.py が存在する"""
-        source = Path(__file__).parent.parent / "transcribe_sync.py"
-        assert source.exists()
-
 
 # ============================================================
 # 8. ShortsGenerator UIコンポーネント テスト

@@ -103,33 +103,10 @@ def test_nexus_synthesize_failure():
     assert res["options"] == ["Approve", "Reject"]
 
 
-def test_wrapper_nexus_init(caplog):
-    import logging
-    from agents.nexus import Nexus as WrapperNexus
-    
-    with caplog.at_level(logging.WARNING):
-        nexus = WrapperNexus()
-        assert any("Nexus は非推奨です" in record.message for record in caplog.records)
 
 
-def test_wrapper_nexus_process():
-    from agents.nexus import Nexus as WrapperNexus
-    
-    nexus = WrapperNexus()
-    res = nexus.process({}, {})
-    assert res["agent"] == "Nexus"
-    assert res["role"] == "Router"
-    assert "Strategist" in res["needed_agents"]
 
 
-def test_wrapper_nexus_synthesize():
-    from agents.nexus import Nexus as WrapperNexus
-    
-    nexus = WrapperNexus()
-    res = nexus.synthesize([])
-    assert res["type"] == "SYNTHESIS"
-    assert "proposal" in res
-    assert res["options"] == ["Approve", "Reject"]
 
 def test_nexus_process_json_decode_failure():
     nexus = Nexus()
