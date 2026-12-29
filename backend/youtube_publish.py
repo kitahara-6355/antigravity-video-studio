@@ -65,7 +65,7 @@ JST = timezone(timedelta(hours=9))
 TITLE_MAX = 100
 DESCRIPTION_MAX_BYTES = 5000
 TAGS_MAX_CHARS = 500
-DEFAULT_CATEGORY = "27"  # 教育（YouTube の videoCategories・JP）
+DEFAULT_CATEGORY = "24"  # エンターテイメント（第1回の本編・ショートと同じ。YouTube の videoCategories・JP）
 DEFAULT_PLAYLIST_TITLE = "美麗の書道対談"
 LOG_NAME = "youtube_upload_log.json"
 # 投稿文.txt でショートの説明に本編の URL を入れる所。本編を先に上げ、その ID で埋める
@@ -73,6 +73,7 @@ MAIN_URL_PLACEHOLDERS = ("【本編の公開後に URL を入れる】", "{本�
 
 # API で入らない設定（program-package 手順6・Shorts 予約表 PR #121）
 MANUAL_MAIN = (
+    "ショート リミックスを「許可しない」",
     "チャプター自動・場所・コンセプト自動をオフ",
     "終了画面（右上: 特定の動画、右下: 視聴者に適したコンテンツ、左下: 登録）。HD の処理の後・パソコンの Studio",
 )

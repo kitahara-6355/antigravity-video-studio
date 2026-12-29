@@ -613,6 +613,9 @@ def test_yp_plan_and_insert_body(tmp_path):
     body = yp.insert_body(items[0])
     assert body["status"] == {"privacyStatus": "private", "publishAt": "2030-01-05T11:00:00Z",
                               "selfDeclaredMadeForKids": False, "containsSyntheticMedia": False}
+    assert {yp.insert_body(i)["snippet"]["categoryId"] for i in items} == {"24"}  # 第1回と同じ（エンターテイメント）
+    steps = yp.manual_steps(items, {items[0].file: {"video_id": "MAIN"}})
+    assert "リミックスを「許可しない」" in steps
     assert "上げ済み" not in yp.render_plan(items)
 
 
