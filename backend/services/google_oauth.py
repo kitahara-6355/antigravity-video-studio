@@ -46,7 +46,8 @@ from __future__ import annotations
 import json
 import logging
 import os
-from collections.abc import Sequence
+import time
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -74,6 +75,8 @@ __all__ = [
     "YOUTUBE_SCOPES",
     "YOUTUBE_TOKEN_JSON_ENV",
     "SHEETS_SCOPES",
+    "agent_must_use_official",
+    "refuse_direct_for_agents",
     "CredentialsNotFoundError",
     "GoogleAuthError",
     "assets_token_path",
@@ -114,6 +117,10 @@ DRIVE_FILE_SCOPES: tuple[str, ...] = ("https://www.googleapis.com/auth/drive.fil
 # 進捗の書き戻しがあるので readonly では足りない。
 SHEETS_SCOPES: tuple[str, ...] = ("https://www.googleapis.com/auth/spreadsheets",)
 
+# AI の作業で Workspace の直接の API が閉じる時刻（2027-02-01 0:00 JST。Google の公式発表 2026-11-24）。
+AGENT_RULE_FROM = 1801407600.0
+# YouTube は Google Workspace のサービスの一覧に無いので、この決まりの外。
+_OUTSIDE_WORKSPACE = ("https://www.googleapis.com/auth/youtube", "https://www.googleapis.com/auth/yt-analytics")
 
 # トークンの中身（JSON）を直接受ける環境変数。クラウドのセッション用。
 TOKEN_JSON_ENV = "ANTIGRAVITY_GOOGLE_TOKEN_JSON"
@@ -328,6 +335,26 @@ def token_scopes(info: dict[str, Any]) -> set[str]:
     return {str(s) for s in scopes}
 
 
+def agent_must_use_official(env: Mapping[str, str] | None = None, now: float | None = None) -> bool:
+    """AI の作業で、Workspace（Drive・Sheets・Apps Script など）の直接の API が閉じた後か。
+
+    2027-02-01 から、AI が動かす道具は公式の窓口（MCP か Workspace CLI）しか使えない
+    （Workspace AI Tools Addendum）。AI の作業かどうかは Claude Code が入れる `CLAUDECODE` で見分ける。
+    GitHub の自動実行や人の PC は決まった手順を回すだけなので、今までどおり直接の API でよい。
+    """
+    env = os.environ if env is None else env
+    return bool(env.get("CLAUDECODE")) and (time.time() if now is None else now) >= AGENT_RULE_FROM
+
+
+def refuse_direct_for_agents(scopes: Sequence[str]) -> None:
+    """閉じた後に、AI の作業から直接の API を使おうとしたら、外に出る前に止める。YouTube は対象の外。"""
+    if agent_must_use_official() and any(not s.startswith(_OUTSIDE_WORKSPACE) for s in scopes):
+        raise GoogleAuthError(
+            "2027-02-01 から、AI の作業では Google Workspace の直接の API を使えません。"
+            "Drive は公式の CLI、Apps Script の送り込みは GitHub の自動実行を使います"
+            "（docs/GWS_AGENT_RULE_20261229.md）。何もしていません")
+
+
 def load_credentials(
     scopes: Sequence[str], *,
     json_env: str = TOKEN_JSON_ENV, token_file: Path | None = None,
@@ -338,8 +365,9 @@ def load_credentials(
 
     Raises:
         CredentialsNotFoundError: トークン未作成。初回セットアップが必要。
-        GoogleAuthError: 読み取り不能、またはリフレッシュ不能。
+        GoogleAuthError: 読み取り不能、リフレッシュ不能、または AI の作業では使えない口。
     """
+    refuse_direct_for_agents(scopes)
     info, source, save_to = read_token_info(json_env, token_file)
 
     try:

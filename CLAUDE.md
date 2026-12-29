@@ -330,7 +330,9 @@ pytest tests/test_ux_ratchet.py     # UX検証ラチェット（連動率85%以�
      Drive の版に必ず残し、削除はゴミ箱まで（完全削除はしない）。課金と外部への送信は北原さん
    - 鍵（OAuth トークン）は**クラウド環境の秘密の設定**と PC の `.env` だけ。ファイルに書き出さず環境変数から読む
    - Apps Script は `python -m backend.gas_deploy push|deploy <名前>`（台帳 `backend/config/gas_projects.json`、
-     鍵 `AVS_SCRIPT_TOKEN_JSON`）。PC の clasp は予備
+     鍵 `AVS_SCRIPT_TOKEN_JSON`）。PC の clasp は予備。
+     **2027-02-01 からは Claude の作業では止まる**（Google の決まり）。main に入れると GitHub の自動実行が送る。
+     Drive もその日から公式の CLI に自動で替わる（`docs/GWS_AGENT_RULE_20261229.md`）
    - 動画の本番書き出しはクラウドで作った物を正とする（ffmpeg 7.1.1・BIZ UDPゴシック）。PC は予備
 
 手順の本体は `.claude/skills/`（`/phase-run`・`/vision-audit`・`/gate-report`）にある。

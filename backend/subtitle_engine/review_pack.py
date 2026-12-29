@@ -99,6 +99,9 @@ def make(video: str | Path, sheet_path: str | Path, outdir: str | Path, seconds:
 # ---- Drive（鍵ファイルは作らない。環境のトークンから毎回アクセストークンを取る） ----
 
 def access_token(env: str = TOKEN_ENV) -> str:
+    from backend.services.google_oauth import DRIVE_FILE_SCOPES, refuse_direct_for_agents
+
+    refuse_direct_for_agents(DRIVE_FILE_SCOPES)
     d = json.loads(os.environ[env])
     body = urllib.parse.urlencode({"client_id": d["client_id"], "client_secret": d["client_secret"],
                                    "refresh_token": d["refresh_token"], "grant_type": "refresh_token"}).encode()

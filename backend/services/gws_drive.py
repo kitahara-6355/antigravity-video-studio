@@ -4,7 +4,8 @@
 通す決まりになる。今の道具（raw_source・asset_store・drive_organize・review_pack）は
 Drive API を直接呼んでいるので、**同じ呼び方のまま**中身だけを CLI に替える。
 
-    AVS_DRIVE_VIA=cli          # これを入れた作業だけ CLI を通る。無ければ今までどおり
+    AVS_DRIVE_VIA=cli          # 2027-02-01 より前に CLI を通すとき。無ければ、AI の作業だけ
+                               # その日から自動で CLI に替わる（GitHub の自動実行は替わらない）
     AVS_GWS_AI_TOKEN_JSON      # AI 用の許可（`backend.services.gws_login` で作る）
     AVS_GWSCLI                 # gwscli の場所（PATH に無いときだけ）
 
@@ -22,14 +23,15 @@ raw を読む道具は、これまでどおり書けない鍵しか持たない�
 
 - CLI は md5 を返さない。送った後に**読み戻して md5 を測り**、合えば Drive の印
   （`MD5_MARK`、md5 と大きさ）に控える。次からは印を md5 として返す。大きさが印と違えば使わない。
-  人が置いた物（raw など）は印が無いので md5 も無い。動かした後の確かめは大きさだけになる
-- 動画の幅・長さ（videoMediaMetadata）は返らない
+- 人が置いた物（raw など）の md5 と、動画の幅・長さは、Apps Script が毎日 2〜5時に書く
+  「動画の指紋の控え.json」から足す（gws-apps の Fingerprint.js、`Fingerprints`）。大きさが違う物と、
+  控えの後に変わった物には使わない。控えが無ければ md5 なしで動き、確かめは大きさだけになる
 - 検索は、作った直後の物が載らないことがある。この実行の中で作った・変えた物は手元で足す
-- ラベルは読めるが付けられない（付けるのは Apps Script の夜の処理）
+- ラベルは読めるが付けられない（付けるのは Apps Script の夜の処理。値を決めて渡すなら印 `avs_labels`）
 - `drive.file` で見える物は許可のクライアントしだいなので、置き場のルートを自分では作り直さない
   （`refuse_new_root`）
 
-CLI の返事の形は gwscli 1.0.0 の `--schema` による。**本物の許可ではまだ試していない**（2026-12-24）。
+CLI の返事の形は gwscli の `--schema` による。本物の Drive で確かめた（2026-12-24・12-29、版 1.0.24）。
 """
 from __future__ import annotations
 
@@ -47,6 +49,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Callable, Mapping, Sequence
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -56,6 +59,7 @@ from backend.services.google_oauth import (
     DRIVE_SCOPES,
     CredentialsNotFoundError,
     GoogleAuthError,
+    agent_must_use_official,
 )
 
 VIA_ENV = "AVS_DRIVE_VIA"
@@ -64,6 +68,8 @@ AI_TOKEN_JSON_ENV = "AVS_GWS_AI_TOKEN_JSON"
 TOKEN_URL = "https://oauth2.googleapis.com/token"
 FOLDER_MIME = "application/vnd.google-apps.folder"
 MD5_MARK = "avs_md5"
+LEDGER_FOLDER = "10gP0aulIbJQjwB_rJ2ABfPWnulFJfyiy"   # 経営管理/30_台帳と設定（Apps Script だけが書く）
+FINGERPRINTS = "動画の指紋の控え.json"
 TIMEOUT = 120                 # 名前や一覧の操作（秒）
 TRANSFER_TIMEOUT = 3 * 3600   # 動画の送り・取り込み（秒）
 ATTEMPTS = 4
@@ -76,10 +82,15 @@ class GwsCliError(OSError):
 
 
 def enabled(env: Mapping[str, str] | None = None) -> bool:
-    """公式の CLI を通すか。知らない値は、黙って直接の API に落とさずに止める。"""
+    """公式の CLI を通すか。知らない値は、黙って直接の API に落とさずに止める。
+
+    2027-02-01 からの AI の作業は、指定が無くても CLI。`api` を選んでも直接の API には戻らず、鍵を読む所で止まる。
+    """
     value = (os.environ if env is None else env).get(VIA_ENV, "").strip().lower()
-    if value in ("", "api"):
+    if value == "api":
         return False
+    if value == "":
+        return agent_must_use_official(env)
     if value == "cli":
         return True
     raise GoogleAuthError(f"{VIA_ENV} は api か cli です（今: {value}）")
@@ -275,6 +286,64 @@ def labels_to_rest(f: Mapping[str, Any]) -> dict[str, Any]:
     return {"labels": labels}
 
 
+class Fingerprints:
+    """Apps Script が夜に書く「動画の指紋の控え」。{id: [md5, 大きさ, 更新日時, 幅, 高さ, 長さms]}。
+
+    1回だけ読む。読めないときは控えなしで続ける（中身の照合が大きさだけになることを知らせる）。
+    """
+
+    def __init__(self, load: Callable[[], Mapping[str, Any]]):
+        self._load = load
+        self._at = 0.0
+        self._files: Mapping[str, Any] | None = None
+
+    def add(self, out: dict[str, Any]) -> dict[str, Any]:
+        """Drive API の形の1件に、控えの md5 と動画の情報を足す。今の中身の控えと言えなければ足さない。"""
+        if not out.get("size") or out.get("mimeType") == FOLDER_MIME:
+            return out
+        if self._files is None:
+            self._read()
+        row = (self._files or {}).get(str(out["id"]))
+        if not row or str(row[1]) != out["size"]:
+            return out
+        if out.get("modifiedTime") != row[2] and _when(out.get("modifiedTime")) >= self._at:
+            return out
+        out.setdefault("md5Checksum", row[0])
+        if len(row) == 6:
+            out["videoMediaMetadata"] = {"width": row[3], "height": row[4], "durationMillis": str(row[5])}
+        return out
+
+    def _read(self) -> None:
+        self._files = {}
+        try:
+            got = self._load()
+            self._at, self._files = _when(got["at"]), dict(got["files"])
+        except (GwsCliError, GoogleAuthError, ValueError, KeyError, TypeError) as e:
+            print(f"（動画の指紋の控えを読めないので、中身の照合は大きさだけです: {e}）", file=sys.stderr)
+
+
+def _when(text: Any) -> float:
+    """Drive の日時を秒にする。読めなければ「今より後」とみなし、控えを使わせない。"""
+    try:
+        return datetime.fromisoformat(str(text).replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return float("inf")
+
+
+def read_fingerprints(cli: Callable[..., dict[str, Any]]) -> dict[str, Any]:
+    """「動画の指紋の控え」を読む。置き場（30_台帳と設定）にある同じ名前の1つだけを使う。"""
+    got = cli("search_files", {"query": f"title = '{FINGERPRINTS}' and parentId = '{LEDGER_FOLDER}'",
+                               "excludeContentSnippets": True})
+    hits = [f for f in got.get("files") or []
+            if f.get("title") == FINGERPRINTS and f.get("parentId") == LEDGER_FOLDER and not f.get("trashed")]
+    if len(hits) != 1:
+        raise GwsCliError(f"「{FINGERPRINTS}」が {len(hits)} つあります")
+    with tempfile.TemporaryDirectory(prefix="gws_fp_") as tmp:
+        dest = Path(tmp) / "fp.json"
+        cli("download_file_content", {"fileId": hits[0]["id"], "destinationPath": dest}, parse=False)
+        return json.loads(dest.read_text(encoding="utf-8"))
+
+
 # --- CLI ---------------------------------------------------------------------
 
 
@@ -369,11 +438,13 @@ class CliDrive:
     refuse_new_root = True
     can_trash = False   # CLI は人に「1回だけ許す」を聞く。道具が代わりに答えない（2026-12-24 に実物で確認）
 
-    def __init__(self, cli: Cli, *, read_only: bool = False, read_back: bool = True):
+    def __init__(self, cli: Cli, *, read_only: bool = False, read_back: bool = True,
+                 fingerprints: Fingerprints | None = None):
         self._cli = cli
         self._read_only = read_only
         self._read_back = read_back   # False なら大きさだけ確かめる（小さい物を何百も置くとき）
         self._touched: dict[str, dict[str, Any]] = {}
+        self._rest = (lambda f: fingerprints.add(to_rest(f))) if fingerprints else to_rest
 
     def files(self) -> CliDrive:
         return self
@@ -384,7 +455,7 @@ class CliDrive:
 
     def _keep(self, f: Mapping[str, Any]) -> dict[str, Any]:
         """作った・変えた物を覚える。検索に載るまでの間、一覧に足す。"""
-        out = to_rest(f)
+        out = self._rest(f)
         if not out["id"]:
             raise GwsCliError("返事に id がありません")
         self._touched[str(out["id"])] = out
@@ -402,7 +473,7 @@ class CliDrive:
                 got = self._cli("search_files", {"query": cli_query(terms), "pageSize": 100,
                                                  "pageToken": page, "excludeContentSnippets": True})
                 for f in got.get("files") or []:
-                    found[str(f.get("id"))] = to_rest(f)
+                    found[str(f.get("id"))] = self._rest(f)
                 following = got.get("nextPageToken")
                 if not following:
                     break
@@ -421,7 +492,7 @@ class CliDrive:
         return self._cli("get_file_metadata", {"fileId": file_id, "excludeContentSnippets": True})
 
     def get(self, *, fileId: str, **_: Any) -> _Request:
-        return _Request(lambda: to_rest(self._metadata(fileId)))
+        return _Request(lambda: self._rest(self._metadata(fileId)))
 
     def listLabels(self, *, fileId: str, **_: Any) -> _Request:
         return _Request(lambda: labels_to_rest(self._metadata(fileId)))
@@ -507,8 +578,10 @@ def build_drive(scopes: Sequence[str], *, read_back: bool = True) -> CliDrive:
     token = TokenSource(scopes)
     path = cli_path()
     token()
+    # 控えは人と Apps Script の置き場にあるので、読むだけの鍵を別に取って読む（drive.file では見えない）
+    reader = Cli(TokenSource(DRIVE_READONLY_SCOPES), path=path)
     return CliDrive(Cli(token, path=path), read_only=tuple(scopes) == DRIVE_READONLY_SCOPES,
-                    read_back=read_back)
+                    read_back=read_back, fingerprints=Fingerprints(lambda: read_fingerprints(reader)))
 
 
 # --- 試す --------------------------------------------------------------------

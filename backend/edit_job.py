@@ -18,6 +18,8 @@
                 "keep_all": true にすると、同じ中身の本も除かずにつなぐ（既定は除く・media_concat.unique）}
     material   つないだ素材のファイル名
     versions   [{"key", "label", "review": 校正台帳（無ければ台帳なし）}]。この順に書き出す
+    customer   true なら、お客さまの素材。外の AI へ1つも送らず、手元の聞き取りと Claude の読みで起こす
+               （`backend/customer_mode.py`。既定は false）
     approved   物差しにする書き出しの字幕（`*.subtitles.json`）。あれば各版と比べる
     out        置き場（共有フォルダ）
 
@@ -51,6 +53,8 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from backend import customer_mode
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 JOBS_DIR = REPO_ROOT / "backend" / "config" / "jobs"
 WORK_ROOT = REPO_ROOT / "pipeline_work" / "jobs"
@@ -77,7 +81,7 @@ PACIFIC = ZoneInfo("America/Los_Angeles")  # 無料枠の1日は米国太平洋�
 JST = ZoneInfo("Asia/Tokyo")
 POLL_SEC = 15.0
 # AI（と手元の音声認識）の出力。消すと作り直しに API が要る。映像の切り替わり（_shots_）と音声は毎回同じに作れる
-AI_OUTPUTS = ("_gemini_*", "_proofread_*", "_align_rz_*")
+AI_OUTPUTS = ("_gemini_*", "_proofread_*", "_align_rz_*", "_local_*")
 
 STAGE_LABELS = {"transcribe": "文字起こし", "proofread": "校閲", "smart_cut": "カット",
                 "preview": "プレビューの書き出し", "youtube_opt": "タイトルと説明文",
@@ -136,6 +140,7 @@ def load_job(path: str | Path) -> dict:
     keys = [v.get("key") for v in job.get("versions") or []]
     if not keys or not all(keys) or len(set(keys)) != len(keys):
         raise JobError("versions に、重ならない key を持つ版を1つ以上並べます")
+    customer_mode.enter_if(job)
     return job
 
 
@@ -147,7 +152,8 @@ def plan_steps(job: dict) -> list[dict]:
     for v in job["versions"]:
         key, label = v["key"], v.get("label") or v["key"]
         steps.append({"key": f"edit:{key}", "label": f"{label}を書き出す",
-                      "place": "作業場 ＋ Gemini API", "version": key})
+                      "place": "作業場だけ（外へ送らない）" if customer_mode.on() else "作業場 ＋ Gemini API",
+                      "version": key})
         steps.append({"key": f"review:{key}", "label": f"{label}の確認用ファイルを置く",
                       "place": "作業場 → 共有フォルダ", "version": key})
         if job.get("approved"):
@@ -679,6 +685,8 @@ class Runner:
     # --- 確かめ ---------------------------------------------------------------------------
 
     def check_quota(self, *, cacheless: bool) -> dict:
+        if customer_mode.on():   # Gemini を1回も呼ばないので、枠は要らない
+            return {"free_calls_left": 0, "free_calls_needed": 0, "tiers": []}
         now = self.now()
         left, detail = free_capacity(read_ledger(self.ledger), now, self.tiers)
         need = CACHELESS_CALLS if cacheless else CACHED_CALLS
@@ -690,6 +698,8 @@ class Runner:
         return {"free_calls_left": left, "free_calls_needed": need, "tiers": detail}
 
     def check_budget(self, *, cacheless: bool) -> dict:
+        if customer_mode.on():
+            return {"budget_id": None, "budget_left_jpy": 0.0}
         budget, left = active_budget(self.budget, read_ledger(self.ledger))
         need = CACHELESS_JPY if cacheless else CACHED_JPY
         if budget is None:
@@ -758,8 +768,13 @@ class Runner:
                             "pip install sherpa-onnx の後に python -c 'from subtitle_engine import aligner; aligner.setup()'")
         from backend import cost_guard
 
-        cost_guard.load_env()
-        if not os.environ.get("GOOGLE_API_KEY") or cost_guard.is_dummy_key():
+        if customer_mode.on():
+            from subtitle_engine import local_listeners
+            if local_listeners.missing():
+                problems.append("手元の聞き取りの道具がありません: python -m backend.subtitle_engine.local_listeners setup")
+        else:
+            cost_guard.load_env()
+        if not customer_mode.on() and (not os.environ.get("GOOGLE_API_KEY") or cost_guard.is_dummy_key()):
             problems.append("GOOGLE_API_KEY が無いか、テスト用のダミーです")
         for check in (self.check_runtime_clean,
                       lambda: result.update(disk_free_gb=self.check_disk()),
@@ -837,7 +852,9 @@ class Runner:
 
     def export_command(self, step: dict) -> list[str]:
         version = next(v for v in self.job["versions"] if v["key"] == step["version"])
-        command = [*self.coordinator, str(self.material.resolve()), "--transcriber", "gemini"]
+        command = [*self.coordinator, str(self.material.resolve())]
+        if not customer_mode.on():
+            command += ["--transcriber", "gemini"]
         if version.get("review"):
             command += ["--review", version["review"]]
         return command
@@ -862,6 +879,12 @@ class Runner:
         quota = self.check_quota(cacheless=cacheless)
         if not self.material.is_file():
             raise JobError(f"素材がありません: {self.material}")
+        if customer_mode.on():
+            from subtitle_engine import local_listeners
+            try:
+                local_listeners.transcribe(self.material)
+            except (local_listeners.ReadingNeeded, RuntimeError) as e:
+                raise JobError(str(e)) from e
         log = self.work / "logs" / f"{step['version']}.log"
         log.parent.mkdir(parents=True, exist_ok=True)
         env = dict(os.environ)

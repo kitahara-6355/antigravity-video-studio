@@ -5460,6 +5460,15 @@
    "fingerprint": []
   },
   {
+   "id": "backend/youtube_publish.py::_clashes",
+   "file": "backend/youtube_publish.py",
+   "symbol": "_clashes",
+   "category": "投稿",
+   "status": "honest",
+   "reason": "記録に API の video_id がある物とだけ比べ、同じショートの作り直しと同じ公開日時を、上げる前に止める理由として返す。投稿の成否は作らない。",
+   "fingerprint": []
+  },
+  {
    "id": "backend/youtube_publish.py::_finish_item",
    "file": "backend/youtube_publish.py",
    "symbol": "_finish_item",

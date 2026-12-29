@@ -166,9 +166,9 @@ PYTHONPATH=./backend python -m backend.subtitle_engine.review_sheet compare <承
 いまは本線が **Gemini API**（無料枠の段）を呼ぶ。段とモデルは `backend/model_config.json` が正典で、
 `python -m backend.model_policy --show` で見られる。pro（課金）にはユーザーの指示が無い限り上げない。
 
-動かしている AI 自身が文字起こしや校閲を受け持つ形（API を呼ばない形）は、まだ無い。
-足すときは本線の工程ごとのキャッシュ（`_gemini_*`・`_proofread_*`）と同じ形のファイルを
-作業場の素材のフォルダに置けば、本線はそれを使って先へ進む。
+**お客さまの素材**のときだけ、Gemini API を1回も呼ばない形がある（既定はオフ）。job か回の指定（episode.json）に
+`"customer": true` と書くと、手元の5つの聞き取りが読む表を作って止まる。Claude が表の全部を読んで答えを書き、
+同じ命令をもう一度打つと書き出しまで進む。使い方・測った数字・限りは `docs/CUSTOMER_MATERIAL_20261225.md`。
 
 ## 守ること
 

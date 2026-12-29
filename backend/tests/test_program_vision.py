@@ -572,6 +572,31 @@ def test_thumb_pick_learns_what_she_picks_and_stays_near_prior_with_few_answers(
     assert got["eyes"] > v.SMILE_WEIGHTS["eyes"] + 0.1 and got["mouth"] < 0
 
 
+def test_thumb_pick_learning_twice_counts_the_answers_once(tmp_path):
+    """同じ答えで learn を2回打つと、1回目で学んだ重みを元にもう一度学んで、二重に効いていた。"""
+    from backend.program_package import thumb_pick as tp
+    items = [{"id": f"i{k}", "clip": "", "title": "", "features": {"smile": 0.9, "sharp": 0.9, "eyes": e, "mouth": mo, "both": 1.0}}
+             for k, (e, mo) in enumerate([(0.9, 0.1), (0.3, 0.9)])]
+    ans, learned = tmp_path / "a.json", tmp_path / "learned.json"
+    ans.write_text(json.dumps([{"a": "i0", "b": "i1", "pick": "a"}] * 6), encoding="utf-8")
+
+    def learn(name):
+        pack = tmp_path / f"{name}.pack.json"
+        pack.write_text(json.dumps({"name": name, "side": "left", "person": "作り物", "items": items}), encoding="utf-8")
+        code = tp.main(["learn", "--pack", str(pack), "--answers", str(ans), "--learned", str(learned)])
+        return code, json.loads(learned.read_text(encoding="utf-8"))["left"]
+
+    first = learn("回1")
+    assert first[0] == 0 and learn("回1") == first          # 2回打っても同じ
+    second = learn("回2")
+    assert second[1]["weights"] != first[1]["weights"]      # 次の回の答えは、前の回の上に積む
+    assert learn("回2") == second
+    assert learn("回1") == (1, second[1])                   # 前の回をもう一度足そうとしたら止める
+    old = {k: v for k, v in first[1].items() if k not in ("before", "packs")}
+    learned.write_text(json.dumps({"left": old}), encoding="utf-8")
+    assert learn("回1") == (1, old)                         # 学ぶ前の重みが残っていない控えも、二重にしない
+
+
 # ---- 名前のポップの大きさを人に合わせる（2026-12-19）----
 # 第2回は第1回と同じ字の大きさのまま出し、引きの画で「登場人物と文字の対比が小さすぎる」（12-19 北原さん）。
 

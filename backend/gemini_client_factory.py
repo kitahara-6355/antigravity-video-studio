@@ -65,7 +65,14 @@ class GovernedClient:
 
 
 def _get_api_key() -> Optional[str]:
-    """GOOGLE_API_KEY を環境変数から取得する。"""
+    """GOOGLE_API_KEY を環境変数から取得する。お客さまの素材を扱っている間は、鍵が無いのと同じにする。"""
+    try:
+        import customer_mode
+    except ImportError:
+        from backend import customer_mode
+    if customer_mode.on():
+        logger.warning("お客さまの素材なので、Gemini API は使いません（customer_mode）")
+        return None
     return os.getenv("GOOGLE_API_KEY")
 
 

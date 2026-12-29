@@ -295,3 +295,23 @@ def test_source_has_no_delete_or_trash():
     assert "emptyTrash" not in code
     assert '"trashed"' not in code and "'trashed'" not in code
     assert "media_body" not in code and "MediaFileUpload" not in code
+
+
+def test_a_move_without_md5_says_so_and_a_changed_size_still_stops():
+    """公式の CLI では、動かした直後の md5 が無いことがある。大きさだけ合ったと言い、一致とは言わない。"""
+    class Drive:
+        def __init__(self, got):
+            self.got = got
+
+        def files(self):
+            return self
+
+        def get(self, fileId, **_):
+            return type("R", (), {"execute": lambda _s: self.got[fileId]})()
+
+    before = {"a": ("m1", 5), "b": (None, 6)}
+    assert org._verify(Drive({"a": {"md5Checksum": "m1", "size": "5"}, "b": {"size": "6"}}), before) == 1
+    assert org._verify(Drive({"a": {"size": "5"}, "b": {"size": "6"}}), before) == 0
+    for bad in ({"md5Checksum": "m2", "size": "5"}, {"size": "4"}):
+        with pytest.raises(org.GuardError):
+            org._verify(Drive({"a": bad, "b": {"size": "6"}}), before)

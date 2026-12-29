@@ -70,6 +70,8 @@ from contextlib import contextmanager
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
+from backend import customer_mode
+
 ROOT = Path(__file__).resolve().parents[2]
 PROGRAM = "backend/config/program/美麗の書道対談.json"
 NAMES = {"raw": "raw.mp4", "lock": "lock.json", "package": "chapters.txt", "source": "body.mp4"}
@@ -224,6 +226,8 @@ def job(folder: Path, out: str) -> dict:
     data = {"name": name, "label": f"{spec.get('title', {}).get('episode', '')} {rec}".strip(),
             "raw": {"folder": rec, "parts": "all"}, "material": "material.mp4",
             "versions": [{"key": "zero", "label": "ゼロからの版"}], "out": out}
+    if spec.get("customer"):
+        data["customer"] = True   # お客さまの素材（customer_mode）
     (folder / JOB_NAME).write_text(json.dumps(data, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     return data
 
@@ -876,9 +880,11 @@ def package(folder: Path, version: str, main_at: datetime, deadline: date | None
     steps = [f"本編 {main_name}", f"貼り付け用 本編_貼り付け用_{rec}.txt"]
     shorts = folder / SHORTS_DIR
     if shorts.is_dir():
+        from backend.program_package import shorts_kit
         got = [f for f in sorted(shorts.iterdir()) if f.is_file()]
         for f in got:
             (_place if f.suffix == ".mp4" else shutil.copy2)(f, dst / f.name)
+        shorts_kit.set_aside(dst, {f.name for f in got})   # 順番を変える前の番号の写しを残さない
         steps.append(f"ショートの一式 {len(got)} 個（{SHORTS_DIR.as_posix()}）")
     thumb = next((n for n in THUMB_NAMES if (folder / n).is_file()), None)
     if thumb:
@@ -895,7 +901,7 @@ def package(folder: Path, version: str, main_at: datetime, deadline: date | None
         items = yp.build_plan(dst, main_at=main_at, deadline=deadline, main=main_name, thumb=thumb)
     except yp.PublishError as e:
         raise KaiError(str(e)) from e
-    problems = yp.validate(items, dst)
+    problems = yp.validate(items, dst, log=yp.load_log(dst))
     from backend.program_package import compare, description
     if not thumb:
         problems.append(f"本編のサムネがありません（回のフォルダに {THUMB_NAMES[0]} を置く）")
@@ -1338,6 +1344,7 @@ def main(argv: list[str] | None = None) -> int:
     k.add_argument("--main-at", help="本編の公開日時（JST）例 2027-02-20T20:00。既定は ending.publish_date と番組の時刻")
     k.add_argument("--deadline", help="ショートを出し切る日（既定は公開の 14 日後）")
     a = p.parse_args(argv)
+    customer_mode.enter_if(a.folder / SPEC_NAME)
     try:
         if a.cmd == "job":
             got = job(a.folder, a.out)
