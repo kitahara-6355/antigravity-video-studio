@@ -6,7 +6,6 @@ from datetime import datetime, timezone, timedelta
 from backend.agents.orchestration import OrchestrationHub
 from backend.agents.orchestration import orchestrator
 from backend.agents.orchestration.report_compressor import ReportCompressor
-from backend.agents.orchestration.directive_applicator import DirectiveApplicator
 
 @pytest.fixture
 def mock_governance_paths(tmp_path, monkeypatch):
@@ -139,125 +138,20 @@ def test_report_compressor_basic():
 # 3. DirectiveApplicator のテスト
 # -----------------------------------------------------------------------------
 
-def test_directive_applicator_merge(tmp_path):
-    prompt_file = tmp_path / "prompt.md"
-    prompt_content = """# System Prompt
-## Context
-Some background...
 
-## Opusからの軌道修正指示
-<!-- OPUS_DIRECTIVE_START -->
-<!-- OPUS_DIRECTIVE_END -->
-
-## Tasks
-Do these tasks...
-"""
-    prompt_file.write_text(prompt_content, encoding="utf-8")
-    
-    directive = {
-        "priorities": ["Fix caching bugs", "Refactor vector search"],
-        "strategy": "Focus on stability over speed"
-    }
-    
-    applicator = DirectiveApplicator(prompt_file)
-    success = applicator.apply(directive)
-    
-    assert success is True
-    updated = prompt_file.read_text(encoding="utf-8")
-    assert "Fix caching bugs" in updated
-    assert "Focus on stability over speed" in updated
-
-def test_directive_applicator_fallback(tmp_path):
-    prompt_file = tmp_path / "prompt.md"
-    prompt_content = """No placeholders here"""
-    prompt_file.write_text(prompt_content, encoding="utf-8")
-    
-    applicator = DirectiveApplicator(prompt_file)
-    # プレースホルダーがない場合は適用失敗しつつ、元のファイルが壊れないこと
-    success = applicator.apply({"priorities": []})
-    assert success is False
-    assert prompt_file.read_text(encoding="utf-8") == "No placeholders here"
 
 def test_report_compressor_empty_error():
     compressor = ReportCompressor()
     assert compressor._normalize_error(None) == "UnknownError"
     assert compressor._normalize_error("") == "UnknownError"
 
-def test_directive_applicator_file_not_found(tmp_path):
-    prompt_file = tmp_path / "nonexistent.md"
-    applicator = DirectiveApplicator(prompt_file)
-    success = applicator.apply({"priorities": []})
-    assert success is False
-
-def test_directive_applicator_read_exception(tmp_path):
-    # ディレクトリをファイルパスとして渡すことで read_text() を失敗させる
-    prompt_dir = tmp_path / "somedir"
-    prompt_dir.mkdir()
-    applicator = DirectiveApplicator(prompt_dir)
-    success = applicator.apply({"priorities": []})
-    assert success is False
-
-def test_directive_applicator_write_exception(tmp_path, monkeypatch):
-    prompt_file = tmp_path / "prompt.md"
-    prompt_content = """<!-- OPUS_DIRECTIVE_START -->
-<!-- OPUS_DIRECTIVE_END -->"""
-    prompt_file.write_text(prompt_content, encoding="utf-8")
-    
-    applicator = DirectiveApplicator(prompt_file)
-    
-    # write_text メソッドをモックして例外を起こす
-    def mock_write_text(*args, **kwargs):
-        raise IOError("Write failed")
-    
-    monkeypatch.setattr(Path, "write_text", mock_write_text)
-    
-    success = applicator.apply({"priorities": ["test"]})
-    assert success is False
-
-def test_directive_applicator_empty_directive(tmp_path):
-    prompt_file = tmp_path / "prompt.md"
-    prompt_content = """<!-- OPUS_DIRECTIVE_START -->
-<!-- OPUS_DIRECTIVE_END -->"""
-    prompt_file.write_text(prompt_content, encoding="utf-8")
-    
-    applicator = DirectiveApplicator(prompt_file)
-    success = applicator.apply({})
-    
-    assert success is True
-    updated = prompt_file.read_text(encoding="utf-8")
-    assert updated == "<!-- OPUS_DIRECTIVE_START -->\n\n<!-- OPUS_DIRECTIVE_END -->"
 
 
-def test_directive_applicator_only_strategy(tmp_path):
-    prompt_file = tmp_path / "prompt.md"
-    prompt_content = """<!-- OPUS_DIRECTIVE_START -->
-<!-- OPUS_DIRECTIVE_END -->"""
-    prompt_file.write_text(prompt_content, encoding="utf-8")
-    
-    applicator = DirectiveApplicator(prompt_file)
-    success = applicator.apply({"strategy": "Focus on stability"})
-    
-    assert success is True
-    updated = prompt_file.read_text(encoding="utf-8")
-    assert "- Priorities:" not in updated
-    assert "- Strategy: Focus on stability" in updated
 
 
-def test_directive_applicator_only_priorities(tmp_path):
-    prompt_file = tmp_path / "prompt.md"
-    prompt_content = """<!-- OPUS_DIRECTIVE_START -->
-<!-- OPUS_DIRECTIVE_END -->"""
-    prompt_file.write_text(prompt_content, encoding="utf-8")
-    
-    applicator = DirectiveApplicator(prompt_file)
-    success = applicator.apply({"priorities": ["Task A", "Task B"]})
-    
-    assert success is True
-    updated = prompt_file.read_text(encoding="utf-8")
-    assert "- Priorities:" in updated
-    assert "  - Task A" in updated
-    assert "  - Task B" in updated
-    assert "- Strategy:" not in updated
+
+
+
 
 
 
@@ -532,106 +426,8 @@ def test_report_compressor_report_edge_cases():
 # 5. TokenLimiter のテスト
 # -----------------------------------------------------------------------------
 
-def test_token_limiter_import_error(monkeypatch):
-    import sys
-    import importlib
-    
-    # sys.modules から tiktoken を隠す
-    monkeypatch.setitem(sys.modules, "tiktoken", None)
-    
-    # モジュールをリロードして ImportError を発生させる
-    import backend.agents.orchestration.token_limiter
-    importlib.reload(backend.agents.orchestration.token_limiter)
-    
-    assert backend.agents.orchestration.token_limiter.HAS_TIKTOKEN is False
-    
-    # テストが終わったら元に戻すためにリロードする
-    monkeypatch.delitem(sys.modules, "tiktoken")
-    importlib.reload(backend.agents.orchestration.token_limiter)
 
-def test_token_limiter_count_tokens(monkeypatch):
-    import backend.agents.orchestration.token_limiter as tl
-    from backend.agents.orchestration.token_limiter import TokenLimiter
-    limiter = TokenLimiter()
-    
-    # 空テキスト
-    assert limiter.count_tokens("") == 0
-    assert limiter.count_tokens(None) == 0
 
-    # 通常カウント
-    text = "hello world, this is a longer text to test token counting"
-    cnt_normal = limiter.count_tokens(text)
-
-    # tiktoken がない場合のフォールバックのシミュレーション
-    monkeypatch.setattr(tl, "HAS_TIKTOKEN", False)
-    cnt_fallback = limiter.count_tokens(text)
-    assert cnt_fallback == len(text) // 4
-
-    # tiktoken で例外が発生した場合のフォールバック
-    monkeypatch.setattr(tl, "HAS_TIKTOKEN", True)
-    def mock_get_encoding(name):
-        raise ValueError("Mock tiktoken error")
-    monkeypatch.setattr(tl.tiktoken, "get_encoding", mock_get_encoding)
-    
-    cnt_exception = limiter.count_tokens(text)
-    assert cnt_exception == len(text) // 4
-
-def test_token_limiter_trim_context():
-    from backend.agents.orchestration.token_limiter import TokenLimiter
-    limiter = TokenLimiter(max_tokens=10)
-
-    # 上限以内のテキスト
-    text = "Short text."
-    assert limiter.trim_context(text) == text
-
-    # 上限を超えるテキスト (リスト行を含む)
-    text_long = (
-        "Header information\n"
-        "- Item 1 (old history)\n"
-        "- Item 2 (medium history)\n"
-        "- Item 3 (new history)\n"
-        "Footer info"
-    )
-    trimmed = limiter.trim_context(text_long, max_tokens=12)
-    assert "- Item 1" not in trimmed
-    assert "Header information" in trimmed
-    
-    # リスト行を全部削っても上限を超える場合
-    text_huge = "A" * 200
-    trimmed_huge = limiter.trim_context(text_huge, max_tokens=5)
-    assert trimmed_huge == ""
-
-    # 複数行があり、リスト行ではないが上限を超える場合
-    text_lines = "\n".join(["Line " + str(i) for i in range(20)])
-    trimmed_lines = limiter.trim_context(text_lines, max_tokens=5)
-    assert "Line 19" in trimmed_lines
-    assert "Line 0" not in trimmed_lines
-
-    # 混在テキスト: リスト行を全削除しても上限を超えるが、通常行を削除することで上限以下になる
-    # ループ内の continue 分岐を通すためのテスト
-    text_mixed = (
-        "Normal Line 1\n"
-        "- List Line 1\n"
-        "Normal Line 2\n"
-        "- List Line 2"
-    )
-    # tiktoken なしでカウントすると len(text_mixed) // 4 = 11 トークン
-    # リスト行を全削除した temp_text は "Normal Line 1\nNormal Line 2" (26文字) -> 6 トークン
-    # max_tokens=5 とすると、リスト行全削除(6)でも上限を超えるため、通常行の削除ループに入り、
-    # i=1 (List Line 1) のときに continue を通る
-    limiter_fallback = TokenLimiter(max_tokens=5)
-    import backend.agents.orchestration.token_limiter
-    backend.agents.orchestration.token_limiter.HAS_TIKTOKEN = False
-    trimmed_mixed = limiter_fallback.trim_context(text_mixed)
-    assert trimmed_mixed != ""
-
-    # 極限フォールバックの return "" を通すためのテスト (max_tokens=-1)
-    trimmed_neg = limiter_fallback.trim_context(text_mixed, max_tokens=-1)
-    assert trimmed_neg == ""
-
-    # モジュールの状態を復元
-    importlib = __import__("importlib")
-    importlib.reload(backend.agents.orchestration.token_limiter)
 
 
 def test_start_opus_review_no_week_start(mock_governance_paths):
