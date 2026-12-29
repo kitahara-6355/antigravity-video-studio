@@ -72,6 +72,7 @@ def finish(spec: dict, out: Path, version: str, *, music_dir: str | None = None,
         bad = [f"{b['level']}: {b.get('label')} {b.get('at')}" for b in vision.check(spec, m, vision._body(spec))
                if b["level"] in vision.STOP_LEVELS]
         bad += [f"差し込み {i}" for i in ins.head_hits(items, m)]
+        bad += board_hits(spec, m)
         bad = left_of(spec, "頭と縁", bad)
         note["checks"].append({"id": "heads", "label": heads_label, "ok": not bad, "detail": bad})
     else:
@@ -122,6 +123,7 @@ def finish(spec: dict, out: Path, version: str, *, music_dir: str | None = None,
         base.replace(final)
     if spec.get("patches"):
         final = patches_of(spec, final, out, note)
+    note["checks"].append(mouth_check(spec, final))
     from backend.revenue import program_quality as pq
     q = pq.measure("episode", final)
     note["checks"].append({"id": "quality", "label": "品質ゲート（実測）", "ok": bool(q["passed"]),
@@ -246,6 +248,40 @@ def shikishi_check(spec: dict, grab=None) -> dict:
     e = vision.shikishi_edges(board)
     return {"id": "shikishi", "label": label, "ok": not e["problems"],
             "detail": e["problems"] or f"{s['at']} 秒のコマ・四つの端とも紙"}
+
+
+CAPTION_TOP = 560     # 2行の字幕の上の端（1280x720 で）
+BOARD_HIDDEN = 1.0    # 色紙に字幕がこの秒より長く重なったら知らせる
+
+
+def board_hits(spec: dict, m: dict) -> list[str]:
+    """見せている色紙・作品に、字幕が重なる所。"""
+    lock = Path(spec["lock"]) if spec.get("lock") else None
+    if not lock or not lock.is_file():
+        return []
+    segs = json.loads(lock.read_text(encoding="utf-8"))["segments"]
+    step = 1.0 / float(m.get("fps") or 2.0)
+    at = [f["t"] for f in m["frames"] if (b := f.get("board")) and b[3] > CAPTION_TOP
+          and any(s["start"] <= f["t"] < s["end"] for s in segs)]
+    return [f"字幕が色紙に重なる {int(a // 60)}:{int(a % 60):02d}〜{int(b // 60)}:{int(b % 60):02d}"
+            for a, b in vision.spans(at, step, shortest=BOARD_HIDDEN)]
+
+
+def mouth_check(spec: dict, final: Path) -> dict:
+    """口と声が合い、映像が素材と同じくらい細かいか（仕上げた版を素材と照らす）。"""
+    import subprocess
+
+    from backend.program_package import avsync
+    label = "口と声が合い、映像がぼやけていない"
+    try:
+        ranges = json.loads(Path(spec["lock"]).read_text(encoding="utf-8"))["ranges"]
+        rows = avsync.measure(spec["raw"], ranges, final, rx.timeline(spec)["body"])
+    except (subprocess.CalledProcessError, OSError, KeyError, ValueError) as e:
+        return {"id": "mouth", "label": label, "ok": False, "detail": f"素材と照らせない（{e}）"}
+    bad = avsync.problems(rows) + avsync.soft(rows)
+    lags = [abs(r["lag"]) for r in rows if r["lag"] is not None]
+    return {"id": "mouth", "label": label, "ok": not bad,
+            "detail": bad or f"{len(lags)} か所で、ずれは最大 {max(lags):.2f} 秒"}
 
 
 def music_check(spec: dict, base: Path, final: Path) -> dict:

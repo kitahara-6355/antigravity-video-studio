@@ -37,7 +37,7 @@ def rules(monkeypatch):
     """にせの本編（中身が b"b" など）は点検できないので、点検のテストの外では「警告なし」にする。元の関数を返す。"""
     from backend.program_package import kai
     real = kai._rules
-    monkeypatch.setattr(kai, "_voice_gap", lambda spec, lock: [])
+    monkeypatch.setattr(kai, "_voices", lambda spec, lock: [])
     monkeypatch.setattr(kai, "_rules", lambda folder, spec, lock: ([], []))
     return real
 
@@ -229,6 +229,8 @@ def _quick(tmp_path, monkeypatch, lock):
     monkeypatch.setattr(sync, "check", lambda *a: {"ok": True, "detail": "", "rows": [{"measured": True}]})
     monkeypatch.setattr(vision, "load", lambda p: {"frames": []})
     monkeypatch.setattr(vision, "check", lambda *a, **k: [])
+    from backend.program_package import avsync
+    monkeypatch.setattr(avsync, "measure", lambda *a, **k: [{"at": 1.0, "corr": 1.0, "lag": 0.0, "fine": 0.9}])
     from PIL import Image
 
     from backend.program_package import thumbnail as th
@@ -260,6 +262,25 @@ def test_門を全部通れば確認用を作る(tmp_path, monkeypatch):
     note = fin.finish(spec, tmp_path / "out", "v99", map_path=str(tmp_path / "map.json"), music=False, review=True)
     assert all(c["ok"] for c in note["checks"]), note["checks"]
     assert note["review"].endswith("_確認用360p.mp4") and (tmp_path / "out" / note["review"]).exists()
+
+
+def test_字幕が色紙に重なる所を知らせる(tmp_path):
+    lock = tmp_path / "lock.json"
+    lock.write_text(json.dumps({"segments": [{"start": 10.0, "end": 14.0, "text": "書きました"}]}, ensure_ascii=False), encoding="utf-8")
+    rows = lambda bottom: {"fps": 2.0, "frames": [{"t": 9 + k / 2, "board": [400, 200, 700, bottom]} for k in range(12)]}  # noqa: E731
+    assert fin.board_hits({"lock": str(lock)}, rows(500)) == []
+    assert "0:10〜0:1" in fin.board_hits({"lock": str(lock)}, rows(640))[0]
+
+
+def test_口と声がずれた版は門を通さない(tmp_path, monkeypatch):
+    from backend.program_package import avsync
+    lock = tmp_path / "lock.json"
+    lock.write_text(json.dumps({"ranges": [[0, 60]]}), encoding="utf-8")
+    monkeypatch.setattr(fin.rx, "timeline", lambda s: {"body": 0.0})
+    monkeypatch.setattr(avsync, "measure", lambda *a, **k: [{"at": 5.0, "corr": 1.0, "lag": 0.1, "fine": 0.9}])
+    assert not fin.mouth_check({"lock": str(lock), "raw": "x"}, tmp_path / "v.mp4")["ok"]
+    monkeypatch.undo()
+    assert not fin.mouth_check({"lock": str(lock), "raw": "x"}, tmp_path / "v.mp4")["ok"]     # 素材が無ければ合格にしない
 
 
 def test_第1回の見本がまだ無ければ照らす門は通さない(tmp_path, monkeypatch):
@@ -842,7 +863,7 @@ def test_声の大きさは品質の表と同じ線で書き出す前に測る()
     from backend.program_package import kai
     assert kai.voice_level("x.mp4", lambda p: -15.6) == (-15.6, "")
     v, why = kai.voice_level("x.mp4", lambda p: -34.1)
-    assert v == -34.1 and "小さい" in why and "-24.0" in why
+    assert v == -34.1 and "小さい" in why and "-18.0" in why
     assert "大きい" in kai.voice_level("x.mp4", lambda p: -6.0)[1]
 
     def broken(p):

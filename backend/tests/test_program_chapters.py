@@ -183,6 +183,49 @@ def test_two_voices_of_different_loudness_are_told_apart():
     assert voices.uneven(apart, [[0.0, 1.5]]) == 0.0     # 測れるほど残っていない
 
 
+def test_a_voice_that_turns_muffled_is_found_where_it_is():
+    """途中の2分だけ、高い音が消える（マイクが外れた・電話のような声になった）。"""
+    from backend.program_package import voices
+    rng = np.random.default_rng(4)
+    n = 360 * voices.RATE
+    x = rng.normal(0, 0.05, n).astype(np.float32)
+    t = np.arange(1.0, 358.0, 0.6)
+    who = voices.Track(t, np.where((t // 3) % 2 < 1, 0.5, -0.5), np.full(len(t), -26.0))
+    assert voices.tone_changes(who, x, []) == []
+    part = np.fft.rfft(x[120 * voices.RATE:240 * voices.RATE])
+    part[np.fft.rfftfreq(120 * voices.RATE, 1 / voices.RATE) > 1500] *= 0.03
+    x[120 * voices.RATE:240 * voices.RATE] = np.fft.irfft(part)
+    assert [w for w, _ in voices.tone_changes(who, x, [])] == [120.0]
+
+
+def _lag_rows(picture, sound=0.0, fine=0.9):
+    return [{"at": float(k), "corr": 0.9, "lag": None if p is None else p - sound, "fine": fine} for k, p in enumerate(picture)]
+
+
+def test_the_place_of_a_picture_is_found_and_a_still_picture_is_not_guessed():
+    from backend.program_package import avsync
+    rng = np.random.default_rng(5)
+    moving = rng.normal(0, 20, (120, 8, 8)).astype(np.float32)
+    assert avsync.picture_lag(moving[24:84], moving) == pytest.approx(24 / avsync.FPS)
+    assert avsync.picture_lag(np.repeat(moving[:1], 60, 0), np.repeat(moving[:1], 120, 0)) is None
+
+
+def test_the_mouth_and_the_voice_must_agree_and_unmeasured_is_not_ok():
+    from backend.program_package import avsync
+    assert avsync.problems(_lag_rows([0.02, None, -0.02])) == []
+    assert "声が遅い" in avsync.problems(_lag_rows([0.0, 0.1]))[0] and "声が早い" in avsync.problems(_lag_rows([-0.1]))[0]
+    assert "測れる所が無い" in avsync.problems(_lag_rows([None, None]))[0]
+    assert avsync.soft(_lag_rows([0.0], fine=0.9)) == [] and avsync.soft(_lag_rows([0.0], fine=0.5))
+
+
+def test_the_points_to_look_at_follow_the_kept_ranges():
+    from backend.program_package import avsync
+    got = avsync.points([[10.0, 30.0], [100.0, 101.0], [200.0, 260.0]], 6)
+    assert len(got) == 6 and got[0] == (0.5, 10.5)
+    for at, src in got:
+        assert src - at == pytest.approx(10.0 if at < 20 else 179.0)
+
+
 def test_one_voice_is_not_split_into_two():
     from backend.program_package import voices
     t = np.arange(30 * voices.RATE) / voices.RATE
