@@ -189,12 +189,17 @@ def _journal(path: Path, op: dict[str, Any]) -> None:
         f.write(json.dumps(op, ensure_ascii=False) + "\n")
 
 
-def _verify(service: Any, before: Mapping[str, tuple[str | None, int]]) -> None:
+def _verify(service: Any, before: Mapping[str, tuple[str | None, int]]) -> int:
+    """動かした後の大きさと md5 を見る。md5 まで合った本数を返す（公式の CLI では md5 が無い物がある）。"""
+    same = 0
     for file_id, (md5, size) in before.items():
         got = service.files().get(fileId=file_id, fields="md5Checksum, size",
                                   supportsAllDrives=True).execute()
-        if got.get("md5Checksum") != md5 or int(got.get("size") or 0) != size:
+        after = got.get("md5Checksum")
+        if int(got.get("size") or 0) != size or (md5 and after and after != md5):
             raise GuardError(f"動かした後に md5 か大きさが合いません（id 末尾 {file_id[-4:]}）。止めます")
+        same += bool(md5 and after)
+    return same
 
 
 def move(service: Any, tree: Tree, src: Node, dest: Node, new_name: str | None = None, *,
@@ -209,10 +214,11 @@ def move(service: Any, tree: Tree, src: Node, dest: Node, new_name: str | None =
     service.files().update(fileId=src.id, body=body, addParents=dest.id,
                            removeParents=tree.parent[src.id].id, fields="id, parents",
                            supportsAllDrives=True).execute()
-    _verify(service, before)
+    same = _verify(service, before)
     _journal(journal, {"op": "move", "id": src.id, "from": src.path, "to": f"{dest.path}/{name}",
                        "videos": len(before)})
-    return line + f"（動画 {len(before)} 本の md5 一致）"
+    rest = f"、{len(before) - same} 本は大きさだけ一致" if same < len(before) else ""
+    return line + f"（動画 {same} 本の md5 一致{rest}）"
 
 
 def rename(service: Any, tree: Tree, node: Node, new_name: str, *,

@@ -18,6 +18,7 @@ import json
 import re
 import subprocess
 import urllib.parse
+from pathlib import Path
 
 import pytest
 
@@ -932,6 +933,92 @@ def test_the_switch_routes_each_tool_to_its_own_scope(monkeypatch):
     monkeypatch.setenv(gws_drive.VIA_ENV, "clii")
     with pytest.raises(google_oauth.GoogleAuthError):
         raw_source._build_drive()
+
+
+FEB = google_oauth.AGENT_RULE_FROM
+
+
+def test_from_february_only_an_ai_session_moves_to_the_cli_by_itself(monkeypatch):
+    """2027-02-01 から、AI の作業は指定が無くても CLI。GitHub の自動実行と人の PC は変わらない。"""
+    clock = [FEB - 1]
+    monkeypatch.setattr(google_oauth.time, "time", lambda: clock[0])
+    ai, ci = {"CLAUDECODE": "1"}, {"GITHUB_ACTIONS": "true"}
+    assert not gws_drive.enabled(ai)
+    clock[0] = FEB
+    assert gws_drive.enabled(ai) and not gws_drive.enabled(ci)
+    assert not gws_drive.enabled({**ai, gws_drive.VIA_ENV: "api"})   # 選べるが、鍵を読む所で止まる（下）
+
+
+@pytest.mark.parametrize("scopes", [google_oauth.DRIVE_SCOPES, google_oauth.SHEETS_SCOPES, google_oauth.SCRIPT_SCOPES])
+def test_from_february_an_ai_session_cannot_open_the_direct_api(monkeypatch, scopes):
+    from backend.subtitle_engine import review_pack
+
+    monkeypatch.setenv("CLAUDECODE", "1")
+    monkeypatch.setattr(google_oauth.time, "time", lambda: FEB)
+    monkeypatch.setattr(google_oauth, "_credentials_from_info", lambda info, s: "opened")
+    monkeypatch.setenv(google_oauth.TOKEN_JSON_ENV, _token(scopes))
+    with pytest.raises(google_oauth.GoogleAuthError, match="2027-02-01"):
+        google_oauth.load_credentials(scopes)
+    with pytest.raises(google_oauth.GoogleAuthError, match="2027-02-01"):
+        review_pack.access_token()
+    assert google_oauth.load_credentials(google_oauth.YOUTUBE_SCOPES) == "opened"   # YouTube は対象の外
+    monkeypatch.delenv("CLAUDECODE")
+    assert google_oauth.load_credentials(scopes) == "opened"
+
+
+def test_every_direct_door_to_workspace_is_known():
+    """直接の API の口を増やすときは、必ず `load_credentials`（閉じる門）を通す。鍵を自分で替える道を足さない。"""
+    root = Path(gws_drive.__file__).resolve().parents[1]
+    allowed = {"services/gws_drive.py", "services/gws_login.py", "services/google_oauth.py",
+               "subtitle_engine/review_pack.py",
+               # YouTube（この決まりの外）
+               "services/youtube_uploader.py", "services/youtube_analytics_client.py", "youtube_device_login.py"}
+    own_keys = {p.relative_to(root).as_posix() for p in root.rglob("*.py")
+                if "tests" not in p.parts and "test_" not in p.name
+                and re.search(r"oauth2\.googleapis\.com/token|from_authorized_user_info|refresh_token=",
+                              p.read_text(encoding="utf-8", errors="replace"))}
+    assert own_keys <= allowed, f"鍵を自分で替えています: {sorted(own_keys - allowed)}"
+
+
+def _fingerprints(files, at="2026-12-29T17:00:00+00:00"):
+    return gws_drive.Fingerprints(lambda: {"at": at, "files": files})
+
+
+def test_the_nightly_list_fills_in_what_the_cli_does_not_return(gws):
+    """人が置いた raw にも md5 と長さが付き、今の一覧・取り込みがそのまま使える。"""
+    old, new = "2026-12-01T00:00:00Z", "2026-12-30T00:00:00Z"
+    for i, (size, when) in enumerate([("5", old), ("6", old), ("5", new)]):
+        gws.files[f"r{i}"] = {"id": f"r{i}", "title": f"{i}.mp4", "mimeType": "video/mp4", "trashed": False,
+                              "parentId": "raw", "fileSize": size, "modifiedTime": when}
+    gws.index = gws.files
+    listed = raw_source.list_videos(_cli_drive(gws, read_only=True, fingerprints=_fingerprints(
+        {f"r{i}": ["abc", 5, old, 1920, 1080, 61000] for i in range(3)})), "raw")
+    assert [f.get("md5Checksum") for f in listed] == ["abc", None, None]   # 大きさが違う・控えの後に変わった
+    assert raw_source._video_info(listed[0]) == ("1920x1080  1:01", 61.0)
+
+
+def test_without_the_nightly_list_the_tools_still_run_and_say_so(gws, capsys):
+    def broken():
+        raise gws_drive.GwsCliError("ありません")
+
+    gws.files["r"] = gws.index["r"] = {"id": "r", "title": "a.mp4", "mimeType": "video/mp4", "trashed": False,
+                                       "parentId": "raw", "fileSize": "5"}
+    service = _cli_drive(gws, read_only=True, fingerprints=gws_drive.Fingerprints(broken))
+    assert [f.get("md5Checksum") for f in raw_source.list_videos(service, "raw") * 2] == [None, None]
+    assert capsys.readouterr().err.count("大きさだけ") == 1
+
+
+def test_the_nightly_list_is_taken_only_from_its_own_folder(gws):
+    cli = gws_drive.Cli(lambda: "T", path="gwscli", run=gws.run)
+    good = {"id": "a", "title": gws_drive.FINGERPRINTS, "mimeType": "application/json", "trashed": False,
+            "parentId": gws_drive.LEDGER_FOLDER, "fileSize": "2"}
+    gws.data.update(a=b'{"at": "x", "files": {}}', b=b"{}")
+    gws.index = {"b": {**good, "id": "b", "parentId": "elsewhere"}}
+    gws._search_files = lambda flags: {"files": list(gws.index.values())}
+    with pytest.raises(gws_drive.GwsCliError, match="0 つ"):
+        gws_drive.read_fingerprints(cli)
+    gws.index["a"] = good
+    assert gws_drive.read_fingerprints(cli) == {"at": "x", "files": {}}
 
 
 def test_the_selftest_walks_every_operation_and_names_what_it_leaves(gws):

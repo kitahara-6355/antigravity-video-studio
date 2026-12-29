@@ -90,3 +90,36 @@ def test_real_ffmpeg_makes_small_files(tmp_path):
         w = subprocess.run([probe, "-v", "error", "-select_streams", "v", "-show_entries", "stream=width",
                             "-of", "csv=p=0", str(out / "choice_thumb_a.jpg")], capture_output=True, text=True, check=True).stdout
         assert int(w) == 1280
+
+
+def test_upload_replaces_by_name_through_the_official_cli(tmp_path, monkeypatch):
+    """公式の CLI 越しでも、同じ名前は中身だけ差し替え（id は変えない）、無ければ作る。直接の API の鍵は取らない。"""
+    from backend.services import gws_drive
+
+    (tmp_path / "a.jpg").write_bytes(b"new")
+    (tmp_path / cp.CHOICES).write_text(json.dumps({"questions": [{"options": [
+        {"key": "a", "file": "a.jpg", "mime": "image/jpeg"}, {"key": "b"}]}]}), encoding="utf-8")
+    log = []
+
+    class Files:
+        def _r(self, value):
+            return type("R", (), {"execute": staticmethod(lambda: value)})
+
+        def list(self, q):
+            return self._r({"files": [{"id": "OLD"}] if "'a.jpg'" in q else []})
+
+        def update(self, fileId, media_body):
+            log.append(("update", fileId, media_body.mimetype()))
+            return self._r({"id": fileId})
+
+        def create(self, body, media_body):
+            log.append(("create", body, media_body.mimetype()))
+            return self._r({"id": "NEW"})
+
+    monkeypatch.setenv(gws_drive.VIA_ENV, "cli")
+    monkeypatch.setattr(cp.rp, "access_token", lambda: pytest.fail("直接の API の鍵を取った"))
+    monkeypatch.setattr(gws_drive, "build_drive", lambda scopes: type("D", (), {"files": lambda self: Files()})())
+    assert cp.upload(tmp_path, "PACK") == "?pack=PACK&ui=pick"
+    assert log == [("update", "OLD", "image/jpeg"),
+                   ("create", {"name": cp.CHOICES, "parents": ["PACK"]}, "application/json")]
+    assert json.loads((tmp_path / cp.CHOICES).read_text(encoding="utf-8"))["questions"][0]["options"][0]["id"] == "OLD"
