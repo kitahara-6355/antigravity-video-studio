@@ -27,6 +27,10 @@ SOUNDS = {"院長": ("委員長", "医院長", "因長"), "副学長": ("福学�
           "館長": ("艦長", "官長"), "会長": ("海長",), "社長": ("車長",)}   # 音が同じか近い、役職の聞き違い
 
 
+# 公開した回（第1回・第2回）で、どちらもほぼ仮名だけだった書き方
+KANA = (("下さ(?=い)", "くださ"), ("凄(?=[いくかす])", "すご"), ("まぁ", "まあ"), ("頂(?=[いきくけこ])", "いただ"),
+        ("出来(?=る|ない|なく|ます|ませ|まし|て|れば)", "でき"))
+
 DRAWN = "絵|画|イラスト|デッサン|似顔"   # 絵を描く話
 DREAMS = "思い描|夢|将来|未来|理想|想像|世界|物語|人物|人生|イメージ|構想|心に|弧|線"   # 心に描く話
 SICK = "病院|病気|医者|医師|医院|患者|症状|診察|受診|外来|救急|痛|熱が|具合|体調"   # 「診る」の話
@@ -97,6 +101,8 @@ def spelling(segments: list[dict], words: list[str], medical: bool = False) -> l
         if not re.search(DRAWN, new) and not re.search(DREAMS, before + _flat(new)):
             new = re.sub("描(?=[いきくけこか])", "書", new)
         new = re.sub("第一回", "第1回", new)
+        for wrong, right in KANA:
+            new = re.sub(wrong, right, new)
         for w in words:
             new = right_name(new, w)
         if medical and re.search(SICK, around) and not re.search("作品|動画|YouTube|チャンネル|番組|写真|こちら|これを|字を|書を", _flat(new)):

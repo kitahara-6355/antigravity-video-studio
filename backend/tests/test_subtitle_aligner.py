@@ -1081,6 +1081,13 @@ def test_見せる前に_台本の名前と読めない速さと一瞬の映像�
     assert tidy.slivers([[0, 10], [20, 20.4], [30, 40]], late) == ([[0, 10], [30, 40]], 1) and late[1]["start"] == 10.1
 
 
+def test_the_usual_kana_spelling_is_kept_and_other_words_are_left():
+    from subtitle_engine import tidy
+    segs = [{"start": 0.0, "end": 1.0, "text": t} for t in ("見せて頂きたい", "凄く良い出来で出来事が", "山の頂上", "まぁ出来ます")]
+    tidy.spelling(segs, [])
+    assert [s["text"] for s in segs] == ["見せていただきたい", "すごく良い出来で出来事が", "山の頂上", "まあできます"]
+
+
 def test_a_word_tail_at_the_head_of_the_second_line_goes_back_up():
     from subtitle_engine import tidy
     rows = ["外科医と\nしての仕事の一つや", "病院の\nね　やっぱり大きな柱", "いっぱいあるじゃないですか\nね",

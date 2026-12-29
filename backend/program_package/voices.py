@@ -3,7 +3,7 @@
 1.2 秒の窓を 0.3 秒ずつずらして声の特徴（3D-Speaker CAM++・Apache 2.0・28MB）を取り、2つの山に分ける。名前や手本は
 要らない。第1回・第2回のどちらも、2つの山の近さは 0.33〜0.36 で、はっきり分かれた（2026-12-29 実測。44分の回で約40秒）。
 
-見せる前の点検（``kai final``）が、2人の声の大きさの差を見るのに使う。
+見せる前の点検（``kai run``）が、2人の声の大きさの差と、途中で声の質が変わる所を見るのに使う。
 
 2人の発言が1枚に混ざった字幕を分けるのには使わない。声が替わった字幕の 37 枚中 25 枚ほどは、字幕に書いていない相手の
 相づちが重なっただけで、分けると「友だちがそこに｜いたんですよ」のように1人の文が割れた（同日、第1回・第2回で実測）。
@@ -119,14 +119,18 @@ def track(pcm: np.ndarray, *, embed=None) -> Track:
     return Track(at[loud] / RATE + WINDOW / 2, unit @ centre[1] - unit @ centre[0], level[loud])
 
 
+def sound(media: str | Path) -> np.ndarray:
+    from subtitle_engine import aligner
+    return np.asarray(aligner._read_pcm(str(media)), dtype=np.float32)
+
+
 def of(media: str | Path) -> Track:
     """素材の声。控えがあれば測り直さない。"""
-    from subtitle_engine import aligner
     from subtitle_engine.video_hash import material_cache
     path = material_cache(media, "_voices_", ".json")
     if path.is_file():
         return Track(*(np.array(x) for x in json.loads(path.read_text(encoding="utf-8"))))
-    got = track(np.asarray(aligner._read_pcm(str(media)), dtype=np.float32))
+    got = track(sound(media))
     path.write_text(json.dumps([np.round(x, 3).tolist() for x in (got.t, got.side, got.level)]), encoding="utf-8")
     return got
 
@@ -138,6 +142,40 @@ def uneven(voices: Track, ranges: list) -> float:
         kept |= (voices.t >= a) & (voices.t <= b)
     sides = [voices.level[kept & (voices.side * s > 2 * SURE)] for s in (1, -1)]
     return float(abs(np.median(sides[0]) - np.median(sides[1]))) if all(len(x) >= 20 for x in sides) else 0.0
+
+
+BANDS = ((150, 600), (600, 2000), (2000, 4000), (4000, 7500))   # いちばん低い帯を基準に、上の3つの強さを見る
+TONE_PART = 120.0     # 秒。この長さごとに見る
+TONE_SHIFT = 10.0     # 同じ人の声の高い音の強さが、ふだんからこれだけ変わったら知らせる（dB。第1回は最大 7.2・第2回 4.1）
+
+
+def tone_changes(voices: Track, pcm: np.ndarray, ranges: list) -> list[tuple[float, float]]:
+    """声の質が、途中だけ変わる所（こもる・電話のようになる）。返り値は（素材の秒, 変わった量 dB）。"""
+    n = int(WINDOW * RATE)
+    freq, shape = np.fft.rfftfreq(n, 1 / RATE), np.hanning(n)
+    kept = np.zeros(len(voices.t), bool) if ranges else np.ones(len(voices.t), bool)
+    for a, b in ranges:
+        kept |= (voices.t >= a) & (voices.t <= b)
+    out = {}
+    for s in (1, -1):
+        t = voices.t[kept & (voices.side * s > 2 * SURE)]
+        rows = []
+        for x in t:
+            k = max(0, int((x - WINDOW / 2) * RATE))
+            part = pcm[k:k + n]
+            power = np.abs(np.fft.rfft(part * shape[:len(part)], n)) ** 2
+            band = [10 * np.log10(power[(freq >= lo) & (freq < hi)].sum() + 1e-9) for lo, hi in BANDS]
+            rows.append([x - band[0] for x in band[1:]])
+        if len(rows) < 25:
+            continue
+        level, usual = np.array(rows), np.median(rows, axis=0)
+        for w in np.arange(0.0, t.max(), TONE_PART):
+            here = (t >= w) & (t < w + TONE_PART)
+            if here.sum() >= 25:
+                off = float(np.abs(np.median(level[here], axis=0) - usual).max())
+                if off > TONE_SHIFT:
+                    out[float(w)] = max(off, out.get(float(w), 0.0))
+    return sorted(out.items())
 
 
 def main(argv: list[str] | None = None) -> int:
