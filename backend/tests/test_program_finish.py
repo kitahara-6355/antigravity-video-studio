@@ -37,6 +37,7 @@ def rules(monkeypatch):
     """にせの本編（中身が b"b" など）は点検できないので、点検のテストの外では「警告なし」にする。元の関数を返す。"""
     from backend.program_package import kai
     real = kai._rules
+    monkeypatch.setattr(kai, "_voice_gap", lambda spec, lock: [])
     monkeypatch.setattr(kai, "_rules", lambda folder, spec, lock: ([], []))
     return real
 

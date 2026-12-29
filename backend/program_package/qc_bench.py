@@ -293,6 +293,12 @@ def _hum(x: np.ndarray, rng: random.Random) -> np.ndarray:
     return (x + 0.005 * np.sin(2 * np.pi * 2 * f * t) + 0.0025 * np.sin(2 * np.pi * f * t)).astype(x.dtype)
 
 
+def _air(x: np.ndarray, rng: random.Random) -> np.ndarray:
+    """空調の「サーッ」（ふだんの声より 17 dB ほど小さい、広がった雑音）。"""
+    level = 0.14 * float(np.sqrt(np.mean(np.square(x, dtype=np.float64))))
+    return (x + np.random.default_rng(rng.randrange(1 << 30)).normal(0, level, len(x))).astype(x.dtype)
+
+
 def _click(m: Material, rng: random.Random) -> Material:
     """継ぎ目で波が飛ぶ（つなぎのぼかし忘れ）。"""
     x, k = m.audio.copy(), int(rng.choice(m.lock["cut_points"]) * RATE)
@@ -391,6 +397,11 @@ def _thumb_text(line1: str, line2: str):
     def change(spec: dict, m: Material, rng: random.Random) -> None:
         spec["thumbnail"] = {"text": {"line1": line1, "line2": line2}}
     return _spec(change)
+
+
+def _thumb_is_title(spec: dict, m: Material, rng: random.Random) -> None:
+    title = m.post.split("■ タイトル\n", 1)[1].split("\n", 1)[0]
+    spec["thumbnail"] = {"text": {"line1": title[:6], "line2": title[6:12]}}
 
 
 def _said_late(m: Material) -> str:
@@ -501,6 +512,7 @@ DEFECTS = [
     Defect("half_quiet", "途中から音が小さい（-10dB）", _sound(_drop_level(-10)), "audio"),
     Defect("distorted", "音が割れる", _sound(_loud_clip), "audio"),
     Defect("hum", "電源の音が混ざる", _sound(_hum), "audio"),
+    Defect("air", "空調の音が大きい", _sound(_air), "audio"),
     Defect("click", "継ぎ目でプツッと鳴る", _click, "audio"),
     Defect("dead_air", "誰も話さない3秒が残る", _dead_air, "audio"),
     Defect("tight", "継ぎ目の間を全部詰める", _tight, "audio"),
@@ -544,6 +556,7 @@ DEFECTS = [
     Defect("telops_few", "画に変化が無いまま続く", _spec(lambda s, m, r: s.update(telops=s["telops"][:2])), "spec"),
     Defect("thumb_many", "サムネの文字が多すぎる", _thumb_text("日本を代表するデザイン書道の先生が", "筆文字の本当の魅力を語ります"), "spec"),
     Defect("thumb_other", "サムネの言葉が本編に無い", _thumb_text("宇宙飛行士の", "サッカー教室"), "spec"),
+    Defect("thumb_same", "サムネの文字が題名と同じ文", _spec(_thumb_is_title), "post"),
     Defect("thumb_late", "サムネの言葉が冒頭に出ない",
            _spec(lambda s, m, r: s.update(thumbnail={"text": {"line1": _said_late(m), "line2": ""}})), "spec"),
     Defect("date_none", "公開日を入れ忘れる", _spec(lambda s, m, r: s["ending"].update(publish_date=None)), "spec"),

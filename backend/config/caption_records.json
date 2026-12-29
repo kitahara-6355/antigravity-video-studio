@@ -30,6 +30,21 @@
           "gemini-3.6-flash"
         ],
         "second_listener": "sherpa-onnx-zipformer-ja-reazonspeech-2024-08-01"
+      },
+      "effort_read": {
+        "by_ear": {
+          "approved": 90,
+          "draft": 152,
+          "either": 60,
+          "unheard": 72
+        },
+        "captions": 696,
+        "changed": 374,
+        "chars": 1326,
+        "text_length": 11388,
+        "per_100": 53.7,
+        "cut_captions": 1,
+        "note": "無料枠の読み手が直した案。by_ear は、案を作るのに使っていない聞き取り1つに近いほうを数えた物"
       }
     },
     {
@@ -62,6 +77,21 @@
           "gemini-3.6-flash"
         ],
         "second_listener": "sherpa-onnx-zipformer-ja-reazonspeech-2024-08-01"
+      },
+      "effort_read": {
+        "by_ear": {
+          "approved": 55,
+          "draft": 36,
+          "either": 14,
+          "unheard": 37
+        },
+        "captions": 330,
+        "changed": 142,
+        "chars": 577,
+        "text_length": 5002,
+        "per_100": 43.0,
+        "cut_captions": 89,
+        "note": "無料枠の読み手が直した案。by_ear は、案を作るのに使っていない聞き取り1つに近いほうを数えた物"
       }
     }
   ]

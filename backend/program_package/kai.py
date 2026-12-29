@@ -523,6 +523,20 @@ SHOT = ("頭の上が詰まっている", "頭の上が空きすぎている", "
 SHOT_WHY = "撮影で決まる（編集では直せない）。次の撮影の注意に回す"
 
 
+UNSEEN = "見ていない"
+
+
+def _voice_gap(spec: dict, lock: dict) -> list[str]:
+    """2人の声の大きさの差。声を分けられないとき（道具が無い・1人だけ）は、見ていないと残す。"""
+    from backend.program_package import voices
+    try:
+        voices.setup()
+        gap = voices.uneven(voices.of(spec["raw"]), lock.get("ranges") or [])
+    except (RuntimeError, OSError, KeyError, subprocess.SubprocessError) as e:
+        return [f"{UNSEEN}（{e}）"]
+    return [f"2人の声の大きさが {gap:.0f} dB 違う（{voices.APART:.0f} dB までが目安）"] if gap > voices.APART else []
+
+
 def _rules(folder: Path, spec: dict, lock: dict) -> tuple[list[dict], list[str]]:
     """飾りを付ける前の本編を点検（qc_rules）にかける。返り値は（全部の警告、片付いていない警告の文）。
 
@@ -544,7 +558,7 @@ def _rules(folder: Path, spec: dict, lock: dict) -> tuple[list[dict], list[str]]
         was = {"bytes": size}
     # 固定と台本だけで分かる物も、書き出す前に見る（第2回 v1 は揮毫のカットと聞き違いのまま書き出した）
     plan = script_of(folder)
-    more = {"揮毫": lambda _: _kigou(spec), "台本の言葉": lambda _: _unsaid(lock, plan) if plan else []}
+    more = {"2人の声の大きさ": lambda _: _voice_gap(spec, lock), "揮毫": lambda _: _kigou(spec), "台本の言葉": lambda _: _unsaid(lock, plan) if plan else []}
     found = []
     for name, check in {**qc_rules.CHECKS, **more}.items():
         if qc_rules.NEEDS.get(name) == "clip":
@@ -558,6 +572,10 @@ def _rules(folder: Path, spec: dict, lock: dict) -> tuple[list[dict], list[str]]
             why = next((e["why"] for e in excused if e["check"] == name and e["has"] in t), "")
             if not why and name == "顔の映り" and any(x in t for x in SHOT):
                 why = SHOT_WHY
+            if not why and name == "2人の声の大きさ" and t.startswith(UNSEEN):
+                why = "声を2人に分けられなかった。気になれば耳で確かめる"
+            if not why and name == "サムネと題名":
+                why = "止めない。次の回の言葉選びの参考に残す"
             found.append({"check": name, "text": t, "why": why})
     out = folder / "out" / RULES_NAME
     out.parent.mkdir(parents=True, exist_ok=True)

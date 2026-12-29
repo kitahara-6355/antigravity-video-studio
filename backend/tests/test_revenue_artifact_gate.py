@@ -899,6 +899,15 @@ def test_only_changed_words_in_the_kept_scenes_are_counted():
     assert m["per_100"] == 33.3 and ce.measure(approved, approved)["changed"] == 0
 
 
+def test_a_change_is_the_draft_s_mistake_only_when_the_ear_heard_the_approved_words():
+    from backend.revenue import caption_effort as ce
+    draft = _side((1, "青い山の話をした"), (10, "書家の仕事です"), (20, "犬が好きだった"), (30, "おわりです"))
+    approved = _side((1, "赤い川の話をした"), (10, "書道の仕事です"), (20, "猫が好きだった"), (30, "おわりです"))
+    m = ce.measure(draft, approved, ["赤い川の話をした。書家の仕事です。鳥が好きだった。おわりです"])
+    assert m["changed"] == 3
+    assert m["by_ear"] == {"approved": 1, "draft": 1, "either": 1, "unheard": 0}
+
+
 def test_the_effort_gate_needs_two_episodes_and_a_smaller_number():
     from backend.revenue import caption_effort as ce
     row = lambda n, v: {"episode": n, "effort": {"per_100": v}}  # noqa: E731
@@ -921,5 +930,5 @@ def test_the_transcription_record_needs_gemini_and_the_second_listener():
 def test_the_record_in_the_repository_holds_numbers_only():
     from backend.revenue import caption_effort as ce
     for e in ce.load()["episodes"]:
-        assert set(e) <= {"episode", "recorded_on", "effort", "effort_machine", "transcription"}
+        assert set(e) <= {"episode", "recorded_on", "effort", "effort_machine", "effort_read", "transcription"}
         assert "segments" not in json.dumps(e)

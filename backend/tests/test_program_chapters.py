@@ -146,7 +146,7 @@ def test_a_color_change_and_an_empty_picture_are_reported():
 def test_every_one_of_the_100_mistakes_says_how_it_is_guarded():
     from pathlib import Path
 
-    from backend.program_package import vision
+    from backend.program_package import finish, vision, voices
     d = json.loads((Path(qc_rules.__file__).parents[1] / "config" / "qc_failures_100.json").read_text(encoding="utf-8"))
     assert [r["no"] for r in d["items"]] == list(range(1, 101))
     names = {**qc_bench.OLD, **qc_rules.CHECKS}
@@ -154,7 +154,51 @@ def test_every_one_of_the_100_mistakes_says_how_it_is_guarded():
         assert r["status"] in d["status"], r
         if r["status"] in ("check", "part"):   # 名前を変えて、点検が黙って外れるのを止める
             by = r["by"]
+            mod, _, func = by.partition(".")
+            if mod in ("finish", "voices"):
+                assert hasattr({"finish": finish, "voices": voices}[mod], func), r
+                continue
             assert by in names or (by.startswith("vision.") and hasattr(vision, {"thumbs": "thumb_candidates"}.get(by[7:], by[7:]))), r
+
+
+def _two_voices(levels=(0.1, 0.1), seconds=60):
+    """2秒ずつ交互に話す2人。声の特徴の代わりに、音の高さを使う。"""
+    from backend.program_package import voices
+    n = 2 * voices.RATE
+    t = np.arange(n) / voices.RATE
+    return np.concatenate([levels[i % 2] * np.sin(2 * np.pi * (200, 600)[i % 2] * t) for i in range(seconds // 2)]).astype(np.float32)
+
+
+def _pitch(x):
+    f = np.abs(np.fft.rfft(x))
+    rate = len(x) / 16000
+    return np.array([f[int(200 * rate)], f[int(600 * rate)], 1e-3]) / np.linalg.norm(f)
+
+
+def test_two_voices_of_different_loudness_are_told_apart():
+    from backend.program_package import voices
+    same = voices.track(_two_voices(), embed=_pitch)
+    apart = voices.track(_two_voices((0.1, 0.03)), embed=_pitch)
+    assert voices.uneven(same, []) < 1 < voices.APART < voices.uneven(apart, [])
+    assert voices.uneven(apart, [[0.0, 1.5]]) == 0.0     # 測れるほど残っていない
+
+
+def test_one_voice_is_not_split_into_two():
+    from backend.program_package import voices
+    t = np.arange(30 * voices.RATE) / voices.RATE
+    with pytest.raises(voices.VoicesError):
+        voices.track((0.1 * np.sin(2 * np.pi * 200 * t)).astype(np.float32), embed=_pitch)
+
+
+def test_music_that_covers_the_voice_is_found_where_it_is():
+    from backend.program_package import compare
+    rng = np.random.default_rng(3)
+    n = 180 * compare.RATE
+    talking = (np.arange(n) // compare.RATE) % 3 < 2       # 2秒話して1秒休む
+    before = rng.normal(0, 1, n) * np.where(talking, 0.1, 0.001)
+    music = rng.normal(0, 1, n) * np.where(np.arange(n) < 60 * compare.RATE, 0.006, 0.03)   # 1分から後だけ大きい
+    parts = compare.music_under(before, before + music, 0, 180)
+    assert [d < compare.MUSIC_UNDER for _, d in parts] == [False, True, True]
 
 
 def test_the_side_of_a_time_shift_is_reported(normal):

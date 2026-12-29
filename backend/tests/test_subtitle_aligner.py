@@ -1081,6 +1081,19 @@ def test_見せる前に_台本の名前と読めない速さと一瞬の映像�
     assert tidy.slivers([[0, 10], [20, 20.4], [30, 40]], late) == ([[0, 10], [30, 40]], 1) and late[1]["start"] == 10.1
 
 
+def test_a_word_tail_at_the_head_of_the_second_line_goes_back_up():
+    from subtitle_engine import tidy
+    rows = ["外科医と\nしての仕事の一つや", "病院の\nね　やっぱり大きな柱", "いっぱいあるじゃないですか\nね",
+            "水曜日の教室で\nはい", "いい先生が育っていくということの\nための段取り役みたいなもんですね"]
+    segs = [{"start": float(k), "end": k + 1.0, "text": t} for k, t in enumerate(rows)]
+    flat = [t.replace("\n", "").replace("　", "") for t in rows]
+    assert len(tidy.heads(segs)) == 3
+    assert [s["text"] for s in segs[:4]] == ["外科医としての\n仕事の一つや", "病院のね\nやっぱり大きな柱",
+                                             "いっぱいあるじゃないですかね", "水曜日の教室で\nはい"]
+    assert [s["text"].replace("\n", "").replace("　", "") for s in segs] == flat     # 字は1つも変えない
+    assert segs[4]["text"] == rows[4]                                               # 2行に収まらなければ触らない
+
+
 def test_番組で答えが決まっている同音の字を直し_違う意味の所は触らない():
     from subtitle_engine import tidy
 
