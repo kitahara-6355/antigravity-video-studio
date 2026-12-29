@@ -17,6 +17,18 @@ python -m backend.subtitle_engine.local_listeners setup     # 聞き取りの道
 3. Claude が表の全部を読み、答え `_local_reading_<鍵>.json` を書く。名前と用語は台本に合わせる
 4. `python -m backend.subtitle_engine.local_listeners check <素材>` で抜けを見て、同じ命令をもう一度打つ
 
+### 編集テンプレート（型を選ぶ自動編集）で作るとき
+
+```
+python -m backend.program_package.edit_templates draft --customer --material RAW.mp4 --title 題 --out draft.json
+```
+
+- 1回目は、読む表の場所を言って止まる。Claude が答えを書いたら、同じ命令をもう一度打つと下書きができる
+- 下書きに `"customer": true` が残り、`render`・`sheet` でも外への通信を見張る
+- どの型でも最初から最後まで「PR」の札が出る。`"pr": "広告"` で言い換え、`"pr": false` で外す（外すと注意が出る）。
+  根拠は消費者庁の運用基準（短すぎる・冒頭以外だけ・まわりより小さい・薄い表示は不明瞭の例）。
+  YouTube の「有料プロモーションが含まれています」の印は、投稿のときに別に付ける
+
 ## オンの間に起きること
 
 - 声は作業場の中の5つの聞き取り（Whisper turbo・Parakeet・Fun-ASR Nano・Qwen3-ASR・Cohere）だけが聞く

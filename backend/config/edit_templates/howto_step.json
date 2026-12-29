@@ -30,7 +30,8 @@
  "hand": {
   "speed": 1.6,
   "seconds": 8.4,
-  "mode": "steps"
+  "mode": "steps",
+  "rest": 0.6
  },
  "zoom": {
   "from": 1.0,
@@ -65,10 +66,10 @@
  "side": {
   "kind": "steps",
   "font": "gothic",
-  "size": 56,
+  "size": 62,
   "fill": "#2B2A28",
   "accent": "#C8402F",
-  "x": 0.722,
+  "x": 0.715,
   "y": 0.12
  },
  "audio": {

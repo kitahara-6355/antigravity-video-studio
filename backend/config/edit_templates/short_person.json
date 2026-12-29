@@ -68,7 +68,8 @@
   "fill": "#FFFFFF",
   "bg": "#2A2230E6",
   "accent": "#8C5A7B",
-  "y": 0.685
+  "y": 0.685,
+  "on_hand": false
  },
  "close": {
   "seconds": 2.2,
@@ -87,5 +88,11 @@
   "bgm_db": -18,
   "duck_db": -6,
   "sfx": []
+ },
+ "pr": {
+  "x": 0.055,
+  "y": 0.09,
+  "size": 56,
+  "on": false
  }
 }

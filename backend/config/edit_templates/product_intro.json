@@ -65,9 +65,9 @@
  "side": {
   "kind": "points",
   "font": "gothic",
-  "size": 50,
+  "size": 54,
   "title_size": 66,
-  "title_y": 0.2,
+  "title_y": 0.19,
   "x": 0.72,
   "y": 0.3,
   "w": 0.255,
@@ -94,5 +94,10 @@
   "sfx": [
    "tick"
   ]
+ },
+ "pr": {
+  "right": 0.025,
+  "y": 0.035,
+  "size": 50
  }
 }

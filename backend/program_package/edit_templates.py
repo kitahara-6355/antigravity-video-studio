@@ -15,6 +15,8 @@
 
 お店・商品の型では、ほかに points（よい所。話に出た順に印が付く）・info（終わりの札の、場所や時間）・
 場面ごとの label（「はじめ」「店内」などの札）を書ける。題が無ければ終わりの札は出ない。
+商品・お店の型には「PR」の札がずっと出る（`"pr": "広告"` で言い換え、`"pr": false` で外す）。お客さまの素材は
+`draft --customer` で作る。声を外の AI へ送らず、どの型でも「PR」が付く（docs/CUSTOMER_MATERIAL_20261225.md）。
 
 手元の場面は、筆の動きから手順の区切りと名前を付ける（`hand_steps`・AI なし）。聞き取り済みの収録は、承認した編集の固定（lock）から `draft_of` で作れる。
 
@@ -22,6 +24,7 @@
 
     python -m backend.program_package.edit_templates list
     python -m backend.program_package.edit_templates draft --material RAW.mp4 --title 題 --out draft.json   # 聞き取りから
+    python -m backend.program_package.edit_templates draft --customer --material RAW.mp4 --title 題 --out draft.json   # お客さまの素材
     python -m backend.program_package.edit_templates draft --lock LOCK.json --material RAW.mp4 --out draft.json
     python -m backend.program_package.edit_templates render doc_quiet --draft draft.json --out OUT.mp4 --music-dir 曲
     python -m backend.program_package.edit_templates sheet doc_quiet --draft draft.json --out 一覧.jpg   # 書き出す前の下見
@@ -35,6 +38,8 @@ import re
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
+
+from backend import customer_mode
 
 DIR = Path(__file__).resolve().parents[1] / "config" / "edit_templates"
 FPS = 30
@@ -156,11 +161,47 @@ def tighten(segments: list[dict], speech: list[tuple[float, float]]) -> list[dic
     return out
 
 
-def auto_draft(material: str | Path, **more) -> dict:
-    """撮った動画1本から下書きを作る。聞き取りは Gemini の無料枠、顔の検出は手元（0円）。"""
+def short_captions(segments: list[dict], chars: int = 14) -> list[dict]:
+    """2行に入らない長い文を、言葉の切れ目で分ける。時刻は字数で割り、あとで声に合わせる。"""
+    from backend.subtitle_engine.text_formatter import split_into_captions
+    out = []
+    for s in segments:
+        text = s["text"].replace("\n", "")
+        long = split_into_captions(text, chars, 2) if len(text) > chars * 2 else []
+        parts = [p.replace("\n", "") for p in long] or [text]          # 分ける道具（BudouX）が無ければそのまま
+        at, each = float(s["start"]), (float(s["end"]) - float(s["start"])) / max(1, sum(map(len, parts)))
+        for p in parts:
+            out.append({**s, "text": p, "start": round(at, 3), "end": round(at + each * len(p), 3)})
+            at += each * len(p)
+    return out
+
+
+def _heard(material: str | Path, customer: bool) -> list[dict]:
+    """聞き取り。お客さまの素材は手元の5つだけで聞き、Claude が文字だけを読んで直す（声は外へ出ない）。"""
+    if not customer:
+        from backend.subtitle_engine import gemini_transcriber
+        return gemini_transcriber.transcribe(material).segments
+    from backend.subtitle_engine import local_listeners
+    try:
+        return local_listeners.transcribe(material)
+    except local_listeners.ReadingNeeded as e:
+        raise TemplateError(f"{e}。書けたら同じ命令をもう一度打ちます") from e
+    except RuntimeError as e:                    # 道具が無い。Gemini には切り替えない
+        raise TemplateError(str(e)) from e
+
+
+def auto_draft(material: str | Path, *, customer: bool = False, **more) -> dict:
+    """撮った動画1本から下書きを作る。聞き取りは Gemini の無料枠、顔の検出は手元（0円）。
+
+    customer はお客さまの素材。声も映像も外の AI へ送らず、下書きにも印を残す（書き出しでも通信を見張り、「PR」を出す）。
+    """
+    if customer:
+        customer_mode.enter()
+    customer = customer_mode.on()
+    mark = {"customer": True} if customer else {}
     from backend.program_package import face_runtime, hand_steps, vision
     from backend.program_package.template_render import has_sound
-    from backend.subtitle_engine import aligner, coverage, gemini_transcriber
+    from backend.subtitle_engine import aligner, coverage
     eye = face_runtime.tools(expr=False)[0]
     if eye is None:
         raise TemplateError("顔を見つける道具がありません（pip install onnxruntime）")
@@ -171,8 +212,8 @@ def auto_draft(material: str | Path, **more) -> dict:
         return hand_steps.label(rgb, hand["start"], more.get("title", ""), more.get("steps") or None)
     size = tuple(seen["source_size"])
     if not has_sound(material):                  # 音の無い、手元だけの動画
-        return draft_from([], seen["frames"], seen["duration"], material, labelled=labelled, size=size, **more)
-    heard = gemini_transcriber.transcribe(material).segments
+        return {**draft_from([], seen["frames"], seen["duration"], material, labelled=labelled, size=size, **more), **mark}
+    heard = short_captions(_heard(material, customer))
     # Gemini の時刻は長い無音の後でずれる（2026-12-25 実測で約5秒）。字の時刻は手元の音声認識に合わせる
     tokens = aligner.tokens_for(str(material))
     if not tokens:
@@ -180,8 +221,8 @@ def auto_draft(material: str | Path, **more) -> dict:
                             "（pip install sherpa-onnx のあと python -m backend.subtitle_engine.aligner --setup）")
     aligner.align_captions(heard, tokens)
     speech, _ = coverage.speech_intervals(material)
-    return draft_from(tighten(heard, speech), seen["frames"], seen["duration"], material,
-                      labelled=labelled, size=size, **more)
+    return {**draft_from(tighten(heard, speech), seen["frames"], seen["duration"], material,
+                         labelled=labelled, size=size, **more), **mark}
 
 
 _RUNS = (re.compile(r"「([^」]{2,10})」"), re.compile(r"[0-9０-９]+(?:[,.，．\-/:][0-9０-９]+)*(?:つ|[^\s、。0-9０-９ぁ-ん]{0,2})"),
@@ -256,9 +297,9 @@ def shots(template: dict, draft: dict, length: float | None = None) -> list[Shot
     pace, out, at, count = template["pace"], [], 0, 0
     every = float((template.get("zoom") or {}).get("every", 0))
 
-    def add(kind, a, b, speed=1.0, **more):
+    def add(kind, a, b, speed=1.0, rest=0.0, **more):
         nonlocal at, count
-        n = _frames((b - a) / speed)
+        n = _frames((b - a) / speed + rest)                   # rest は最後の絵で止めておく秒
         still = template["hand"].get("zoom") if kind == "hand" else None      # 字が切れないよう、手元だけ別の寄り
         out.append(Shot(kind, a, b, n, at, speed, tuple(still) if still else _zoom(template, count), **more))
         at += n
@@ -281,7 +322,7 @@ def shots(template: dict, draft: dict, length: float | None = None) -> list[Shot
             names, spans = [s["text"] for s in item.get("steps") or []], _hand_spans(item, rule)
             for k, (s, e, step) in enumerate(spans):
                 add("hand", s, e, float(rule.get("speed", 1.0)), focus=focus, step=step, steps=names, label=item.get("label", ""),
-                    first=k == 0, last=k == len(spans) - 1)
+                    rest=float(rule.get("rest", 0)) if k == len(spans) - 1 else 0.0, first=k == 0, last=k == len(spans) - 1)
             continue
         # 前後の間は、次の発話に食い込まない所まで
         others = [i for i in items if i is not item and i["kind"] == "talk"]
@@ -307,15 +348,32 @@ def shots(template: dict, draft: dict, length: float | None = None) -> list[Shot
     return out
 
 
+def pr_of(template: dict, draft: dict) -> str:
+    """広告だと分かる札の字。商品・お店の型と、お客さまの素材では、何も書かなくても「PR」を出す。
+
+    下書きの pr に字を書くと言い換え（「広告」など）、false で外す（自分の商品を自分のチャンネルで紹介するとき）。
+    """
+    asked = draft.get("pr")
+    if asked is False:
+        return ""
+    if isinstance(asked, str) and asked.strip():
+        return asked.strip()
+    place = template.get("pr")                              # 置き場だけを決めて、既定では出さない型もある（on: false）
+    usual = place.get("on", True) if isinstance(place, dict) else bool(place)
+    return "PR" if asked is True or usual or draft.get("customer") else ""
+
+
 def cautions(template: dict, draft: dict) -> list[str]:
-    """書き出す前に知らせること。よい所の一覧で、話に出てこない（印の付かない）物。"""
+    """書き出す前に知らせること。外した「PR」の札と、よい所の一覧で話に出てこない（印の付かない）物。"""
     names = draft.get("points") or []
+    off = ["「PR」の札を外しています。お金や品物をもらって紹介する動画では外せません"] if (
+        not pr_of(template, draft) and pr_of(template, {**draft, "pr": None})) else []
     if (template.get("side") or {}).get("kind") != "points":
-        return []
+        return off
     if len(names) > POINTS_MAX:
         raise TemplateError(f"よい所（points）は{POINTS_MAX}つまでです（今は{len(names)}）")
     said = "".join(s.text for s in shots(template, draft) if s.kind == "talk" and s.first)
-    return [f"「{n}」は字幕に同じ言葉が無いので、印が付きません" for n in names if n not in said]
+    return off + [f"「{n}」は字幕に同じ言葉が無いので、印が付きません" for n in names if n not in said]
 
 
 def total(rows: list[Shot]) -> float:
@@ -366,6 +424,9 @@ def _write(path: str, data: dict) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    inside = str(Path(__file__).resolve().parents[1])            # 聞き取りの道具どうしは subtitle_engine… で呼び合う
+    if inside not in sys.path:
+        sys.path.append(inside)
     p = argparse.ArgumentParser(prog="edit_templates", description="編集テンプレート（型）で書き出す")
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("list")
@@ -375,6 +436,7 @@ def main(argv: list[str] | None = None) -> int:
     d.add_argument("--material", required=True)
     d.add_argument("--title", default="")
     d.add_argument("--name", default="")
+    d.add_argument("--customer", action="store_true", help="お客さまの素材。声を外の AI へ送らずに聞き取る")
     d.add_argument("--out", required=True)
     for cmd in ("render", "sheet"):
         r = sub.add_parser(cmd)
@@ -394,9 +456,10 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"{t['id']:<15} {t['name']}（{t['status']}）{t['line']}")
         elif a.cmd == "draft":
             if a.lock:
-                data = draft_of(_read(a.lock), a.material, title=a.title, name=a.name)
+                data = {**draft_of(_read(a.lock), a.material, title=a.title, name=a.name),
+                        **({"customer": True} if a.customer else {})}
             else:
-                data = auto_draft(a.material, title=a.title, name=a.name,
+                data = auto_draft(a.material, customer=a.customer, title=a.title, name=a.name,
                                   steps=[s for s in re.split("[、,]", a.steps) if s])
             _write(a.out, data)
         elif a.cmd == "portal":
@@ -407,12 +470,16 @@ def main(argv: list[str] | None = None) -> int:
             if t.get("engine") != "template":
                 raise TemplateError(f"「{t['name']}」は対談の道具で作ります: "
                                     f"python -m backend.program_package.kai init --program {t.get('program')}")
-            for note in cautions(t, _read(a.draft)):
+            draft = _read(a.draft)
+            customer_mode.enter_if(draft)
+            for note in cautions(t, draft):
                 print(f"注意: {note}", file=sys.stderr)
             if a.cmd == "sheet":
-                tr.sheet(t, _read(a.draft), a.out)
+                tr.sheet(t, draft, a.out)
             else:
-                tr.render(t, _read(a.draft), a.out, music_dir=a.music_dir, crf=a.crf)
+                tr.render(t, draft, a.out, music_dir=a.music_dir, crf=a.crf)
+                if pr_of(t, draft):
+                    print("「PR」の札入りです。YouTube では「有料プロモーションが含まれています」にも印を付けます")
             print(a.out)
     except TemplateError as e:
         print(f"止めました: {e}", file=sys.stderr)

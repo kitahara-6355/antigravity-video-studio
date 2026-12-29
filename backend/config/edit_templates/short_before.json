@@ -93,5 +93,6 @@
   "sfx": [
    "whoosh"
   ]
- }
+ },
+ "pr": true
 }
