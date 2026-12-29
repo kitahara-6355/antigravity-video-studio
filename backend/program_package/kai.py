@@ -880,9 +880,11 @@ def package(folder: Path, version: str, main_at: datetime, deadline: date | None
     steps = [f"本編 {main_name}", f"貼り付け用 本編_貼り付け用_{rec}.txt"]
     shorts = folder / SHORTS_DIR
     if shorts.is_dir():
+        from backend.program_package import shorts_kit
         got = [f for f in sorted(shorts.iterdir()) if f.is_file()]
         for f in got:
             (_place if f.suffix == ".mp4" else shutil.copy2)(f, dst / f.name)
+        shorts_kit.set_aside(dst, {f.name for f in got})   # 順番を変える前の番号の写しを残さない
         steps.append(f"ショートの一式 {len(got)} 個（{SHORTS_DIR.as_posix()}）")
     thumb = next((n for n in THUMB_NAMES if (folder / n).is_file()), None)
     if thumb:
@@ -899,7 +901,7 @@ def package(folder: Path, version: str, main_at: datetime, deadline: date | None
         items = yp.build_plan(dst, main_at=main_at, deadline=deadline, main=main_name, thumb=thumb)
     except yp.PublishError as e:
         raise KaiError(str(e)) from e
-    problems = yp.validate(items, dst)
+    problems = yp.validate(items, dst, log=yp.load_log(dst))
     from backend.program_package import compare, description
     if not thumb:
         problems.append(f"本編のサムネがありません（回のフォルダに {THUMB_NAMES[0]} を置く）")

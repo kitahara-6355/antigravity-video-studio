@@ -4,12 +4,14 @@
 外部には接続しない。ffmpeg も実行しない（静止画は作り物、書き出しは命令を作るだけ）。
 """
 import json
+import os
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
 from PIL import Image
 
+from backend.program_package import shorts as sh
 from backend.solo_finish import __main__ as cli
 from backend.solo_finish import apply as ap
 from backend.solo_finish import folder as fd
@@ -178,6 +180,24 @@ def test_plan_apply_render_status_の通し(episode, tmp_path):
     for k in ("S1", "S2"):
         (out / f"20261201_作り物_{k}.mp4").write_bytes(b"")
     assert st.status(episode, events)["stage"] == "post"
+
+    # 答えを変えて指示書を作り直したら、前の動画では「できました」と言わない（控えがあれば、変えた1本だけ）
+    made = json.loads((episode / "solo" / "render" / "shorts_spec.json").read_text(encoding="utf-8"))
+    for c in made["clips"]:
+        sh.note_path(out / f"20261201_作り物_{c['key']}.mp4").write_text(
+            json.dumps(sh._made_from(made, c)), encoding="utf-8")
+    assert st.status(episode, events)["stage"] == "post"
+    voice2 = tmp_path / "voice2"
+    vl.append(voice2, [_pick(12, "s2_cut", "80", "80%", at="2026-12-19T11:00:00+09:00")])
+    changed = events + vl.read_all(voice2)
+    assert st.status(episode, changed)["stage"] == "apply"
+    doc = ap.build(episode, changed)
+    assert st.status(episode, changed)["stage"] == "render" and st._rendered(episode, doc) == ["S1"]
+    # 控えを残す前の動画は、指示書より古ければ数えない
+    for k in ("S1", "S2"):
+        sh.note_path(out / f"20261201_作り物_{k}.mp4").unlink()
+        os.utime(out / f"20261201_作り物_{k}.mp4", (1, 1))
+    assert st._rendered(episode, doc) == []
 
     # --run を付けたときだけ命令を流す（流す前に字の形を確かめる）
     fonts = []

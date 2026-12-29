@@ -7,15 +7,27 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from backend.program_package import shorts as sh
 from backend.solo_finish import apply as ap
 from backend.solo_finish import folder as fd
 
 STAGES = ("plan", "answer", "apply", "render", "post")
 
 
-def _rendered(folder: Path, recording: str, keys: list[str]) -> list[str]:
+def _rendered(folder: Path, doc: dict) -> list[str]:
+    """いまの指示書のとおりに書き出し終わったショート（答えを変える前の動画は数えない）。"""
     out = fd.out_dir(folder) / fd.RENDER / "out"
-    return [k for k in keys if (out / f"{recording}_{k}.mp4").exists()]
+    made_at = (fd.out_dir(folder) / fd.INSTRUCTIONS).stat().st_mtime
+    done = []
+    for it in doc["shorts"]:
+        mp4 = out / f"{doc['recording']}_{it['key']}.mp4"
+        if not it["ready"] or not mp4.exists():
+            continue
+        clip = {"title": it["title"]["lines"], "parts": it["parts"], "layout": it["layout"]}
+        now = sh.is_current(mp4, doc, clip)
+        if now or (now is None and mp4.stat().st_mtime >= made_at):   # 控えの無い動画は、指示書より新しければ
+            done.append(it["key"])
+    return done
 
 
 def status(folder: str | Path, events: list) -> dict:
@@ -48,7 +60,7 @@ def status(folder: str | Path, events: list) -> dict:
         return {"stage": "apply", "missing": [],
                 "lines": ["全部選び終わりました。ありがとうございます。", "Claude が仕上げの指示書を作ります（美麗さんの操作はありません）。"]}
     keys = [it["key"] for it in now["shorts"] if it["ready"]]
-    done = _rendered(folder, now["recording"], keys)
+    done = _rendered(folder, written)
     if len(done) < len(keys):
         return {"stage": "render", "missing": [],
                 "lines": [f"仕上げの準備ができました（ショート {len(keys)} 本）。",

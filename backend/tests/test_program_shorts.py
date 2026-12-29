@@ -86,6 +86,43 @@ def test_every_short_has_a_post_text_in_posting_order():
     assert kit.post_text({**s, "posts": {**s["posts"], "main_url": "https://youtu.be/x"}}, "S1")["description"].count("https://youtu.be/x") == 1
 
 
+def _kit_spec(order):
+    return {"recording": "r", "layout": "frame",
+            "clips": [{"key": k, "title": ["一", k], "parts": [[0, 5]]} for k in ("S1", "S2")],
+            "post_order": {"order": order, "pace": "2日おき"},
+            "posts": {"footer": [], "tags": ["#Shorts"],
+                      "items": {k: {"title": k, "body": ["あ"], "label": f"名{k}"} for k in ("S1", "S2")}}}
+
+
+def test_reordering_the_kit_leaves_no_old_numbers(monkeypatch, tmp_path):
+    """順番を変えて作り直すと、前の番号の写しが残って同じショートが2つ並んでいた。"""
+    from backend.program_package import shorts_kit as kit
+    monkeypatch.setattr(kit, "duration", lambda p: 30.0)
+    src, out = tmp_path / "src", tmp_path / "out"
+    src.mkdir()
+    for k in ("S1", "S2"):
+        (src / f"r_{k}.mp4").write_bytes(k.encode())
+    kit.build(_kit_spec(["S1", "S2"]), src, out)
+    (out / "メモ.mp4").write_bytes(b"x")   # 番号の無い物は触らない
+    kit.build(_kit_spec(["S2", "S1"]), src, out)
+    assert sorted(p.name for p in out.glob("*.mp4")) == ["01_S2_名S2.mp4", "02_S1_名S1.mp4", "メモ.mp4"]
+    assert sorted(p.name for p in (out / kit.OLD_DIR).iterdir()) == ["01_S1_名S1.mp4", "02_S2_名S2.mp4"]
+
+
+def test_the_kit_stops_on_a_short_made_from_an_old_choice(monkeypatch, tmp_path):
+    from backend.program_package import shorts_kit as kit
+    monkeypatch.setattr(kit, "duration", lambda p: 30.0)
+    spec = _kit_spec(["S1", "S2"])
+    for c in spec["clips"]:
+        mp4 = tmp_path / f"r_{c['key']}.mp4"
+        mp4.write_bytes(b"x")
+        sh.note_path(mp4).write_text(json.dumps(sh._made_from(spec, c)), encoding="utf-8")
+    kit.build(spec, tmp_path, tmp_path / "out")
+    spec["clips"][1]["title"] = ["一", "新しい題"]
+    with pytest.raises(SystemExit, match="--only S2"):
+        kit.build(spec, tmp_path, tmp_path / "out")
+
+
 def test_filter_path_windows():
     """Windows のパスは ffmpeg のフィルタの中で / と \\: に直す（2026-12-16 PC で止まった）。"""
     from backend.program_package.shorts import _filter_path
@@ -106,7 +143,8 @@ def test_parts_out_of_time_order_are_all_read(monkeypatch, tmp_path):
     monkeypatch.setattr(sh, "level_gain", lambda *a: 0.0)
     monkeypatch.setattr(sh, "frame_rate", lambda raw: "30/1")
     monkeypatch.setattr(sh.subprocess, "run", lambda cmd, **k: ran.append(cmd))
-    sh.render(spec, clip, tmp_path / "raw.mp4", [{"start": 0, "end": 1, "text": "あ"}], tmp_path)
+    dst = sh.render(spec, clip, tmp_path / "raw.mp4", [{"start": 0, "end": 1, "text": "あ"}], tmp_path)
+    assert sh.is_current(dst, spec, clip) and not sh.is_current(dst, spec, {**clip, "title": ["一", "三"]})
     cmd = ran[0]
     assert float(cmd[cmd.index("-ss") + 1]) == 4.0
     graph = cmd[cmd.index("-filter_complex") + 1]
