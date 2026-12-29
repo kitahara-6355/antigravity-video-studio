@@ -750,3 +750,9 @@ def test_edit_template_finished_work_rests_and_stays_in_the_frame():
     rows = et.shots(person, _draft(), 30.0)
     i = next(i for i, s in enumerate(rows) if s.kind == "hand")
     assert tr._side(None, person, person["side"], _draft(), rows, i, "題") == []
+
+
+def test_edit_template_draft_does_not_play_the_same_voice_twice():
+    from backend.program_package import edit_templates as et
+    said = [{"start": 17.45, "end": 21.06, "text": "お伝えします"}, {"start": 20.75, "end": 24.1, "text": "次の話"}]
+    assert [i["end"] for i in et.draft_from(said, [], 25.0, "raw.mp4")["items"] if i["kind"] == "talk"] == [20.75, 24.1]

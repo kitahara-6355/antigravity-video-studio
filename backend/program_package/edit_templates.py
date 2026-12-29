@@ -126,6 +126,9 @@ def draft_from(segments: list[dict], frames: list[dict], length: float, material
     talk = sorted(({"kind": "talk", "start": round(float(s["start"]), 3), "end": round(float(s["end"]), 3),
                     "text": s["text"].replace("\n", "").rstrip("。")} for s in segments if s["text"].strip()),
                   key=lambda i: i["start"])
+    for i, after in zip(talk, talk[1:]):          # 次の発話と重なる尻は切る（同じ声が2度流れないように）
+        if after["start"] - i["start"] >= LEAST:
+            i["end"] = min(i["end"], after["start"])
     for i in talk:
         boxes = [max(f["faces"], key=lambda x: x["box"][3] - x["box"][1])["box"]
                  for f in frames if i["start"] <= f["t"] <= i["end"] and f["faces"]]
