@@ -4,7 +4,7 @@
  * - 見本: Drive の 30_AVS_作業/好みカルテ/<名前>/見本（taste_pack.json と *.mp4）。python -m backend.program_package.taste が作る
  * - 答え: 同じフォルダのシート「好みの答え」に 1 回 1 行。Claude はこのシートを読んで順位と好みカルテにする
  * どれも Business Standard の定額内（課金のある API は使わない）。
- * 正本: kitahara-6355/antigravity-video-studio の .claude/skills/taste-picker/webapp/（clasp で送る）
+ * 正本: kitahara-6355/antigravity-video-studio の .claude/skills/taste-picker/webapp/（main に入れると GitHub の自動実行が送る）
  */
 var PACK = 'taste_pack.json';
 var SHEET_NAME = '好みの答え';

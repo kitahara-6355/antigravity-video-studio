@@ -13,6 +13,14 @@ Drive API を直接呼んでいるので、**同じ呼び方のまま**中身だ
     python -m backend.services.gws_drive selftest                     # 小さいファイルで全部の操作を試す
     python -m backend.services.gws_drive selftest --big-mb 500        # 大きいファイルの速さも測る
 
+その場の用事（curl や Python で Drive API を直接呼ぶ代わり。いつでも CLI を通る）:
+
+    python -m backend.services.gws_drive ls <フォルダid> [--since 2026-12-30T00:00:00Z] [--type video/]
+    python -m backend.services.gws_drive get <id> <保存先>
+    python -m backend.services.gws_drive put <ファイル> --to <フォルダid> [--name 名前] [--labels "A-T12 B-C02"]
+    python -m backend.services.gws_drive labels <id>                  # 付いているラベルを見る
+    python -m backend.services.gws_drive mark <id> "A-T12 B-C02"      # 夜の処理に渡すラベルの値を付ける
+
 ## 権限の分け方
 
 許可は1回で3つ（読むだけ・アプリの物だけ・全体）もらい、使うときに**1つに絞った**短命の鍵を取る。
@@ -38,6 +46,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import mimetypes
 import os
 import re
 import shutil
@@ -68,6 +77,7 @@ AI_TOKEN_JSON_ENV = "AVS_GWS_AI_TOKEN_JSON"
 TOKEN_URL = "https://oauth2.googleapis.com/token"
 FOLDER_MIME = "application/vnd.google-apps.folder"
 MD5_MARK = "avs_md5"
+LABELS_MARK = "avs_labels"    # 夜の処理（gws-apps の NightLabel.js）が読んで、本物のラベルを付ける
 LEDGER_FOLDER = "10gP0aulIbJQjwB_rJ2ABfPWnulFJfyiy"   # 経営管理/30_台帳と設定（Apps Script だけが書く）
 FINGERPRINTS = "動画の指紋の控え.json"
 TIMEOUT = 120                 # 名前や一覧の操作（秒）
@@ -253,7 +263,7 @@ def to_rest(f: Mapping[str, Any]) -> dict[str, Any]:
         out["parents"] = [f["parentId"]]
     if f.get("fileSize") is not None:
         out["size"] = str(f["fileSize"])
-    for src, dest in (("modifiedTime", "modifiedTime"), ("viewUrl", "webViewLink")):
+    for src, dest in (("createdTime", "createdTime"), ("modifiedTime", "modifiedTime"), ("viewUrl", "webViewLink")):
         if f.get(src):
             out[dest] = f[src]
     props = {p.get("name"): p.get("value", "") for p in f.get("appProperties") or []}
@@ -497,6 +507,20 @@ class CliDrive:
     def listLabels(self, *, fileId: str, **_: Any) -> _Request:
         return _Request(lambda: labels_to_rest(self._metadata(fileId)))
 
+    def label_names(self, file_id: str) -> list[tuple[str, str, str]]:
+        """付いているラベルを（ラベル、項目、値）の名前で返す。"""
+        return [(str(label.get("title")), str(x.get("title")), "・".join(str(v.get("title")) for v in x["selectionValues"]))
+                for label in self._metadata(file_id).get("labels") or []
+                for x in label.get("fields") or [] if x.get("selectionValues")]
+
+    def mark_labels(self, file_id: str, codes: str) -> None:
+        """付けたいラベルの値を印にする。本物のラベルは、夜の処理が空の項目だけに付ける。"""
+        self._guard()
+        codes = label_codes(codes)
+        got = self._cli("update_file", {
+            "fileId": file_id, "upsertAppProperties": _prop(LABELS_MARK, codes, public=True)}, write=True)
+        self._keep(got)
+
     def download_to(self, file_id: str, dest: Path) -> None:
         self._cli("download_file_content", {"fileId": file_id, "destinationPath": dest},
                   timeout=TRANSFER_TIMEOUT, parse=False)
@@ -571,6 +595,38 @@ class CliDrive:
             self._keep(self._metadata(file_id))
         self._touched[file_id].update(md5Checksum=md5, size=str(size))
         return dict(self._touched[file_id])
+
+
+def label_codes(text: str) -> str:
+    """定義ID（分類定義書の「A-T12」の形）だけを並べる。違う形が混じっていたら止める。"""
+    codes = text.split()
+    wrong = [c for c in codes if not re.fullmatch(r"[ABC]-[A-Z]\d{2}", c)]
+    if wrong or not codes:
+        raise GwsCliError(f"ラベルの値は「A-T12 B-C02」の形で書きます: {' '.join(wrong) or '空です'}")
+    return " ".join(codes)
+
+
+def put_file(drive: CliDrive, path: Path, folder: str, *, name: str | None = None,
+             labels: str | None = None) -> dict[str, Any]:
+    """1つ置く。同じ名前が1つあれば中身を差し替え（版の履歴に残る）、2つ以上あれば選ばずに止まる。"""
+    from googleapiclient.http import MediaFileUpload
+
+    name = name or path.name
+    codes = label_codes(labels) if labels else None   # 送る前に形を確かめる
+    media = MediaFileUpload(str(path), mimetype=mimetypes.guess_type(name)[0] or "application/octet-stream")
+    quoted = f"name = '{_quote(name)}' and '{_quote(folder)}' in parents and trashed = false"
+    same = drive.files().list(q=quoted).execute()["files"]
+    if len(same) > 1:
+        raise GwsCliError(f"「{name}」がこのフォルダに {len(same)} つあります。どれを直すか決められません")
+    if same:
+        got = drive.files().update(fileId=same[0]["id"], media_body=media).execute()
+    else:
+        got = drive.files().create(body={"name": name, "parents": [folder]}, media_body=media).execute()
+    if got.get("md5Checksum") != _md5(path):
+        raise GwsCliError(f"「{name}」（{got['id']}）: 送った物と Drive の物が違います")
+    if codes:
+        drive.mark_labels(got["id"], codes)
+    return {**got, "replaced": bool(same)}
 
 
 def build_drive(scopes: Sequence[str], *, read_back: bool = True) -> CliDrive:
@@ -661,8 +717,50 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("status", help="用意が足りているか（外に出ない）")
     t = sub.add_parser("selftest", help="試しのフォルダで全部の操作を試す")
     t.add_argument("--big-mb", type=int, default=0, help="この大きさのファイルの速さも測る")
+    c = sub.add_parser("ls", help="フォルダの中（1つ下だけ）を古い順に出す")
+    c.add_argument("folder")
+    c.add_argument("--since", default="", help="この日時より後に置かれた物だけ（例 2026-12-30T00:00:00Z）")
+    c.add_argument("--type", default="", help="種類の頭（例 video/ image/）")
+    c = sub.add_parser("get", help="1つ取り込む")
+    c.add_argument("id")
+    c.add_argument("dest", type=Path)
+    c = sub.add_parser("put", help="1つ置く。同じ名前があれば中身の差し替え")
+    c.add_argument("file", type=Path)
+    c.add_argument("--to", required=True, help="フォルダの id")
+    c.add_argument("--name")
+    c.add_argument("--labels", help="付けたいラベルの値（例 \"A-T12 B-C02\"）。夜の処理が付ける")
+    c = sub.add_parser("labels", help="付いているラベルを見る")
+    c.add_argument("id")
+    c = sub.add_parser("mark", help="付けたいラベルの値を印にする。夜の処理が付ける")
+    c.add_argument("id")
+    c.add_argument("codes")
     args = p.parse_args(argv)
     try:
+        if args.command in ("ls", "get", "labels"):
+            drive = build_drive(DRIVE_READONLY_SCOPES)
+            if args.command == "get":
+                drive.download_to(args.id, args.dest)
+                print(args.dest)
+            elif args.command == "labels":
+                for row in drive.label_names(args.id) or [("ラベルなし",)]:
+                    print("\t".join(row))
+            else:
+                since = _when(args.since) if args.since else 0.0
+                if since == float("inf"):
+                    raise GwsCliError(f"--since の日時が読めません: {args.since}")
+                found = drive.files().list(q=f"'{_quote(args.folder)}' in parents and trashed = false").execute()["files"]
+                for f in sorted(found, key=lambda f: str(f.get("createdTime"))):
+                    if _when(f.get("createdTime")) > since and str(f["mimeType"]).startswith(args.type):
+                        print("\t".join((f["id"], str(f.get("createdTime")), f.get("size", "-"), f["mimeType"], f["name"])))
+            return 0
+        if args.command == "put":
+            got = put_file(build_drive(DRIVE_SCOPES), args.file, args.to, name=args.name, labels=args.labels)
+            print(f"{'差し替え' if got['replaced'] else '新しく'}: {got['id']}\t{got['name']}\t{got.get('webViewLink', '')}")
+            return 0
+        if args.command == "mark":
+            build_drive(DRIVE_SCOPES).mark_labels(args.id, args.codes)
+            print(f"印を付けました: {label_codes(args.codes)}")
+            return 0
         if args.command == "status":
             lacking = status()
             for line in lacking:

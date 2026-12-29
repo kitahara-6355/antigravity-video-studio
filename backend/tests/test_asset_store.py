@@ -1069,3 +1069,54 @@ def test_a_login_with_an_unchecked_item_is_refused(tmp_path):
     with pytest.raises(google_oauth.GoogleAuthError, match="チェックが外れた"):
         gws_login.finish(f"{gws_login.REDIRECT}?state={state}&code=c", "cid", "cs", pending=pending,
                          post=lambda *_: (200, {"refresh_token": "RT", "scope": READONLY}))
+
+
+def _wire(monkeypatch, gws):
+    scopes = []
+
+    def build(asked, **_):
+        scopes.append(tuple(asked))
+        return _cli_drive(gws, read_only=tuple(asked) == (READONLY,))
+    monkeypatch.setattr(gws_drive, "build_drive", build)
+    return scopes
+
+
+def test_one_file_can_be_put_marked_listed_and_fetched_by_command(gws, tmp_path, monkeypatch, capsys):
+    """直接の API を書かずに、1つ置く・ラベルの値を渡す・一覧・取り込みができる。"""
+    scopes = _wire(monkeypatch, gws)
+    src = tmp_path / "a.txt"
+    src.write_text("1", encoding="utf-8")
+    put = ["put", str(src), "--to", "F", "--name", "お礼's.txt", "--labels", "A-T12  B-C02"]
+    assert gws_drive.main(put) == 0
+    src.write_text("22", encoding="utf-8")
+    assert gws_drive.main(put) == 0   # 同じ名前は、2つ目を作らず中身の差し替え
+    assert "差し替え" in capsys.readouterr().out
+    (fid, f), = gws.files.items()
+    assert {"name": "avs_labels", "value": "A-T12 B-C02", "isPublic": True} in f["appProperties"]
+
+    f.update(createdTime="2026-12-30T00:00:00Z", labels=[{"title": "A 分類", "fields": [
+        {"title": "種類", "selectionValues": [{"title": "企画書"}]}]}])
+    gws.index = gws.files
+    assert gws_drive.main(["ls", "F", "--since", "2026-12-29T00:00:00Z", "--type", "text/"]) == 0
+    assert "お礼's.txt" in capsys.readouterr().out
+    assert gws_drive.main(["ls", "F", "--since", "2026-12-30T00:00:00Z"]) == 0
+    assert capsys.readouterr().out == ""
+    assert gws_drive.main(["labels", fid]) == 0
+    assert capsys.readouterr().out == "A 分類\t種類\t企画書\n"
+    assert gws_drive.main(["get", fid, str(tmp_path / "back")]) == 0
+    assert (tmp_path / "back").read_text(encoding="utf-8") == "22"
+    assert scopes == [(FULL,)] * 2 + [(READONLY,)] * 4   # 読む命令は書けない鍵で動く
+
+
+def test_put_stops_before_sending_when_unsure(gws, tmp_path, monkeypatch, capsys):
+    _wire(monkeypatch, gws)
+    src = tmp_path / "a.txt"
+    src.write_text("1", encoding="utf-8")
+    assert gws_drive.main(["put", str(src), "--to", "F", "--labels", "企画書"]) == 1   # 値の形が違う
+    assert not gws.files
+    for i in range(2):
+        gws.files[f"x{i}"] = {"id": f"x{i}", "title": "a.txt", "mimeType": "text/plain", "trashed": False,
+                              "parentId": "F", "fileSize": "1"}
+    gws.index = gws.files
+    assert gws_drive.main(["put", str(src), "--to", "F"]) == 1   # 同じ名前が2つ
+    assert "2 つあります" in capsys.readouterr().err and len(gws.files) == 2

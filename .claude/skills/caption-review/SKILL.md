@@ -116,7 +116,7 @@ python -m backend.soul.voice_ledger summary --root /mnt/project-files/soul/voice
 ```
 
 - 記録は `<root>/<お客様>/<人>.jsonl`。形B（お客様の Workspace に入れる）を見すえ、最初から分けて持つ
-- `Code.js` を直したら、手順 3b の 2 で同じ URL に出す（クラウドから `gas_deploy`。予備は PC の clasp かブラウザのエディタ）
+- `Code.js` を直したら、main に入れると同じ URL に出る（手順 3b の 2）
 
 ## 美麗さんが選ぶ画面（サムネ・曲・直したい場面・2026-12-16 上野さんの回から）
 
@@ -238,12 +238,14 @@ PYTHONPATH=./backend python -m backend.subtitle_engine.review_sheet export <プ�
    ```
    `40_完成/<回>/_確認用_<版>_小分け` に `seg_*.ts`（約6秒・240KB ずつ）と `review_pack.json` が入る。
    前の版の控えを使い回すときは、版の間のずれを音で測って `--offset` に入れる（久木田回 v62→v67 は +33.674 秒）
-2. 画面を送る（画面を直したとき。クラウドから送るのが本線・CLAUDE.md 第7条と決定0012）
+2. 画面を送る（画面を直したとき）。**main に入れるだけ。** gws-apps の自動実行が毎朝 5:43 に見て、変わっていれば送る。
+   急ぐときは gws-apps の Actions「deploy」を「見るだけ」を外して動かす。
+   2027-01-31 までは、クラウドから直接送ることもできる（2/1 からは Claude の作業では止まる）
    ```
    python -m backend.gas_deploy push caption-review     # build.sh を流してから Code・Index・Pick を送る（台帳 backend/config/gas_projects.json）
    python -m backend.gas_deploy deploy caption-review   # 同じ URL のまま新しい版にする
    ```
-   鍵（`AVS_SCRIPT_TOKEN_JSON`）が無いところでは、次のどちらかを予備に使う。
+   どちらも使えないときは、人が次のどちらかで送る（予備）。
    - PC の clasp（予備）: `bash .claude/skills/caption-review/webapp/build.sh` → `webapp/` で `clasp push` → `clasp update-deployment <deploymentId>`
    - ブラウザだけ（info@ でスクリプトのエディタを開く）: Code・Index・Pick の中身を GitHub の main の
      `webapp/Code.js`・`caption_review.html`・`pick.html` に置き換えて保存し、「デプロイを管理」で新バージョンにする（2026-12-16 に北原さんが会社の PC で実施）
