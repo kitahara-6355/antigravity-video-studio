@@ -383,8 +383,11 @@ def test_package_は門を通った版から公開用の一式と投稿の表を
     from PIL import Image
     Image.new("RGB", (1280, 720)).save(f / "サムネ.png")
     (f / "out" / kai.ED_GUIDE).write_bytes(b"png")
-    got = kai.package(f, "v1", datetime(2099, 2, 20, 20, 0, tzinfo=timezone(timedelta(hours=9))))
     pub = f / "公開用"
+    pub.mkdir()
+    (pub / "02_S1_前の順番.mp4").write_bytes(b"x")
+    got = kai.package(f, "v1", datetime(2099, 2, 20, 20, 0, tzinfo=timezone(timedelta(hours=9))))
+    assert not (pub / "02_S1_前の順番.mp4").exists() and (pub / "前の版" / "02_S1_前の順番.mp4").is_file()
     assert (pub / kai.ED_GUIDE).is_file() and f"終了画面の置き方の見本 {kai.ED_GUIDE}" in got["steps"]
     assert (pub / "20270110_山田太郎_v1_投稿用.mp4").is_file() and (pub / "S1.mp4").is_file()
     assert (pub / "本編_貼り付け用_20270110_山田太郎.txt").is_file() and (pub / "サムネ.png").is_file()

@@ -209,11 +209,15 @@ def judge_publish(folder: Path) -> tuple[str, str, list[str]]:
 
 
 def judge_upload(folder: Path) -> tuple[str, str, list[str]]:
+    try:
+        from backend import youtube_publish as yp
+    except ImportError:  # pragma: no cover - backend/ を直接 sys.path に載せている経路向け
+        import youtube_publish as yp  # type: ignore[no-redef]
     plan = _read_json(folder / PLAN_NAME)
     files = [str(i.get("file")) for i in plan.get("items", [])] if isinstance(plan, dict) else []
     log = _read_json(folder / UPLOAD_LOG_NAME)
     log = log if isinstance(log, dict) else {}
-    done = [f for f in files if (log.get(f) or {}).get("video_id")]
+    done = [f for f in files if (yp.uploaded(log, f) or {}).get("video_id")]
     ev = [UPLOAD_LOG_NAME] if log else []
     if files and len(done) == len(files):
         return DONE, f"{len(files)} 本を予約しました", ev
@@ -344,7 +348,7 @@ def build_publish_plan(folder: str | Path, *, main_at: datetime, deadline: date,
         "plan_id": plan_id(rows),
         "made_at": _now(),
         "items": rows,
-        "errors": yp.validate(items, folder, now=now),
+        "errors": yp.validate(items, folder, now=now, log=yp.load_log(folder)),
         "markdown": yp.render_plan(items, yp.load_log(folder)),
         "manual_steps": {"main": list(yp.MANUAL_MAIN), "short": list(yp.MANUAL_SHORT)},
         "note": "北原さんが運用の画面で OK を押すと publish_ok.json に残ります。上げるのは youtube_publish run --yes",

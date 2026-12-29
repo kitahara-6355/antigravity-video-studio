@@ -154,12 +154,28 @@ def karte_lines(rep: dict, who: str, when: str) -> list[dict]:
     return lines
 
 
-def save_learned(path: str | Path, side: str, person: str, learned: dict, pack_name: str) -> Path:
+def prior_of(path: str | Path, side: str, pack_name: str) -> dict | None:
+    """この見本から学ぶ前の重み。同じ見本を学び直すときは、前に学んだ分を入れない（答えを二重に数えない）。"""
+    p = Path(path)
+    had = (json.loads(p.read_text(encoding="utf-8")).get(side) or {}) if p.exists() else {}
+    if not had or not pack_name or pack_name not in [*(had.get("packs") or []), had.get("from")]:
+        return had.get("weights")
+    if had.get("from") == pack_name and "before" in had:
+        return had["before"]
+    raise ThumbPickError(f"「{pack_name}」の答えは、もう学んだ重みに入っています（二重に数えないため止めます）。"
+                         f"学び直すなら {p.name} の {side} を消して、最初の見本から順に learn を流してください")
+
+
+def save_learned(path: str | Path, side: str, person: str, learned: dict, pack_name: str,
+                 before: dict | None = None) -> Path:
+    """before: この見本から学ぶ前の重み（prior_of）。同じ見本を学び直すときに、ここからやり直す。"""
     p = Path(path)
     data = json.loads(p.read_text(encoding="utf-8")) if p.exists() else {
         "_doc": "サムネの顔えらび（二択）で学んだ点の重み。vision thumbs --learned で使う。人の側（left/right）ごと"}
+    packs = [x for x in (data.get(side) or {}).get("packs") or [(data.get(side) or {}).get("from")] if x]
     data[side] = {"person": person, "weights": learned["weights"], "answers": learned["answers"],
-                  "from": pack_name, "at": datetime.now(ZoneInfo("Asia/Tokyo")).strftime("%Y-%m-%d")}
+                  "from": pack_name, "before": before, "packs": list(dict.fromkeys([*packs, pack_name])),
+                  "at": datetime.now(ZoneInfo("Asia/Tokyo")).strftime("%Y-%m-%d")}
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(json.dumps(data, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     return p
@@ -193,13 +209,11 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"{it['id']} {it['title']} 点 {it['score']}{'（ためし）' if it['trial'] else ''} {it['features']}")
             return 0
         pack = json.loads(Path(a.pack).read_text(encoding="utf-8"))
-        prior = None
-        if a.learned and Path(a.learned).exists():
-            prior = (json.loads(Path(a.learned).read_text(encoding="utf-8")).get(pack["side"]) or {}).get("weights")
+        prior = prior_of(a.learned, pack["side"], pack.get("name", "")) if a.learned else None
         rep = report(pack, taste.read_answers(a.answers), prior)
         print(json.dumps(rep, ensure_ascii=False, indent=1))
         if a.learned:
-            save_learned(a.learned, pack["side"], pack["person"], rep["learned"], pack.get("name", ""))
+            save_learned(a.learned, pack["side"], pack["person"], rep["learned"], pack.get("name", ""), prior)
         if a.karte:
             when = datetime.now(ZoneInfo("Asia/Tokyo")).strftime("%Y-%m-%d")
             path = taste.add_to_karte(a.karte, karte_lines(rep, f"{a.karte}さん", when))

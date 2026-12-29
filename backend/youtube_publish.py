@@ -125,6 +125,7 @@ def parse_main_paste(text: str) -> tuple[str, str, list[str]]:
     return title, description, tags
 
 
+_ORDER_NO = re.compile(r"^\d{2}_(?=[^_]+_.*\.mp4$)")  # ショートの頭の番号（shorts_kit の NN_<key>_<名前>.mp4）
 _SHORT_HEAD = re.compile(r"^■\s*\d+\s+(\S+\.mp4)\s*$", re.M)
 
 
@@ -229,12 +230,29 @@ def validate(items: Sequence[Item], folder: Path, *, now: datetime | None = None
                 errors.append(f"{name}: {label}に < か > があります（YouTube が受け付けない）")
         if len(",".join(it.tags)) > TAGS_MAX_CHARS:
             errors.append(f"{name}: タグが {TAGS_MAX_CHARS} 字を越えています")
-        done = log.get(it.file, {}).get("video_id")
+        done = uploaded(log, it.file).get("video_id")
         if not done and datetime.fromisoformat(it.publish_at) <= now:
             errors.append(f"{name}: 公開日時 {it.publish_at} が過去です")
+        if not done and it.kind == "short":
+            errors += [f"{name}: {e}" for e in _clashes(it, log)]
         if it.thumbnail and not (folder / it.thumbnail).exists():
             errors.append(f"{name}: サムネ {it.thumbnail} がありません")
     return errors
+
+
+def _clashes(it: Item, log: Mapping[str, Any]) -> list[str]:
+    """まだ上げていないショートが、上げ済みのショートとぶつかる所（同じショートの作り直し・同じ公開日時）。"""
+    out = []
+    key = _ORDER_NO.sub("", it.file).split("_")[0]
+    for f, e in log.items():
+        if not e.get("video_id") or f == _ORDER_NO.sub("", f):
+            continue
+        if _ORDER_NO.sub("", f).split("_")[0] == key:
+            out.append(f"{key} は {f} として上げ済みです（{e['video_id']}）。二重に出さないよう止めます。"
+                       f"入れ替えるなら、前の動画を Studio で消し、{LOG_NAME} からその行を外してください")
+        elif e.get("publish_at") and datetime.fromisoformat(e["publish_at"]) == datetime.fromisoformat(it.publish_at):
+            out.append(f"上げ済みの {f} と公開日時が同じです。順番を戻すか、上げ済みの方の日時を Studio と {LOG_NAME} で変えてください")
+    return out
 
 
 def render_plan(items: Sequence[Item], log: Mapping[str, Any] | None = None) -> str:
@@ -243,8 +261,10 @@ def render_plan(items: Sequence[Item], log: Mapping[str, Any] | None = None) -> 
     rows = ["| # | 種類 | 公開（JST） | タイトル | タグ数 | 再生リスト | サムネ | 状態 |",
             "| --- | --- | --- | --- | --- | --- | --- | --- |"]
     for i, it in enumerate(items):
-        at = datetime.fromisoformat(it.publish_at).strftime("%m/%d(%a) %H:%M")
-        done = log.get(it.file, {}).get("video_id")
+        entry = uploaded(log, it.file)
+        done = entry.get("video_id")
+        # 上げ済みの物は、順番を変えても予約した日時のまま
+        at = datetime.fromisoformat((done and entry.get("publish_at")) or it.publish_at).strftime("%m/%d(%a) %H:%M")
         rows.append(
             f"| {i} | {'本編' if it.kind == 'main' else 'ショート'} | {at} | {it.title} | {len(it.tags)} "
             f"| {it.playlist or '—'} | {it.thumbnail or '—'} | {'上げ済み ' + done if done else '未'} |"
@@ -281,6 +301,19 @@ def load_log(folder: Path) -> dict[str, Any]:
 
 def save_log(folder: Path, log: Mapping[str, Any]) -> None:
     (folder / LOG_NAME).write_text(json.dumps(log, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def uploaded(log: Mapping[str, Any], file: str) -> dict[str, Any]:
+    """この動画の上げた記録（無ければ空）。
+
+    ショートのファイル名の頭の番号は投稿の順番なので、番号だけが違う物は同じ動画とみなす
+    （順番を変えて作り直すと番号が変わり、同じショートを二重に予約していた）。
+    """
+    if file in log:
+        return log[file]
+    bare = _ORDER_NO.sub("", file)
+    return next((e for f, e in log.items() if bare != file and f != _ORDER_NO.sub("", f)
+                 and _ORDER_NO.sub("", f) == bare), {})
 
 
 # ---------------------------------------------------------------- 実行
@@ -335,7 +368,7 @@ def execute(items: Sequence[Item], folder: Path, yt: Any, *,
         if it.kind == "short" and main_url:
             for ph in MAIN_URL_PLACEHOLDERS:
                 it.description = it.description.replace(ph, main_url)
-        entry = log.get(it.file, {})
+        entry = uploaded(log, it.file)
         if entry.get("video_id"):
             say(f"飛ばす（上げ済み）: {it.file} → {entry['video_id']}")
             if it.kind == "main":
@@ -397,11 +430,12 @@ def manual_steps(items: Sequence[Item], log: Mapping[str, Any]) -> str:
     """Studio での手作業の一覧（動画ごとのリンク付き）。"""
     lines = ["Studio での手作業（API で入らない設定）:"]
     for it in items:
-        vid = log.get(it.file, {}).get("video_id")
+        entry = uploaded(log, it.file)
+        vid = entry.get("video_id")
         if not vid:
             continue
         steps = MANUAL_MAIN if it.kind == "main" else MANUAL_SHORT
-        if log.get(it.file, {}).get("thumbnail_error"):
+        if entry.get("thumbnail_error"):
             steps = (f"サムネを Studio で入れる（{it.thumbnail}。API では断られた）",) + tuple(steps)
         lines.append(f"- {it.title}  https://studio.youtube.com/video/{vid}/edit")
         lines += [f"    - {s}" for s in steps]

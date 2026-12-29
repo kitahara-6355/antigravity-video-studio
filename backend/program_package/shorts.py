@@ -214,6 +214,26 @@ def level_gain(raw: Path, pieces: list[tuple[float, float]], start: float) -> fl
     return max(-20.0, min(20.0, TARGET_LUFS - float(vals[-1])))
 
 
+def _made_from(spec: dict, clip: dict) -> dict:
+    """動画の中身を決める指定（場面の区間・タイトル・見た目）。"""
+    return {"title": list(clip["title"]), "parts": [[x if isinstance(x, str) else round(float(x), 3) for x in p] for p in clip["parts"]],
+            "layout": layout_of(spec, clip)}
+
+
+def note_path(mp4: Path) -> Path:
+    return mp4.with_suffix(".made.json")
+
+
+def is_current(mp4: Path, spec: dict, clip: dict) -> bool | None:
+    """この mp4 は、いまの指定から書き出した物か。書き出しの控えが無ければ None（この控えを残す前の動画）。"""
+    try:
+        return json.loads(note_path(mp4).read_text(encoding="utf-8")) == _made_from(spec, clip)
+    except FileNotFoundError:
+        return None
+    except ValueError:
+        return False
+
+
 def render(spec: dict, clip: dict, raw: Path, segments: list[dict], out: Path) -> Path:
     ranges = [(float(a), float(b)) for a, b in json.loads(Path(spec["lock"]).read_text(encoding="utf-8"))["ranges"]]
     parts = [snap(p, segments) for p in clip["parts"]]
@@ -251,6 +271,7 @@ def render(spec: dict, clip: dict, raw: Path, segments: list[dict], out: Path) -
                  f"[ca]volume={gain:.2f}dB,aresample=192000,"
                  f"alimiter=limit={PEAK:.4f}:level=0:attack=5:release=80,aresample=48000[la]")
         dst = out / f"{spec['recording']}_{clip['key']}.mp4"
+        note_path(dst).unlink(missing_ok=True)   # 途中で止まった動画を、できた物と数えない
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", f"{start:.3f}", "-i", str(raw),
                         # 板のコマ数を言わないと既定の 25 になり、絵も 25 コマに落ちる
                         "-loop", "1", "-framerate", rate, "-i", str(tmp / "card.png"),
@@ -258,6 +279,7 @@ def render(spec: dict, clip: dict, raw: Path, segments: list[dict], out: Path) -
                         "-map", "[out]", "-map", "[la]", "-shortest", "-r", rate, "-c:v", "libx264", "-crf", "20",
                         "-preset", "medium", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k",
                         "-movflags", "+faststart", str(dst)], check=True)
+    note_path(dst).write_text(json.dumps(_made_from(spec, clip), ensure_ascii=False) + "\n", encoding="utf-8")
     return dst
 
 

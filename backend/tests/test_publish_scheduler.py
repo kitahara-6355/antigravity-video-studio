@@ -698,6 +698,42 @@ def test_yp_execute_uploads_once_and_logs(tmp_path):
     assert "上げ済み" in yp.render_plan(items, yp.load_log(folder))
 
 
+def test_yp_a_reordered_short_is_not_booked_twice(tmp_path):
+    """順番を変えるとファイル名の番号が変わる。同じショートを、別の物としてもう一度予約していた。"""
+    folder = _episode(tmp_path)
+    args = {"main_at": _dt(2030, 1, 5, 20, tzinfo=yp.JST), "deadline": _date(2030, 1, 19)}
+    items = yp.build_plan(folder, **args)
+    log = yp.execute(items, folder, _FakeYouTube(), media=lambda p, m: str(p), say=lambda s: None)
+    swapped = (_SHORTS_TXT.replace("01 01_S1", "02 02_S1").replace("02 02_S5", "01 01_S5"))
+    head, s1, s5 = swapped.split("■ ")
+    (folder / "投稿文.txt").write_text(f"{head}■ {s5}\n■ {s1}", encoding="utf-8")
+    for a, b in (("01_S1_鬼滅の刃.mp4", "02_S1_鬼滅の刃.mp4"), ("02_S5_揮毫_縁.mp4", "01_S5_揮毫_縁.mp4")):
+        (folder / a).rename(folder / b)
+    again = yp.build_plan(folder, **args)
+    assert [i.file for i in again[1:]] == ["01_S5_揮毫_縁.mp4", "02_S1_鬼滅の刃.mp4"]
+    assert yp.validate(again, folder, now=_dt(2029, 1, 1, tzinfo=yp.JST), log=log) == []
+    yt = _FakeYouTube()
+    yp.execute(again, folder, yt, media=lambda p, m: str(p), say=lambda s: None)
+    assert yt.calls == []
+    # 表は、上げ済みの物を予約した日時のまま出す
+    row = next(r for r in yp.render_plan(again, log).splitlines() if "鬼滅" in r and "ショート" in r)
+    assert "01/06" in row and "上げ済み" in row
+    assert yp.manual_steps(again, log).count("studio.youtube.com") == 3
+
+
+def test_yp_a_remade_or_clashing_short_stops_before_upload(tmp_path):
+    folder = _episode(tmp_path)
+    items = yp.build_plan(folder, main_at=_dt(2030, 1, 5, 20, tzinfo=yp.JST), deadline=_date(2030, 1, 19))
+    now = _dt(2029, 1, 1, tzinfo=yp.JST)
+    # 同じ S1 を別の場面で作り直した（名前が違う）
+    errors = yp.validate(items, folder, now=now, log={"01_S1_前の場面.mp4": {"video_id": "v1"}})
+    assert len(errors) == 1 and "S1 は 01_S1_前の場面.mp4 として上げ済み" in errors[0]
+    # 上げ済みの S9 と、これから上げる S5 が同じ日時になる
+    errors = yp.validate(items, folder, now=now,
+                         log={"01_S9_別.mp4": {"video_id": "v9", "publish_at": items[2].publish_at}})
+    assert len(errors) == 1 and errors[0].startswith("02_S5") and "公開日時が同じ" in errors[0]
+
+
 def test_yp_check_scope_needs_youtube_scope():
     yp.check_scope({"scopes": list(yp.YOUTUBE_SCOPES)})
     with pytest.raises(Exception):
