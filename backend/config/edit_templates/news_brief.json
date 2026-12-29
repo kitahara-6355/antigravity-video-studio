@@ -42,14 +42,14 @@
  "grade": "eq=contrast=1.04:saturation=1.0",
  "caption": {
   "font": "gothic",
-  "size": 54,
+  "size": 64,
   "fill": "#FFFFFF",
   "outline": [
    "#10233F",
    9
   ],
   "shadow": 0.4,
-  "y": 0.7,
+  "y": 0.685,
   "chars": 22,
   "strong": "none",
   "anim": "none"
