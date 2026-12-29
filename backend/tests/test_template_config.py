@@ -739,6 +739,8 @@ def test_edit_template_finished_work_rests_and_stays_in_the_frame():
     t = et.load("short_craft")
     last = [s for s in et.shots(t, _draft(), 30.0) if s.kind == "hand"][-1]
     assert last.seconds - (last.end - last.start) / last.speed == pytest.approx(t["hand"]["rest"], abs=0.05)
+    real = round((last.end - last.start) / last.speed * et.FPS)
+    assert real < last.n and f"trim=end_frame={real}," in tr.picture(t, last)       # 次の場面のコマで止めない
     quiet = et.load("quiet_craft")
     x, y, w, h = tr.frame(quiet)["pic"]                     # 黒い帯の間に収めて、頭を隠さない
     assert (x, w, 2 * y + h) == (0, 1920, 1080) and y == pytest.approx(1080 * quiet["bars"], abs=2)

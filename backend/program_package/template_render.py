@@ -183,7 +183,9 @@ def picture(t: dict, s: Shot, size: tuple[int, int] = (1920, 1080), fade: str = 
     box = frame(t)
     w, h = box["pic"][2:] if box else (W, H)
     crop, focus = cover(size, (w, h), s.focus)
-    g = [f"setpts=(PTS-STARTPTS)/{s.speed:.6f}", f"fps={FPS}", crop,
+    # 絵を止めて見せる切れは、場面の終わりのコマで止める（余分に読んだ次の場面のコマで止めない）
+    real = min(s.n, max(1, round((s.end - s.start) / s.speed * FPS)))
+    g = [f"setpts=(PTS-STARTPTS)/{s.speed:.6f}", f"fps={FPS}", *([f"trim=end_frame={real}"] if real < s.n else []), crop,
          f"tpad=stop_mode=clone:stop_duration={s.seconds + 1:.2f},trim=end_frame={s.n},setpts=PTS-STARTPTS"]
     if (z0, z1) != (1.0, 1.0):
         # 寄りは小数の位置で補間する（1画素ずつの拡大だと、ゆっくりのときに震えて見える）
