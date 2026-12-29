@@ -120,6 +120,36 @@ def measure(video: str | Path, times: dict, audio: dict) -> dict:
     return out
 
 
+MUSIC_UNDER = 15.0    # 話している間の曲は、声よりこれだけ小さい（dB。第1回・第2回とも 22〜24）
+GAP_BELOW = 20.0      # 曲を入れる前の音が、声よりこれだけ小さい所を「声の間」とする
+PART = 60.0           # 秒。この長さごとに見る（1か所だけ曲が大きいのを、全体の真ん中で隠さない）
+_FRAME = 0.02
+
+
+def music_under(before: np.ndarray, after: np.ndarray, start: float, end: float) -> list[tuple[float, float]]:
+    """曲が声の邪魔をしていないか。返り値は（区切りの頭の秒, 声と曲の差 dB）。
+
+    曲を入れる前（``before``）と後（``after``）は同じ長さの同じ映像の音。前の音で声が止まっている所を探し、後の音の
+    同じ所の大きさを曲とみなす。声の間が 0.4 秒も無い区切りは測らない。"""
+    n = int(RATE * _FRAME)
+
+    def db(x: np.ndarray) -> np.ndarray:
+        x = x[:len(x) // n * n].reshape(-1, n).astype(np.float64)
+        return 20 * np.log10(np.sqrt(np.mean(x * x, axis=1)) + 1e-6)
+
+    b, a = db(before), db(after)
+    k = min(len(b), len(a), int(end / _FRAME))
+    out = []
+    for s in range(int(start / _FRAME), k, int(PART / _FRAME)):
+        e = min(k, s + int(PART / _FRAME))
+        voice = float(np.percentile(b[s:e], 60))
+        gap = b[s:e] < voice - GAP_BELOW
+        gap &= np.roll(gap, 3) & np.roll(gap, -3)   # 声の出だしと消え際を除く
+        if gap.sum() >= 20:
+            out.append((s * _FRAME, float(np.percentile(a[s:e], 60) - np.median(a[s:e][gap]))))
+    return out
+
+
 def check(m: dict, ref: dict, tol: dict | None = None) -> list[dict]:
     """測った数を見本と照らす。1行 = {id, label, value, ref, ok}。"""
     t = {**TOLERANCE, **(ref.get("tolerance") or {}), **(tol or {})}

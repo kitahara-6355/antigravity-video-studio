@@ -246,6 +246,7 @@ def build(sidecar: dict, sheet: dict, reading: dict, answers: dict, tokens: list
     log["split"] = [k for k, v in where.items() if len(v) > 1]
     log["names"] = tidy.names(segs, people or [], titles)
     log["words"] = tidy.spelling(segs, words or [], medical=any(re.search("病院|医", t) for t in titles or []))
+    log["heads"] = tidy.heads(segs)
     log["paced"] = tidy.pace(segs)
     out_sidecar = dict(sidecar, segments=segs)
     out_sheet = review_sheet.export(out_sidecar, sheet.get("run", ""), sheet.get("label", ""), sheet.get("video", ""))

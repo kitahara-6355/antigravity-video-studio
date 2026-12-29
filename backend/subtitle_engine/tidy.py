@@ -3,6 +3,7 @@
 - 名前: 台本にある名前の1字違いと、名字の後の下の名前だけが違う物（「さん」「先生」などが続くとき）。
   ゲストの勤め先（5字以上）の1字違いと、勤め先のすぐ後ろの役職の聞き違い（「〇〇病院委員長」）も
 - 音が同じで字が違う物のうち、番組で答えが決まっている物（``spelling``）
+- 2行目の頭に落ちた、前の語に付く字（``heads``）
 - 読めない速さの字幕: 前後の字幕の余っている時間を、合わせて 0.5 秒ずつまで借りる
 - カットの後に残った、字幕の無い1秒に満たない映像: 落として、後ろの字幕の時刻を詰める
 
@@ -17,6 +18,7 @@ READ_CHARS = 16.5     # 1秒に読む字。点検の線（18）より少し余�
 SPARE_CHARS = 12.0    # 時間を貸す側に残す速さ
 SPARE_SEC = 1.0       # 時間を貸す側に残す秒
 BORROW = 0.5
+LINE = 18             # 1行の字数（S08）
 FAST_MIN = 8          # これより短い字幕は速さを問わない
 AFTER_NAME = r"(?=先生|さん|さま|様|氏|です|でした|と申)"
 
@@ -104,6 +106,32 @@ def spelling(segments: list[dict], words: list[str], medical: bool = False) -> l
         if new != s["text"]:
             said.append(f"{s['start']:.1f} 秒 {_flat(s['text'])} → {_flat(new)}")
             s["text"] = new
+    return said
+
+
+def heads(segments: list[dict]) -> list[str]:
+    """2行目の頭に落ちた「ね」「たんですけど」「しての」「ための」を、1行目へ戻す。字は変えず、改行の所だけを動かす。
+
+    直しを当てた字幕は元の改行を引きつぐので、整形の折り方（``text_formatter._pull_back``）が効かないことがある。
+    1行目に入らなければ折り直し、それでも入らなければ触らない。"""
+    from subtitle_engine import text_formatter as tf
+    said = []
+    for s in segments:
+        if s["text"].count("\n") != 1:
+            continue
+        a, b = s["text"].split("\n")
+        k = len(b) if b in ("ね", "よ") else tf._pull_back(a, b)
+        if not k:
+            continue
+        k += bool(re.match(r"ね(?![ぁ-ん])", b[k:]))     # 「近寄りが／たいね雰囲気」の「ね」
+        new = a + b[:k] + "\n" + b[k:].lstrip("　 ")
+        if tf.display_width(a + b[:k]) > LINE:
+            folded = tf._wrap_lines(tf._phrases(a + b, LINE), LINE, 2)
+            if folded is None:
+                continue
+            new = folded[0]
+        s["text"] = "\n".join(x.strip("　 ") for x in new.split("\n") if x.strip("　 "))
+        said.append(f"{s['start']:.1f} 秒 {a}／{b} → {s['text'].replace(chr(10), '／')}")
     return said
 
 
