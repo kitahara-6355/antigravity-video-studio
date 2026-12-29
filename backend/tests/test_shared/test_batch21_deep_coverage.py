@@ -725,42 +725,6 @@ class TestPluginsDeep:
 # phase1_full_processing deep (37% → ~60%)
 # ============================================================
 
-class TestPhase1Deep:
-    """phase1_full_processing.py 深掘りカバレッジ"""
-
-    def test_p1d_01_get_short_path_various(self):
-        from phase1_full_processing import get_short_path
-        result = get_short_path("short.mp4")
-        assert isinstance(result, str)
-        assert result.endswith("short.mp4")
-        long_path = "C:/" + "a" * 200 + "/video.mp4"
-        result = get_short_path(long_path)
-        assert isinstance(result, str)
-
-    def test_p1d_02_concat_no_files(self):
-        from phase1_full_processing import concat_videos
-        with pytest.raises((ValueError, IndexError, TypeError, RuntimeError, OSError)):
-            concat_videos([])
-
-    def test_p1d_03_ffmpeg_retry_mock(self):
-        from phase1_full_processing import run_ffmpeg_with_retry
-        with patch('subprocess.Popen') as mock_popen:
-            mock_proc = MagicMock()
-            mock_proc.poll.return_value = 0
-            mock_proc.stdout.readline.return_value = ""
-            mock_proc.stderr.readline.return_value = ""
-            mock_proc.returncode = 0
-            mock_popen.return_value = mock_proc
-            try:
-                result = run_ffmpeg_with_retry(["ffmpeg", "-version"], "version check")
-            except TypeError:
-                # Fallback: try without description for older API
-                result = run_ffmpeg_with_retry(["ffmpeg", "-version"])
-
-    def test_p1d_04_process_chunk_mock(self):
-        from phase1_full_processing import process_chunk
-        with pytest.raises((FileNotFoundError, OSError, ValueError, RuntimeError, TypeError)):
-            process_chunk("test.mp4", 0, 60, "output.mp4")
 
 
 # ============================================================

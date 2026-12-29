@@ -221,15 +221,6 @@
    "fingerprint": []
   },
   {
-   "id": "backend/agents/orchestration/daemon_manager.py::DaemonManager._setup_signal_handlers",
-   "file": "backend/agents/orchestration/daemon_manager.py",
-   "symbol": "DaemonManager._setup_signal_handlers",
-   "category": "チャンネル統計",
-   "status": "out_of_scope",
-   "reason": "デーモン制御のみ ／ 掃引の所見: unreachable（本番参照なし）",
-   "fingerprint": []
-  },
-  {
    "id": "backend/agents/orchestration/evolution_roadmap_validator.py::RoadmapValidator._evaluate_stage1",
    "file": "backend/agents/orchestration/evolution_roadmap_validator.py",
    "symbol": "RoadmapValidator._evaluate_stage1",
@@ -431,15 +422,6 @@
    "category": "品質スコア",
    "status": "out_of_scope",
    "reason": "開発進捗の記録。4カテゴリ外",
-   "fingerprint": []
-  },
-  {
-   "id": "backend/agents/orchestration/mark_tasks_p27_batch_d0e373.py::main",
-   "file": "backend/agents/orchestration/mark_tasks_p27_batch_d0e373.py",
-   "symbol": "main",
-   "category": "retention",
-   "status": "out_of_scope",
-   "reason": "開発ツール（スクラッチ）",
    "fingerprint": []
   },
   {
@@ -706,15 +688,6 @@
    ]
   },
   {
-   "id": "backend/agents/task_contract.py::TaskContractManager.get_pipeline_contracts",
-   "file": "backend/agents/task_contract.py",
-   "symbol": "TaskContractManager.get_pipeline_contracts",
-   "category": "品質スコア",
-   "status": "out_of_scope",
-   "reason": "設計上の閾値宣言（brief の報告除外条件）",
-   "fingerprint": []
-  },
-  {
    "id": "backend/agents/tick_loop.py::TickLoop._action_pipeline_knowledge",
    "file": "backend/agents/tick_loop.py",
    "symbol": "TickLoop._action_pipeline_knowledge",
@@ -869,15 +842,6 @@
    "category": "品質スコア",
    "status": "out_of_scope",
    "reason": "掃引済みファイルだが、この関数は4カテゴリの数字・判定を作らないと判断された（同ファイルの所見 4 件のいずれもこの関数の範囲に無い）",
-   "fingerprint": []
-  },
-  {
-   "id": "backend/auto_full_build.py::main",
-   "file": "backend/auto_full_build.py",
-   "symbol": "main",
-   "category": "品質スコア",
-   "status": "out_of_scope",
-   "reason": "本番から到達しない CLI スクリプト（`if __name__ == \"__main__\"`）。本番 import は0件（grep は technical_debt_index.json / design_stock.json / tests のみ）",
    "fingerprint": []
   },
   {
@@ -1157,17 +1121,6 @@
    "marks": []
   },
   {
-   "id": "backend/check_pipeline_status.py::_print_result",
-   "file": "backend/check_pipeline_status.py",
-   "symbol": "_print_result",
-   "category": "品質スコア",
-   "status": "out_of_scope",
-   "reason": "本番から到達しない CLI スクリプト（__main__ 実行と tests のみ）。routers/health.py の _check_pipeline_status は同名の別関数",
-   "fingerprint": [
-    "default:quality_score"
-   ]
-  },
-  {
    "id": "backend/cleanup_manager.py::CleanupManager.__init__",
    "file": "backend/cleanup_manager.py",
    "symbol": "CleanupManager.__init__",
@@ -1201,15 +1154,6 @@
    "category": "retention",
    "status": "out_of_scope",
    "reason": "語の一致だけ。4カテゴリ外",
-   "fingerprint": []
-  },
-  {
-   "id": "backend/comprehensive_preview.py::validate_preview_image",
-   "file": "backend/comprehensive_preview.py",
-   "symbol": "validate_preview_image",
-   "category": "チャンネル統計",
-   "status": "out_of_scope",
-   "reason": "画像の物理検証。品質スコアではない",
    "fingerprint": []
   },
   {
@@ -1544,24 +1488,6 @@
    "category": "品質スコア",
    "status": "out_of_scope",
    "reason": "掃引済みファイルだが、この関数は4カテゴリの数字・判定を作らないと判断された（同ファイルの所見 2 件のいずれもこの関数の範囲に無い）",
-   "fingerprint": []
-  },
-  {
-   "id": "backend/harness_audit_runner.py::HarnessAuditRunner._generate_reports",
-   "file": "backend/harness_audit_runner.py",
-   "symbol": "HarnessAuditRunner._generate_reports",
-   "category": "品質スコア",
-   "status": "out_of_scope",
-   "reason": "本番から到達しない CLI 出力。かつ開発プロセス監査",
-   "fingerprint": []
-  },
-  {
-   "id": "backend/harness_audit_runner.py::HarnessAuditRunner.run",
-   "file": "backend/harness_audit_runner.py",
-   "symbol": "HarnessAuditRunner.run",
-   "category": "品質スコア",
-   "status": "out_of_scope",
-   "reason": "掃引済みファイルだが、この関数は4カテゴリの数字・判定を作らないと判断された（同ファイルの所見 4 件のいずれもこの関数の範囲に無い）",
    "fingerprint": []
   },
   {
@@ -2061,19 +1987,6 @@
     "getattr_default",
     "getattr_default",
     "or_default"
-   ]
-  },
-  {
-   "id": "backend/report_generator.py::_build_quality_section",
-   "file": "backend/report_generator.py",
-   "symbol": "_build_quality_section",
-   "category": "品質スコア",
-   "status": "out_of_scope",
-   "reason": "本番から到達しない（generate_durability_report の import は backend/tests/ の2ファイルのみ。main.py・routers から参照なし）",
-   "fingerprint": [
-    "default:passed",
-    "default:passed",
-    "default:score"
    ]
   },
   {
@@ -3414,15 +3327,6 @@
    "fingerprint": []
   },
   {
-   "id": "backend/run_self_improvement_loop.py::main",
-   "file": "backend/run_self_improvement_loop.py",
-   "symbol": "main",
-   "category": "品質スコア",
-   "status": "out_of_scope",
-   "reason": "`__main__` の CLI。本番（backend/main.py / backend/routers/）からの参照は 0 件（grep 実測）。self_improvement_engine 側も同じ理由で掃引時に対象外判定",
-   "fingerprint": []
-  },
-  {
    "id": "backend/scratch/complete_batch_eeebc1.py::main",
    "file": "backend/scratch/complete_batch_eeebc1.py",
    "symbol": "main",
@@ -3441,42 +3345,6 @@
    "status": "out_of_scope",
    "reason": "UX検証ストーリー JSON を生成する開発ツール。文字列定義のみで測定値を作らない。",
    "fingerprint": []
-  },
-  {
-   "id": "backend/self_improvement_engine.py::SelfImprovementEngine.analyze_weaknesses",
-   "file": "backend/self_improvement_engine.py",
-   "symbol": "SelfImprovementEngine.analyze_weaknesses",
-   "category": "品質スコア",
-   "status": "out_of_scope",
-   "reason": "悲観側に倒れ、未測定カテゴリは None。かつ本番から到達しない",
-   "fingerprint": [
-    "default:final_score",
-    "except_returns",
-    "except_returns"
-   ]
-  },
-  {
-   "id": "backend/self_improvement_engine.py::SelfImprovementEngine.auto_inspect",
-   "file": "backend/self_improvement_engine.py",
-   "symbol": "SelfImprovementEngine.auto_inspect",
-   "category": "品質スコア",
-   "status": "out_of_scope",
-   "reason": "数字も判定も生まれない（空リスト）。かつ本番（main.py / routers/）から到達しない",
-   "fingerprint": [
-    "except_returns",
-    "getattr_default"
-   ]
-  },
-  {
-   "id": "backend/self_improvement_engine.py::SelfImprovementEngine.save_results",
-   "file": "backend/self_improvement_engine.py",
-   "symbol": "SelfImprovementEngine.save_results",
-   "category": "品質スコア",
-   "status": "out_of_scope",
-   "reason": "L473 `analysis.get(\"passed\", False)` の既定は **False（不合格側）**。対象はリポジトリ自身の自己評価レポートで、動画の品質ではない（開発プロセス指標・limits #11）。",
-   "fingerprint": [
-    "default:passed"
-   ]
   },
   {
    "id": "backend/self_review_engine.py::SelfReviewEngine.__init__",
@@ -4681,44 +4549,6 @@
    ]
   },
   {
-   "id": "backend/verified_preview_generator.py::validate_preview_image",
-   "file": "backend/verified_preview_generator.py",
-   "symbol": "validate_preview_image",
-   "category": "チャンネル統計",
-   "status": "out_of_scope",
-   "reason": "画像の解像度・サイズ検証であり4カテゴリの数字ではない",
-   "fingerprint": []
-  },
-  {
-   "id": "backend/verify_council_v2.py::main",
-   "file": "backend/verify_council_v2.py",
-   "symbol": "main",
-   "category": "retention",
-   "status": "out_of_scope",
-   "reason": "localhost を叩く開発用 CLI。__main__ のみ、本番から到達しない",
-   "fingerprint": []
-  },
-  {
-   "id": "backend/verify_quality_gate.py::test_quality_gate",
-   "file": "backend/verify_quality_gate.py",
-   "symbol": "test_quality_gate",
-   "category": "品質スコア",
-   "status": "out_of_scope",
-   "reason": "localhost を叩く開発用スクリプト。本番から到達しない",
-   "fingerprint": []
-  },
-  {
-   "id": "backend/verify_thumbnail_gen.py::test_thumbnail_generation",
-   "file": "backend/verify_thumbnail_gen.py",
-   "symbol": "test_thumbnail_generation",
-   "category": "チャンネル統計",
-   "status": "out_of_scope",
-   "reason": "localhost を叩く開発用スクリプト。本番から到達しない（参照は orchestration のタスク台帳の文字列のみ）",
-   "fingerprint": [
-    "const_assign:url"
-   ]
-  },
-  {
    "id": "backend/video_pipeline/nhk_subtitle_scorer.py::AxisResult.ratio",
    "file": "backend/video_pipeline/nhk_subtitle_scorer.py",
    "symbol": "AxisResult.ratio",
@@ -5233,15 +5063,6 @@
    "fingerprint": [
     "const_return"
    ]
-  },
-  {
-   "id": "backend/whisper_transcriber.py::WhisperTranscriber.__init__",
-   "file": "backend/whisper_transcriber.py",
-   "symbol": "WhisperTranscriber.__init__",
-   "category": "チャンネル統計",
-   "status": "out_of_scope",
-   "reason": "文字起こしであり4カテゴリの数字ではない（limits 2）",
-   "fingerprint": []
   },
   {
    "id": "backend/revenue/approval_gate.py::trace",

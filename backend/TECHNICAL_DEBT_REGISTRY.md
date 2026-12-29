@@ -1,7 +1,7 @@
 # Technical Debt Registry — Antigravity Pipeline
 
-> **最終更新**: 2026-08-16 12:39
-> **総エントリ数**: 1463 (open: 472 / fixed: 841)
+> **最終更新**: 2026-12-29 12:17
+> **総エントリ数**: 1463 (open: 346 / fixed: 967)
 > **管理方式**: JSON+Markdown二重管理（VF同型）。手動編集禁止。API経由で更新。
 > **更新ルール**: 新規 `except Exception` 追加時は `register_debt()` API経由で登録必須
 
@@ -13,9 +13,9 @@
 |:---|:---|:---:|:---:|:---:|:---:|
 | CRITICAL_ROUTER | Router層 HTTPException捕捉バグ | 244 | 0 | 218 | 26 |
 | CRITICAL_PHASE4 | Phase 4直接干渉 | 37 | 0 | 35 | 2 |
-| IMPORTANT_SERVICE | Service/Engine層 | 388 | 156 | 200 | 32 |
-| MINOR_INFRA | インフラ層（ログ出力あり） | 640 | 257 | 333 | 50 |
-| ACCEPTED_SAFETY | 正当な安全ネット（修正不要） | 154 | 59 | 55 | 40 |
+| IMPORTANT_SERVICE | Service/Engine層 | 388 | 95 | 261 | 32 |
+| MINOR_INFRA | インフラ層（ログ出力あり） | 640 | 212 | 378 | 50 |
+| ACCEPTED_SAFETY | 正当な安全ネット（修正不要） | 154 | 39 | 75 | 40 |
 
 ---
 
@@ -314,7 +314,7 @@
 
 ---
 
-## IMPORTANT_SERVICE: Service/Engine層 (388件 / open:156 fixed:200)
+## IMPORTANT_SERVICE: Service/Engine層 (388件 / open:95 fixed:261)
 
 | ID | ファイル | 行 | ステータス | パターン | 修正パターン | 修正日 |
 |:--|:---|:---:|:---:|:---|:---|:---|
@@ -340,18 +340,18 @@
 | TD-1035 | `dispatch_enhancer.py` | L300 | ✅ fixed | `except Exception as e:` | 具体的な例外のキャッチに変更 | 2026-06-27 |
 | TD-1036 | `dispatch_enhancer.py` | L308 | ✅ fixed | `except Exception as e:` | 具体的な例外のキャッチに変更 | 2026-06-27 |
 | TD-1039 | `agents/orchestration/get_batch.py` | L14 | ✅ fixed | `except Exception:` |  | 2026-06-08 |
-| TD-1040 | `subtitle_preview.py` | L84 | 🔴 open | `apply_subtitle_overlay ffmpeg error` |  | - |
-| TD-1041 | `subtitle_preview.py` | L281 | 🔴 open | `extract_subtitle_preview_image timeout` |  | - |
-| TD-1042 | `subtitle_preview.py` | L284 | 🔴 open | `extract_subtitle_preview_image subprocess failed` |  | - |
-| TD-1043 | `subtitle_preview.py` | L81 | 🔴 open | `apply_subtitle_overlay timeout` |  | - |
-| TD-1044 | `subtitle_preview.py` | L106 | 🔴 open | `apply_subtitle_overlay ffmpeg error` |  | - |
-| TD-1045 | `subtitle_preview.py` | L358 | 🔴 open | `Pillow ImageEnhance / Atomic Write try-except block` |  | - |
-| TD-1046 | `subtitle_preview.py` | L293 | 🔴 open | `extract_subtitle_preview_image timeout` |  | - |
-| TD-1047 | `subtitle_preview.py` | L306 | 🔴 open | `extract_subtitle_preview_image subprocess failed` |  | - |
-| TD-1048 | `subtitle_preview.py` | L93 | 🔴 open | `apply_subtitle_overlay timeout` |  | - |
-| TD-1051 | `subtitle_preview.py` | L436 | 🔴 open | `Pillow ImageEnhance / Atomic Write try-except block` |  | - |
+| TD-1040 | `subtitle_preview.py` | L84 | ✅ fixed | `apply_subtitle_overlay ffmpeg error` |  | 2026-12-29 |
+| TD-1041 | `subtitle_preview.py` | L281 | ✅ fixed | `extract_subtitle_preview_image timeout` |  | 2026-12-29 |
+| TD-1042 | `subtitle_preview.py` | L284 | ✅ fixed | `extract_subtitle_preview_image subprocess failed` |  | 2026-12-29 |
+| TD-1043 | `subtitle_preview.py` | L81 | ✅ fixed | `apply_subtitle_overlay timeout` |  | 2026-12-29 |
+| TD-1044 | `subtitle_preview.py` | L106 | ✅ fixed | `apply_subtitle_overlay ffmpeg error` |  | 2026-12-29 |
+| TD-1045 | `subtitle_preview.py` | L358 | ✅ fixed | `Pillow ImageEnhance / Atomic Write try-except block` |  | 2026-12-29 |
+| TD-1046 | `subtitle_preview.py` | L293 | ✅ fixed | `extract_subtitle_preview_image timeout` |  | 2026-12-29 |
+| TD-1047 | `subtitle_preview.py` | L306 | ✅ fixed | `extract_subtitle_preview_image subprocess failed` |  | 2026-12-29 |
+| TD-1048 | `subtitle_preview.py` | L93 | ✅ fixed | `apply_subtitle_overlay timeout` |  | 2026-12-29 |
+| TD-1051 | `subtitle_preview.py` | L436 | ✅ fixed | `Pillow ImageEnhance / Atomic Write try-except block` |  | 2026-12-29 |
 | TD-1057 | `screenshot_generator.py` | L188 | 🔴 open | `extract_screenshot try-except block` |  | - |
-| TD-1058 | `subtitle_preview.py` | L546 | 🔴 open | `resolve_subtitle_preview_task try-except block` |  | - |
+| TD-1058 | `subtitle_preview.py` | L546 | ✅ fixed | `resolve_subtitle_preview_task try-except block` |  | 2026-12-29 |
 | TD-1065 | `thumbnail_engine/generator.py` | L900 | 🔴 open | `except Exception as e:` | ロバストな個別例外ハンドリングの追加 | - |
 | TD-1106 | `plugins/retention_map_plugin.py` | L114 | ✅ fixed | `except Exception as e:` | 特定の例外クラスを明示的にキャッチするよう改善 | 2026-06-23 |
 | TD-1107 | `plugins/retention_map_plugin.py` | L180 | ✅ fixed | `except Exception as e:` | 特定の例外クラスを明示的にキャッチするよう改善 | 2026-06-23 |
@@ -418,8 +418,8 @@
 | TD-1298 | `agents/council_graph.py` | L326 | 🔴 open | `except Exception as e` | Specific exception handling or error logging conversion | - |
 | TD-1299 | `agents/council_graph.py` | L334 | 🔴 open | `except Exception as e` | Specific exception handling or error logging conversion | - |
 | TD-1300 | `agents/council_graph.py` | L417 | 🔴 open | `except Exception as e (ThumbnailResolver)` | Specific exception handling or error logging conversion | - |
-| TD-1305 | `agents/director.py` | L44 | 🔴 open | `process try-except block` |  | - |
-| TD-1306 | `agents/director.py` | L217 | 🔴 open | `process try-except block` |  | - |
+| TD-1305 | `agents/director.py` | L44 | ✅ fixed | `process try-except block` |  | 2026-12-29 |
+| TD-1306 | `agents/director.py` | L217 | ✅ fixed | `process try-except block` |  | 2026-12-29 |
 | TD-1307 | `agents/orchestration/flash_assign_subagents_23.py` | L43 | ✅ fixed | `except Exception as e:` | Specific exception handling or explicit logging | 2026-06-12 |
 | TD-1308 | `agents/orchestration/flash_assign_subagents_23.py` | L49 | ✅ fixed | `except Exception as e:` | Specific exception handling or explicit logging | 2026-06-12 |
 | TD-1309 | `agents/orchestration/flash_assign_subagents_23.py` | L62 | ✅ fixed | `except Exception as e:` | Specific exception handling or explicit logging | 2026-06-12 |
@@ -438,59 +438,59 @@
 | TD-1322 | `agents/orchestration/flash_assign_subagents_25.py` | L88 | ✅ fixed | `except Exception as e:` | Specific exception handling or explicit logging | 2026-06-12 |
 | TD-1323 | `agents/orchestration/flash_assign_subagents_25.py` | L102 | ✅ fixed | `except Exception as e:` | Specific exception handling or explicit logging | 2026-06-12 |
 | TD-1324 | `agents/orchestration/flash_assign_subagents_25.py` | L125 | ✅ fixed | `except Exception as e:` | Specific exception handling or explicit logging | 2026-06-12 |
-| TD-1325 | `agents/director.py` | L256 | 🔴 open | `process try-except block` |  | - |
-| TD-1326 | `agents/director.py` | L216 | 🔴 open | `process try-except block` |  | - |
-| TD-1327 | `agents/director.py` | L298 | 🔴 open | `process try-except block` |  | - |
-| TD-1328 | `agents/director.py` | L258 | 🔴 open | `process try-except block` |  | - |
-| TD-1329 | `agents/director.py` | L319 | 🔴 open | `process try-except block` |  | - |
-| TD-1330 | `agents/director.py` | L279 | 🔴 open | `process try-except block` |  | - |
-| TD-1331 | `agents/director.py` | L289 | 🔴 open | `process try-except block` |  | - |
-| TD-1332 | `agents/director.py` | L276 | 🔴 open | `process try-except block` |  | - |
-| TD-1333 | `agents/director.py` | L322 | 🔴 open | `process try-except block` |  | - |
-| TD-1334 | `agents/director.py` | L282 | 🔴 open | `process try-except block` |  | - |
+| TD-1325 | `agents/director.py` | L256 | ✅ fixed | `process try-except block` |  | 2026-12-29 |
+| TD-1326 | `agents/director.py` | L216 | ✅ fixed | `process try-except block` |  | 2026-12-29 |
+| TD-1327 | `agents/director.py` | L298 | ✅ fixed | `process try-except block` |  | 2026-12-29 |
+| TD-1328 | `agents/director.py` | L258 | ✅ fixed | `process try-except block` |  | 2026-12-29 |
+| TD-1329 | `agents/director.py` | L319 | ✅ fixed | `process try-except block` |  | 2026-12-29 |
+| TD-1330 | `agents/director.py` | L279 | ✅ fixed | `process try-except block` |  | 2026-12-29 |
+| TD-1331 | `agents/director.py` | L289 | ✅ fixed | `process try-except block` |  | 2026-12-29 |
+| TD-1332 | `agents/director.py` | L276 | ✅ fixed | `process try-except block` |  | 2026-12-29 |
+| TD-1333 | `agents/director.py` | L322 | ✅ fixed | `process try-except block` |  | 2026-12-29 |
+| TD-1334 | `agents/director.py` | L282 | ✅ fixed | `process try-except block` |  | 2026-12-29 |
 | TD-1335 | `agents/orchestration/learning_integration.py` | L120 | ✅ fixed | `except Exception` | Specific exception handling or explicit logging | 2026-06-13 |
 | TD-1336 | `agents/orchestration/learning_integration.py` | L142 | ✅ fixed | `except Exception` | Specific exception handling or explicit logging | 2026-06-13 |
 | TD-1337 | `agents/orchestration/learning_integration.py` | L177 | ✅ fixed | `except Exception` | Specific exception handling or explicit logging | 2026-06-13 |
 | TD-1338 | `agents/orchestration/learning_integration.py` | L159 | ✅ fixed | `except Exception` | Specific exception handling or explicit logging | 2026-06-13 |
-| TD-1339 | `agents/director.py` | L335 | 🔴 open | `process try-except block` |  | - |
-| TD-1340 | `agents/director.py` | L293 | 🔴 open | `process try-except block` |  | - |
-| TD-1353 | `agents/director.py` | L345 | 🔴 open | `process try-except block` |  | - |
-| TD-1354 | `agents/director.py` | L313 | 🔴 open | `process try-except block` |  | - |
-| TD-1355 | `agents/director.py` | L363 | 🔴 open | `process try-except block` |  | - |
-| TD-1356 | `agents/director.py` | L331 | 🔴 open | `process try-except block` |  | - |
-| TD-1357 | `agents/director.py` | L365 | 🔴 open | `process try-except block` |  | - |
-| TD-1358 | `agents/director.py` | L316 | 🔴 open | `process try-except block` |  | - |
-| TD-1359 | `agents/director.py` | L367 | 🔴 open | `process try-except block` |  | - |
-| TD-1360 | `agents/director.py` | L318 | 🔴 open | `process try-except block` |  | - |
-| TD-1361 | `agents/director.py` | L375 | 🔴 open | `process try-except block` |  | - |
-| TD-1362 | `agents/director.py` | L321 | 🔴 open | `process try-except block` |  | - |
-| TD-1363 | `agents/director.py` | L336 | 🔴 open | `process try-except block` |  | - |
-| TD-1364 | `agents/director.py` | L340 | 🔴 open | `process try-except block` |  | - |
-| TD-1365 | `agents/director.py` | L399 | 🔴 open | `process try-except block` |  | - |
-| TD-1366 | `agents/director.py` | L325 | 🔴 open | `process try-except block` |  | - |
-| TD-1367 | `agents/director.py` | L409 | 🔴 open | `process try-except block` |  | - |
-| TD-1368 | `agents/director.py` | L350 | 🔴 open | `process try-except block` |  | - |
-| TD-1369 | `agents/director.py` | L332 | 🔴 open | `process try-except block` |  | - |
-| TD-1370 | `agents/director.py` | L429 | 🔴 open | `process try-except block` |  | - |
-| TD-1371 | `agents/director.py` | L355 | 🔴 open | `process try-except block` |  | - |
-| TD-1372 | `agents/director.py` | L370 | 🔴 open | `process try-except block` |  | - |
-| TD-1373 | `agents/director.py` | L352 | 🔴 open | `process try-except block` |  | - |
+| TD-1339 | `agents/director.py` | L335 | ✅ fixed | `process try-except block` |  | 2026-12-29 |
+| TD-1340 | `agents/director.py` | L293 | ✅ fixed | `process try-except block` |  | 2026-12-29 |
+| TD-1353 | `agents/director.py` | L345 | ✅ fixed | `process try-except block` |  | 2026-12-29 |
+| TD-1354 | `agents/director.py` | L313 | ✅ fixed | `process try-except block` |  | 2026-12-29 |
+| TD-1355 | `agents/director.py` | L363 | ✅ fixed | `process try-except block` |  | 2026-12-29 |
+| TD-1356 | `agents/director.py` | L331 | ✅ fixed | `process try-except block` |  | 2026-12-29 |
+| TD-1357 | `agents/director.py` | L365 | ✅ fixed | `process try-except block` |  | 2026-12-29 |
+| TD-1358 | `agents/director.py` | L316 | ✅ fixed | `process try-except block` |  | 2026-12-29 |
+| TD-1359 | `agents/director.py` | L367 | ✅ fixed | `process try-except block` |  | 2026-12-29 |
+| TD-1360 | `agents/director.py` | L318 | ✅ fixed | `process try-except block` |  | 2026-12-29 |
+| TD-1361 | `agents/director.py` | L375 | ✅ fixed | `process try-except block` |  | 2026-12-29 |
+| TD-1362 | `agents/director.py` | L321 | ✅ fixed | `process try-except block` |  | 2026-12-29 |
+| TD-1363 | `agents/director.py` | L336 | ✅ fixed | `process try-except block` |  | 2026-12-29 |
+| TD-1364 | `agents/director.py` | L340 | ✅ fixed | `process try-except block` |  | 2026-12-29 |
+| TD-1365 | `agents/director.py` | L399 | ✅ fixed | `process try-except block` |  | 2026-12-29 |
+| TD-1366 | `agents/director.py` | L325 | ✅ fixed | `process try-except block` |  | 2026-12-29 |
+| TD-1367 | `agents/director.py` | L409 | ✅ fixed | `process try-except block` |  | 2026-12-29 |
+| TD-1368 | `agents/director.py` | L350 | ✅ fixed | `process try-except block` |  | 2026-12-29 |
+| TD-1369 | `agents/director.py` | L332 | ✅ fixed | `process try-except block` |  | 2026-12-29 |
+| TD-1370 | `agents/director.py` | L429 | ✅ fixed | `process try-except block` |  | 2026-12-29 |
+| TD-1371 | `agents/director.py` | L355 | ✅ fixed | `process try-except block` |  | 2026-12-29 |
+| TD-1372 | `agents/director.py` | L370 | ✅ fixed | `process try-except block` |  | 2026-12-29 |
+| TD-1373 | `agents/director.py` | L352 | ✅ fixed | `process try-except block` |  | 2026-12-29 |
 | TD-1374 | `agents/council_graph.py` | L344 | 🔴 open | `except Exception as e` | Specific exception handling or error logging conversion | - |
 | TD-1375 | `agents/council_graph.py` | L427 | 🔴 open | `except Exception as e (ThumbnailResolver)` | Specific exception handling or error logging conversion | - |
-| TD-1376 | `agents/director.py` | L100 | 🔴 open | `process try-except block` |  | - |
-| TD-1377 | `agents/director.py` | L433 | 🔴 open | `process try-except block` |  | - |
-| TD-1378 | `agents/director.py` | L359 | 🔴 open | `process try-except block` |  | - |
-| TD-1379 | `agents/director.py` | L374 | 🔴 open | `process try-except block` |  | - |
-| TD-1380 | `agents/director.py` | L356 | 🔴 open | `process try-except block` |  | - |
+| TD-1376 | `agents/director.py` | L100 | ✅ fixed | `process try-except block` |  | 2026-12-29 |
+| TD-1377 | `agents/director.py` | L433 | ✅ fixed | `process try-except block` |  | 2026-12-29 |
+| TD-1378 | `agents/director.py` | L359 | ✅ fixed | `process try-except block` |  | 2026-12-29 |
+| TD-1379 | `agents/director.py` | L374 | ✅ fixed | `process try-except block` |  | 2026-12-29 |
+| TD-1380 | `agents/director.py` | L356 | ✅ fixed | `process try-except block` |  | 2026-12-29 |
 | TD-1381 | `agents/council_graph.py` | L487 | 🔴 open | `except Exception as e (ThumbnailResolver)` | Specific exception handling or error logging conversion | - |
-| TD-1382 | `agents/director.py` | L415 | 🔴 open | `process try-except block` |  | - |
-| TD-1383 | `agents/director.py` | L341 | 🔴 open | `process try-except block` |  | - |
-| TD-1384 | `agents/director.py` | L338 | 🔴 open | `process try-except block` |  | - |
+| TD-1382 | `agents/director.py` | L415 | ✅ fixed | `process try-except block` |  | 2026-12-29 |
+| TD-1383 | `agents/director.py` | L341 | ✅ fixed | `process try-except block` |  | 2026-12-29 |
+| TD-1384 | `agents/director.py` | L338 | ✅ fixed | `process try-except block` |  | 2026-12-29 |
 | TD-1385 | `minimal_telop_generator.py` | L77 | ✅ fixed | `except Exception:` | except Exception: log details and safely handle/reraise | 2026-06-14 |
 | TD-1401 | `services/youtube_ab_test.py` | L36 | ✅ fixed | `except Exception as e:` |  | 2026-06-27 |
 | TD-1402 | `services/youtube_ab_test.py` | L222 | ✅ fixed | `except Exception as e:` |  | 2026-06-27 |
 | TD-1440 | `plugins/youtube_optimizer_plugin.py` | L879 | 🔴 open | `except Exception as e:` |  | - |
-| TD-1453 | `agents/orchestration/auto_mock_generator.py` | L397 | 🔴 open | `except Exception as e:` | Fix or handle exception | - |
+| TD-1453 | `agents/orchestration/auto_mock_generator.py` | L397 | ✅ fixed | `except Exception as e:` | Fix or handle exception | 2026-12-29 |
 | TD-1454 | `video_pipeline/nhk_subtitle_scorer.py` | L325 | ✅ fixed | `except Exception as e:` | Fix or handle exception | 2026-06-27 |
 | TD-179 | `agents/_deprecated/adk_bridge.py` | L147 | ✅ fixed | `except Exception` | 具体的例外型に変更 | 2026-05-24 |
 | TD-180 | `agents/_deprecated/adk_bridge.py` | L519 | ✅ fixed | `except Exception` | 具体的例外型に変更 | 2026-05-24 |
@@ -681,12 +681,12 @@
 | TD-827 | `agents/workers/quality_gate_worker.py` | L258 | ✅ fixed | `except Exception as e:` | 適切な例外捕捉またはログ出力 | 2026-06-03 |
 | TD-850 | `trim_segments.py` | L144 | ✅ fixed | `except Exception as e:` | Review exception handling | 2026-06-23 |
 | TD-899 | `screenshot_generator.py` | L36 | ✅ fixed | `except Exception as e:` | 特定の例外（subprocess.SubprocessError, ValueError）への限定、またはロギングによる安全ネットとしての許容 | 2026-06-02 |
-| TD-906 | `subtitle_preview.py` | L143 | 🔴 open | `except Exception as e:` |  | - |
-| TD-907 | `subtitle_preview.py` | L298 | 🔴 open | `except Exception as e:` |  | - |
-| TD-908 | `subtitle_preview.py` | L374 | 🔴 open | `except Exception as e:` |  | - |
-| TD-909 | `subtitle_preview.py` | L138 | 🔴 open | `validate_image_properties try-except block` |  | - |
-| TD-910 | `subtitle_preview.py` | L271 | 🔴 open | `Pillow ImageEnhance / Atomic Write try-except block` |  | - |
-| TD-911 | `subtitle_preview.py` | L350 | 🔴 open | `resolve_subtitle_preview_task try-except block` |  | - |
+| TD-906 | `subtitle_preview.py` | L143 | ✅ fixed | `except Exception as e:` |  | 2026-12-29 |
+| TD-907 | `subtitle_preview.py` | L298 | ✅ fixed | `except Exception as e:` |  | 2026-12-29 |
+| TD-908 | `subtitle_preview.py` | L374 | ✅ fixed | `except Exception as e:` |  | 2026-12-29 |
+| TD-909 | `subtitle_preview.py` | L138 | ✅ fixed | `validate_image_properties try-except block` |  | 2026-12-29 |
+| TD-910 | `subtitle_preview.py` | L271 | ✅ fixed | `Pillow ImageEnhance / Atomic Write try-except block` |  | 2026-12-29 |
+| TD-911 | `subtitle_preview.py` | L350 | ✅ fixed | `resolve_subtitle_preview_task try-except block` |  | 2026-12-29 |
 | TD-912 | `preview_engine.py` | L468 | 🔵 accepted | `except Exception as e: (in generate_thumbnail)` | フォールバックグラデーション生成のための安全ネット | 2026-05-31 |
 | TD-913 | `preview_engine.py` | L549 | 🔵 accepted | `except Exception as e: (in img.verify())` | Pillow画像破損検証例外キャッチ | 2026-05-31 |
 | TD-914 | `tests/scratch/migrate_e2e_files.py` | L27 | ✅ fixed | `except Exception as e:` | try...exceptによるIOErrorの安全なハンドリングと警告出力の追加 | 2026-05-31 |
@@ -709,7 +709,7 @@
 
 ---
 
-## MINOR_INFRA: インフラ層（ログ出力あり） (640件 / open:257 fixed:333)
+## MINOR_INFRA: インフラ層（ログ出力あり） (640件 / open:212 fixed:378)
 
 | ID | ファイル | 行 | ステータス | パターン | 修正パターン | 修正日 |
 |:--|:---|:---:|:---:|:---|:---|:---|
@@ -722,14 +722,14 @@
 | TD-1006 | `verified_preview_generator.py` | L286 | ✅ fixed | `except Exception as e:` | フォルダ作成失敗の例外捕捉（ログ出力あり） | 2026-06-05 |
 | TD-1007 | `services/thumbnail_analyzer.py` | L657 | ✅ fixed | `except Exception as ex:` | 一時ファイル移動失敗時の例外捕捉（ログ出力ありのためMINOR_INFRA） | 2026-06-08 |
 | TD-1013 | `agents/orchestration/flash_runner_next_batch_5.py` | L29 | ✅ fixed | `except Exception as e:` | 特定の例外ハンドリングに置き換え | 2026-06-07 |
-| TD-1037 | `add_premium_branding.py` | L337 | 🔴 open | `except Exception as e:` |  | - |
-| TD-1038 | `add_premium_branding.py` | L559 | 🔴 open | `except Exception as e:` |  | - |
-| TD-1050 | `agents/orchestration/init_check.py` | L45 | 🔴 open | `except Exception as e:` | CLI entrypoint exception handler (sys.exit) | - |
+| TD-1037 | `add_premium_branding.py` | L337 | ✅ fixed | `except Exception as e:` |  | 2026-12-29 |
+| TD-1038 | `add_premium_branding.py` | L559 | ✅ fixed | `except Exception as e:` |  | 2026-12-29 |
+| TD-1050 | `agents/orchestration/init_check.py` | L45 | ✅ fixed | `except Exception as e:` | CLI entrypoint exception handler (sys.exit) | 2026-12-29 |
 | TD-1055 | `scratch/mark_tasks_f076d6_000_001_done.py` | L1228 | 🔴 open | `except Exception as e:` |  | - |
 | TD-1056 | `scratch/mark_tasks_f076d6_000_001_done.py` | L100 | 🔴 open | `except Exception as e:` |  | - |
 | TD-1059 | `plugins/music_layer_plugin.py` | L105 | ✅ fixed | `except Exception as e:` | 具体例外型(AttributeError, TypeError, KeyError)への変更、または安全ネットとしての存続 | 2026-06-07 |
-| TD-1060 | `whisper_transcriber.py` | L231 | 🔴 open | `except Exception as e:` | 適切に例外をログして再スローまたは安全に終了 | - |
-| TD-1061 | `agents/orchestration/dispatch_next_batch.py` | L32 | 🔴 open | `except Exception as register_err:` | Replace with specific exception | - |
+| TD-1060 | `whisper_transcriber.py` | L231 | ✅ fixed | `except Exception as e:` | 適切に例外をログして再スローまたは安全に終了 | 2026-12-29 |
+| TD-1061 | `agents/orchestration/dispatch_next_batch.py` | L32 | ✅ fixed | `except Exception as register_err:` | Replace with specific exception | 2026-12-29 |
 | TD-1062 | `agents/agent_base.py` | L13 | ✅ fixed | `import google.adk / import model_registry (fallback)` | テスト時のモジュールロード分離 | 2026-06-08 |
 | TD-1063 | `agents/agent_base.py` | L176 | ✅ fixed | `def process(self, ...): pass` | 抽象定義のため修正不要（Accepted化推奨） | 2026-06-08 |
 | TD-1064 | `agents/orchestration/copy_artifacts2.py` | L48 | ✅ fixed | `except Exception as e:` |  | 2026-06-23 |
@@ -810,7 +810,7 @@
 | TD-1207 | `agents/orchestration/resource_governor.py` | L32 | 🔴 open | `except Exception:` | except (FileNotFoundError, json.JSONDecodeError): などへの詳細化 | - |
 | TD-1208 | `agents/orchestration/flash_assign_subagents_17.py` | L41 | ✅ fixed | `except Exception as e:` | OrchestrationHub の heartbeat 更新時の予期せぬ例外キャッチのままとするか、あるいは上位伝播に任せる | 2026-06-07 |
 | TD-1211 | `agents/orchestration/generate_flash_prompt.py` | L357 | 🔵 accepted | `except Exception as e:` |  | 2026-06-07 |
-| TD-1220 | `agents/orchestration/dispatch_next_batch.py` | L175 | 🔴 open | `dispatch_next_batch.main` | 例外の厳密な個別型ハンドリングとバリエーションを適用する | - |
+| TD-1220 | `agents/orchestration/dispatch_next_batch.py` | L175 | ✅ fixed | `dispatch_next_batch.main` | 例外の厳密な個別型ハンドリングとバリエーションを適用する | 2026-12-29 |
 | TD-1221 | `cleanup_manager.py` | L555 | 🔴 open | `except Exception as e:` | 想定外例外（JSONパース時など）の安全なwarningログキャッチ | - |
 | TD-1229 | `model_governance_local.py` | L286 | ✅ fixed | `except Exception as e:` | Keep as safety net for background loop resilience, log errors with traceback | 2026-06-27 |
 | TD-1230 | `agents/orchestration/heartbeat_only.py` | L40 | ✅ fixed | `except Exception as e:` |  | 2026-06-23 |
@@ -842,7 +842,7 @@
 | TD-1302 | `scratch/get_next_batch.py` | L75 | 🔴 open | `except Exception as e:` | 個別例外のキャッチまたは適切なエラー伝播へのリファクタ | - |
 | TD-1403 | `agents/orchestration/check_active_agents.py` | L27 | ✅ fixed | `except Exception as e:` |  | 2026-06-15 |
 | TD-1404 | `agents/orchestration/check_active_agents.py` | L45 | ✅ fixed | `except Exception as e:` |  | 2026-06-15 |
-| TD-1431 | `agents/orchestration/flash_get_next_batch.py` | L61 | 🔴 open | `except Exception as e:` | より具体的な例外クラスへの限定、または堅牢なグローバルエラーハンドリングハンドラーへの統合 | - |
+| TD-1431 | `agents/orchestration/flash_get_next_batch.py` | L61 | ✅ fixed | `except Exception as e:` | より具体的な例外クラスへの限定、または堅牢なグローバルエラーハンドリングハンドラーへの統合 | 2026-12-29 |
 | TD-1432 | `agents/orchestration/stats_collector.py` | L34 | 🔴 open | `except Exception:` | ロギングを追加するか、特定の例外に置き換え | - |
 | TD-1433 | `agents/orchestration/stats_collector.py` | L83 | 🔴 open | `except Exception:` | ロギングを追加するか、特定の例外に置き換え | - |
 | TD-1434 | `agents/orchestration/stats_collector.py` | L141 | 🔴 open | `except Exception as e:` | ロギングを追加するか、特定の例外に置き換え | - |
@@ -852,7 +852,7 @@
 | TD-1438 | `agents/orchestration/stats_collector.py` | L508 | 🔴 open | `except Exception:` | ロギングを追加するか、特定の例外に置き換え | - |
 | TD-1439 | `agents/orchestration/stats_collector.py` | L542 | 🔴 open | `except Exception:` | ロギングを追加するか、特定の例外に置き換え | - |
 | TD-1441 | `agents/orchestration/mark_tasks_001.py` | L113 | ✅ fixed | `except Exception:` | 最外層の安全ネットとして TDR に登録 | 2026-06-27 |
-| TD-1477 | `agents/orchestration/health_check_cron.py` | L264 | 🔴 open | `    except Exception:` |  | - |
+| TD-1477 | `agents/orchestration/health_check_cron.py` | L264 | ✅ fixed | `    except Exception:` |  | 2026-12-29 |
 | TD-1478 | `tests/test_smart_cut_engine.py` | L695 | 🔴 open | `@pytest.mark.xfail(reason="sys.path pollution from other tests or pytest-cov hook in smart_cut_engine", strict=False)` | Fix path resolution or decouple sys.path modification from test sequence | - |
 | TD-254 | `agents/_deprecated/nexus.py` | L63 | ✅ fixed | `except Exception` | ログ出力強化 / 具体的例外型に変更 | 2026-06-05 |
 | TD-255 | `agents/_deprecated/nexus.py` | L124 | ✅ fixed | `except Exception` | ログ出力強化 / 具体的例外型に変更 | 2026-06-05 |
@@ -874,9 +874,9 @@
 | TD-271 | `agents/_deprecated/supervisor.py` | L81 | 🔴 open | `except Exception` | ログ出力強化 / 具体的例外型に変更 | - |
 | TD-272 | `agents/advisor_gate.py` | L260 | ✅ fixed | `except Exception` | ログ出力強化 / 具体的例外型に変更 | 2026-05-25 |
 | TD-273 | `agents/agent_base.py` | L56 | 🔴 open | `except Exception` | ログ出力強化 / 具体的例外型に変更 | - |
-| TD-274 | `agents/context_compressor.py` | L189 | 🔴 open | `except Exception` | ログ出力強化 / 具体的例外型に変更 | - |
-| TD-275 | `agents/context_compressor.py` | L412 | 🔴 open | `except Exception` | ログ出力強化 / 具体的例外型に変更 | - |
-| TD-276 | `agents/context_compressor.py` | L483 | 🔴 open | `except Exception` | ログ出力強化 / 具体的例外型に変更 | - |
+| TD-274 | `agents/context_compressor.py` | L189 | ✅ fixed | `except Exception` | ログ出力強化 / 具体的例外型に変更 | 2026-12-29 |
+| TD-275 | `agents/context_compressor.py` | L412 | ✅ fixed | `except Exception` | ログ出力強化 / 具体的例外型に変更 | 2026-12-29 |
+| TD-276 | `agents/context_compressor.py` | L483 | ✅ fixed | `except Exception` | ログ出力強化 / 具体的例外型に変更 | 2026-12-29 |
 | TD-277 | `agents/context_resolver.py` | L29 | ✅ fixed | `except Exception` | ログ出力強化 / 具体的例外型に変更 | 2026-05-23 |
 | TD-278 | `agents/council_graph.py` | L198 | ✅ fixed | `except Exception` | ログ出力強化 / 具体的例外型に変更 | 2026-06-06 |
 | TD-279 | `agents/council_logger.py` | L47 | ✅ fixed | `except Exception` | ログ出力強化 / 具体的例外型に変更 | 2026-06-02 |
@@ -1002,9 +1002,9 @@
 | TD-399 | `asset_library.py` | L202 | ✅ fixed | `except Exception` | ログ出力強化 / 具体的例外型に変更 | 2026-05-24 |
 | TD-400 | `asset_library.py` | L326 | ✅ fixed | `except Exception` | ログ出力強化 / 具体的例外型に変更 | 2026-05-24 |
 | TD-401 | `asset_library.py` | L534 | ✅ fixed | `except Exception` | ログ出力強化 / 具体的例外型に変更 | 2026-05-24 |
-| TD-402 | `auto_full_build.py` | L152 | 🔴 open | `except Exception` | ログ出力強化 / 具体的例外型に変更 | - |
-| TD-403 | `auto_full_build.py` | L180 | 🔴 open | `except Exception` | ログ出力強化 / 具体的例外型に変更 | - |
-| TD-404 | `auto_full_build.py` | L189 | 🔴 open | `except Exception` | ログ出力強化 / 具体的例外型に変更 | - |
+| TD-402 | `auto_full_build.py` | L152 | ✅ fixed | `except Exception` | ログ出力強化 / 具体的例外型に変更 | 2026-12-29 |
+| TD-403 | `auto_full_build.py` | L180 | ✅ fixed | `except Exception` | ログ出力強化 / 具体的例外型に変更 | 2026-12-29 |
+| TD-404 | `auto_full_build.py` | L189 | ✅ fixed | `except Exception` | ログ出力強化 / 具体的例外型に変更 | 2026-12-29 |
 | TD-405 | `branding/history_manager.py` | L45 | 🔴 open | `except Exception` | ログ出力強化 / 具体的例外型に変更 | - |
 | TD-406 | `branding/history_manager.py` | L58 | 🔴 open | `except Exception` | ログ出力強化 / 具体的例外型に変更 | - |
 | TD-407 | `check_app.py` | L15 | ✅ fixed | `except Exception` | ログ出力強化 / 具体的例外型に変更 | 2026-05-31 |
@@ -1059,10 +1059,10 @@
 | TD-456 | `harness/session_manager.py` | L331 | ✅ fixed | `except Exception` | ログ出力強化 / 具体的例外型に変更 | 2026-06-08 |
 | TD-457 | `hybrid_pipeline.py` | L230 | ✅ fixed | `except Exception` | ログ出力強化 / 具体的例外型に変更 | 2026-05-26 |
 | TD-458 | `hybrid_pipeline.py` | L295 | ✅ fixed | `except Exception` | ログ出力強化 / 具体的例外型に変更 | 2026-05-26 |
-| TD-459 | `interactive_preview.py` | L120 | 🔴 open | `except Exception` | ログ出力強化 / 具体的例外型に変更 | - |
-| TD-460 | `interactive_preview.py` | L228 | 🔴 open | `except Exception` | ログ出力強化 / 具体的例外型に変更 | - |
-| TD-461 | `interactive_preview.py` | L341 | 🔴 open | `except Exception` | ログ出力強化 / 具体的例外型に変更 | - |
-| TD-462 | `interactive_preview.py` | L385 | 🔴 open | `except Exception` | ログ出力強化 / 具体的例外型に変更 | - |
+| TD-459 | `interactive_preview.py` | L120 | ✅ fixed | `except Exception` | ログ出力強化 / 具体的例外型に変更 | 2026-12-29 |
+| TD-460 | `interactive_preview.py` | L228 | ✅ fixed | `except Exception` | ログ出力強化 / 具体的例外型に変更 | 2026-12-29 |
+| TD-461 | `interactive_preview.py` | L341 | ✅ fixed | `except Exception` | ログ出力強化 / 具体的例外型に変更 | 2026-12-29 |
+| TD-462 | `interactive_preview.py` | L385 | ✅ fixed | `except Exception` | ログ出力強化 / 具体的例外型に変更 | 2026-12-29 |
 | TD-463 | `learning_loop.py` | L99 | 🔴 open | `except Exception` | ログ出力強化 / 具体的例外型に変更 | - |
 | TD-464 | `learning_loop.py` | L108 | 🔴 open | `except Exception` | ログ出力強化 / 具体的例外型に変更 | - |
 | TD-465 | `learning_loop.py` | L119 | 🔴 open | `except Exception` | ログ出力強化 / 具体的例外型に変更 | - |
@@ -1143,8 +1143,8 @@
 | TD-540 | `services/youtube_uploader.py` | L77 | 🔴 open | `except Exception` | ログ出力強化 / 具体的例外型に変更 | - |
 | TD-541 | `services/youtube_uploader.py` | L144 | ✅ fixed | `except Exception` | ログ出力強化 / 具体的例外型に変更 | 2026-06-07 |
 | TD-542 | `services/youtube_uploader.py` | L219 | 🔴 open | `except Exception` | ログ出力強化 / 具体的例外型に変更 | - |
-| TD-543 | `subtitle_confirmation.py` | L91 | 🔴 open | `except Exception` | ログ出力強化 / 具体的例外型に変更 | - |
-| TD-544 | `subtitle_confirmation.py` | L128 | 🔴 open | `except Exception` | ログ出力強化 / 具体的例外型に変更 | - |
+| TD-543 | `subtitle_confirmation.py` | L91 | ✅ fixed | `except Exception` | ログ出力強化 / 具体的例外型に変更 | 2026-12-29 |
+| TD-544 | `subtitle_confirmation.py` | L128 | ✅ fixed | `except Exception` | ログ出力強化 / 具体的例外型に変更 | 2026-12-29 |
 | TD-545 | `subtitle_engine/ai_proofreader.py` | L50 | ✅ fixed | `except Exception` | ログ出力強化 / 具体的例外型に変更 | 2026-05-23 |
 | TD-546 | `subtitle_engine/ai_proofreader.py` | L178 | ✅ fixed | `except Exception` | ログ出力強化 / 具体的例外型に変更 | 2026-05-23 |
 | TD-547 | `subtitle_engine/ai_proofreader.py` | L235 | 🔵 accepted | `except Exception` | ログ出力強化 / 具体的例外型に変更 | 2026-05-23 |
@@ -1180,7 +1180,7 @@
 | TD-577 | `usage_tracker/tracker.py` | L123 | ✅ fixed | `except Exception` | ログ出力強化 / 具体的例外型に変更 | 2026-05-27 |
 | TD-578 | `usage_tracker/tracker.py` | L139 | ✅ fixed | `except Exception` | ログ出力強化 / 具体的例外型に変更 | 2026-05-27 |
 | TD-579 | `usage_tracker/tracker.py` | L173 | ✅ fixed | `except Exception` | ログ出力強化 / 具体的例外型に変更 | 2026-05-27 |
-| TD-580 | `verified_preview_generator.py` | L199 | 🔴 open | `except Exception` | ログ出力強化 / 具体的例外型に変更 | - |
+| TD-580 | `verified_preview_generator.py` | L199 | ✅ fixed | `except Exception` | ログ出力強化 / 具体的例外型に変更 | 2026-12-29 |
 | TD-581 | `video_editor_engine.py` | L110 | 🔴 open | `except Exception` | ログ出力強化 / 具体的例外型に変更 | - |
 | TD-582 | `video_processor.py` | L160 | 🔴 open | `except Exception` | ログ出力強化 / 具体的例外型に変更 | - |
 | TD-583 | `video_processor.py` | L376 | 🔴 open | `except Exception` | ログ出力強化 / 具体的例外型に変更 | - |
@@ -1192,7 +1192,7 @@
 | TD-589 | `websocket_handler.py` | L202 | ✅ fixed | `except Exception` | ログ出力強化 / 具体的例外型に変更 | 2026-06-27 |
 | TD-590 | `websocket_handler.py` | L218 | ✅ fixed | `except Exception` | ログ出力強化 / 具体的例外型に変更 | 2026-06-27 |
 | TD-591 | `websocket_handler.py` | L230 | ✅ fixed | `except Exception` | ログ出力強化 / 具体的例外型に変更 | 2026-06-27 |
-| TD-592 | `whisper_fixed.py` | L141 | 🔴 open | `except Exception` | ログ出力強化 / 具体的例外型に変更 | - |
+| TD-592 | `whisper_fixed.py` | L141 | ✅ fixed | `except Exception` | ログ出力強化 / 具体的例外型に変更 | 2026-12-29 |
 | TD-600 | `services/smartcut_strategy_service.py` | L218 | ✅ fixed | `except Exception as e:` | FileNotFoundError/json.JSONDecodeError等の具体例外に分割 | 2026-06-16 |
 | TD-601 | `services/smartcut_strategy_service.py` | L236 | ✅ fixed | `except Exception as e:` | FileNotFoundError/json.JSONDecodeError等の具体例外に分割 | 2026-06-16 |
 | TD-602 | `services/smartcut_strategy_service.py` | L249 | ✅ fixed | `except Exception:` | FileNotFoundError/json.JSONDecodeError等の具体例外に分割 | 2026-06-08 |
@@ -1229,7 +1229,7 @@
 | TD-655 | `generate_full_inspection.py` | L39 | ✅ fixed | `except Exception:` |  | 2026-06-08 |
 | TD-656 | `generate_full_inspection.py` | L52 | ✅ fixed | `except Exception:` |  | 2026-06-08 |
 | TD-657 | `metadata_generator.py` | L145 | ✅ fixed | `except Exception:` |  | 2026-05-22 |
-| TD-658 | `run_self_improvement_loop.py` | L153 | 🔴 open | `except Exception:` |  | - |
+| TD-658 | `run_self_improvement_loop.py` | L153 | ✅ fixed | `except Exception:` |  | 2026-12-29 |
 | TD-659 | `self_improvement_engine.py` | L184 | ✅ fixed | `except Exception as e:` |  | 2026-06-07 |
 | TD-660 | `self_improvement_engine.py` | L603 | ✅ fixed | `except Exception as e:` |  | 2026-06-07 |
 | TD-661 | `graded_previews/youtuber_grade_scorer.py` | L80 | 🔵 accepted | `except Exception as e:` | 具体例外キャッチ | 2026-05-28 |
@@ -1253,7 +1253,7 @@
 | TD-736 | `../../../AppData/Local/Temp/pytest-of-PC_User/pytest-1572/test_generate_phase_report_pha0/Human01_Official Artifact/サブエージェント体制報告/定時レポート/phase_8_completion_20260523.md` | L1 | 🔵 accepted | `AUTOMATED_ALERT: QUALITY_DROP` | システム安定性の確認と品質/リソースの適正化 | 2026-05-23 |
 | TD-737 | `../../../AppData/Local/Temp/pytest-of-PC_User/pytest-1572/test_generate_phase_report_pha1/Human01_Official Artifact/サブエージェント体制報告/定時レポート/phase_19_completion_20260523.md` | L1 | 🔵 accepted | `AUTOMATED_ALERT: QUALITY_DROP` | システム安定性の確認と品質/リソースの適正化 | 2026-05-23 |
 | TD-738 | `../../../AppData/Local/Temp/pytest-of-PC_User/pytest-1572/test_generate_phase_report_pha1/Human01_Official Artifact/サブエージェント体制報告/定時レポート/phase_20_completion_20260523.md` | L1 | 🔵 accepted | `AUTOMATED_ALERT: QUALITY_DROP` | システム安定性の確認と品質/リソースの適正化 | 2026-05-23 |
-| TD-739 | `services/tdr_resolver.py` | L122 | 🔴 open | `except Exception as store_err:` | except Exception as store_err: logger.error...; raise | - |
+| TD-739 | `services/tdr_resolver.py` | L122 | ✅ fixed | `except Exception as store_err:` | except Exception as store_err: logger.error...; raise | 2026-12-29 |
 | TD-742 | `agents/orchestration/atomic_io.py` | L61 | ✅ fixed | `except Exception:` | 具体的な例外に分割する | 2026-05-30 |
 | TD-743 | `agents/orchestration/health_check.py` | L128 | 🔴 open | `except Exception as e:` | 具体的な例外に分割する | - |
 | TD-744 | `agents/orchestration/health_check.py` | L164 | 🔴 open | `except Exception:` | 具体的な例外に分割する | - |
@@ -1264,23 +1264,23 @@
 | TD-795 | `agents/graph.py` | L49 | 🔵 accepted | `except Exception (broad catch)` | 具体的例外クラスに限定 | 2026-05-29 |
 | TD-796 | `agents/graph.py` | L57 | 🔵 accepted | `except Exception (broad catch)` | 具体的例外クラスに限定 | 2026-06-12 |
 | TD-797 | `agents/graph.py` | L63 | 🔵 accepted | `except Exception (broad catch)` | 具体的例外クラスに限定 | 2026-06-12 |
-| TD-799 | `design_alternatives.py` | L48 | 🔴 open | `except Exception as e:` | 具体的な例外の個別キャッチ | - |
-| TD-800 | `design_alternatives.py` | L78 | 🔴 open | `except Exception as e:` | 具体的な例外の個別キャッチ | - |
-| TD-801 | `design_alternatives.py` | L99 | 🔴 open | `except Exception as e:` | 具体的な例外の個別キャッチ | - |
-| TD-802 | `design_alternatives.py` | L113 | 🔴 open | `except Exception as e:` | 具体的な例外の個別キャッチ | - |
-| TD-803 | `design_alternatives.py` | L130 | 🔴 open | `except Exception as e:` | 具体的な例外の個別キャッチ | - |
-| TD-804 | `design_alternatives.py` | L150 | 🔴 open | `except Exception as e:` | 具体的な例外の個別キャッチ | - |
-| TD-805 | `design_alternatives.py` | L160 | 🔴 open | `except Exception as e:` | 具体的な例外の個別キャッチ | - |
-| TD-806 | `design_alternatives.py` | L176 | 🔴 open | `except Exception as e:` | 具体的な例外の個別キャッチ | - |
-| TD-807 | `design_alternatives.py` | L183 | 🔴 open | `except Exception as e:` | 具体的な例外の個別キャッチ | - |
-| TD-808 | `design_alternatives.py` | L199 | 🔴 open | `except Exception as debt_err:` | 具体的な例外の個別キャッチ | - |
-| TD-809 | `design_alternatives.py` | L209 | 🔴 open | `except Exception as e:` | 具体的な例外の個別キャッチ | - |
+| TD-799 | `design_alternatives.py` | L48 | ✅ fixed | `except Exception as e:` | 具体的な例外の個別キャッチ | 2026-12-29 |
+| TD-800 | `design_alternatives.py` | L78 | ✅ fixed | `except Exception as e:` | 具体的な例外の個別キャッチ | 2026-12-29 |
+| TD-801 | `design_alternatives.py` | L99 | ✅ fixed | `except Exception as e:` | 具体的な例外の個別キャッチ | 2026-12-29 |
+| TD-802 | `design_alternatives.py` | L113 | ✅ fixed | `except Exception as e:` | 具体的な例外の個別キャッチ | 2026-12-29 |
+| TD-803 | `design_alternatives.py` | L130 | ✅ fixed | `except Exception as e:` | 具体的な例外の個別キャッチ | 2026-12-29 |
+| TD-804 | `design_alternatives.py` | L150 | ✅ fixed | `except Exception as e:` | 具体的な例外の個別キャッチ | 2026-12-29 |
+| TD-805 | `design_alternatives.py` | L160 | ✅ fixed | `except Exception as e:` | 具体的な例外の個別キャッチ | 2026-12-29 |
+| TD-806 | `design_alternatives.py` | L176 | ✅ fixed | `except Exception as e:` | 具体的な例外の個別キャッチ | 2026-12-29 |
+| TD-807 | `design_alternatives.py` | L183 | ✅ fixed | `except Exception as e:` | 具体的な例外の個別キャッチ | 2026-12-29 |
+| TD-808 | `design_alternatives.py` | L199 | ✅ fixed | `except Exception as debt_err:` | 具体的な例外の個別キャッチ | 2026-12-29 |
+| TD-809 | `design_alternatives.py` | L209 | ✅ fixed | `except Exception as e:` | 具体的な例外の個別キャッチ | 2026-12-29 |
 | TD-822 | `agents/task_contract.py` | L365 | ✅ fixed | `except OSError as e:` | file exists check security fallback | 2026-06-23 |
 | TD-851 | `agents/orchestration/get_system_status.py` | L128 | 🔵 accepted | `except Exception:` |  | 2026-06-07 |
-| TD-852 | `gcp_cost_monitor.py` | L160 | 🔴 open | `except Exception as e:` |  | - |
-| TD-853 | `gcp_cost_monitor.py` | L164 | 🔴 open | `except Exception:` |  | - |
-| TD-854 | `gcp_cost_monitor.py` | L186 | 🔴 open | `except Exception as e:` |  | - |
-| TD-855 | `gcp_cost_monitor.py` | L194 | 🔴 open | `except Exception as e:` |  | - |
+| TD-852 | `gcp_cost_monitor.py` | L160 | ✅ fixed | `except Exception as e:` |  | 2026-12-29 |
+| TD-853 | `gcp_cost_monitor.py` | L164 | ✅ fixed | `except Exception:` |  | 2026-12-29 |
+| TD-854 | `gcp_cost_monitor.py` | L186 | ✅ fixed | `except Exception as e:` |  | 2026-12-29 |
+| TD-855 | `gcp_cost_monitor.py` | L194 | ✅ fixed | `except Exception as e:` |  | 2026-12-29 |
 | TD-857 | `services/series_planner.py` | L201 | 🔴 open | `except Exception as e:` | 具体的な例外の個別キャッチ | - |
 | TD-858 | `services/series_planner.py` | L205 | 🔴 open | `except Exception:` | 具体的な例外の個別キャッチ | - |
 | TD-859 | `services/series_planner.py` | L225 | 🔴 open | `except Exception as e:` | 具体的な例外の個別キャッチ | - |
@@ -1318,13 +1318,13 @@
 | TD-962 | `services/thumbnail_analyzer.py` | L658 | 🔴 open | `except Exception as e:` | Pillowによる画像保存やアスペクト比計算時などの例外キャッチ。ログ出力あり。 | - |
 | TD-963 | `services/thumbnail_analyzer.py` | L668 | 🔴 open | `except Exception as e:` | Pillowによる画像保存やアスペクト比計算時などの例外キャッチ。ログ出力あり。 | - |
 | TD-964 | `services/thumbnail_analyzer.py` | L711 | 🔴 open | `except Exception as e:` | Pillowによる画像保存やアスペクト比計算時などの例外キャッチ。ログ出力あり。 | - |
-| TD-965 | `verified_preview_generator.py` | L54 | 🔴 open | `except Exception as e:` | Pillowによる画像生成・リサイズなどの例外キャッチ。ログ出力あり。 | - |
+| TD-965 | `verified_preview_generator.py` | L54 | ✅ fixed | `except Exception as e:` | Pillowによる画像生成・リサイズなどの例外キャッチ。ログ出力あり。 | 2026-12-29 |
 | TD-966 | `verified_preview_generator.py` | L245 | ✅ fixed | `except Exception as fe_draw:` | Pillowによる画像生成・リサイズなどの例外キャッチ。ログ出力あり。 | 2026-06-27 |
-| TD-967 | `verified_preview_generator.py` | L269 | 🔴 open | `except Exception as e:` | Pillowによる画像生成・リサイズなどの例外キャッチ。ログ出力あり。 | - |
-| TD-968 | `verified_preview_generator.py` | L535 | 🔴 open | `except Exception as e:` | Pillowによる画像生成・リサイズなどの例外キャッチ。ログ出力あり。 | - |
-| TD-969 | `verified_preview_generator.py` | L695 | 🔴 open | `except Exception as e:` | Pillowによる画像生成・リサイズなどの例外キャッチ。ログ出力あり。 | - |
-| TD-970 | `verified_preview_generator.py` | L724 | 🔴 open | `except Exception as ve:` | Pillowによる画像生成・リサイズなどの例外キャッチ。ログ出力あり。 | - |
-| TD-971 | `verified_preview_generator.py` | L741 | 🔴 open | `except Exception as e:` | Pillowによる画像生成・リサイズなどの例外キャッチ。ログ出力あり。 | - |
+| TD-967 | `verified_preview_generator.py` | L269 | ✅ fixed | `except Exception as e:` | Pillowによる画像生成・リサイズなどの例外キャッチ。ログ出力あり。 | 2026-12-29 |
+| TD-968 | `verified_preview_generator.py` | L535 | ✅ fixed | `except Exception as e:` | Pillowによる画像生成・リサイズなどの例外キャッチ。ログ出力あり。 | 2026-12-29 |
+| TD-969 | `verified_preview_generator.py` | L695 | ✅ fixed | `except Exception as e:` | Pillowによる画像生成・リサイズなどの例外キャッチ。ログ出力あり。 | 2026-12-29 |
+| TD-970 | `verified_preview_generator.py` | L724 | ✅ fixed | `except Exception as ve:` | Pillowによる画像生成・リサイズなどの例外キャッチ。ログ出力あり。 | 2026-12-29 |
+| TD-971 | `verified_preview_generator.py` | L741 | ✅ fixed | `except Exception as e:` | Pillowによる画像生成・リサイズなどの例外キャッチ。ログ出力あり。 | 2026-12-29 |
 | TD-972 | `services/smartcut_strategy_service.py` | L235 | ✅ fixed | `except Exception as e:` | 例外のログ記録、またはブランドスコアパース例外時のフォールバック処理。 | 2026-06-23 |
 | TD-973 | `routers/trinity.py` | L43 | 🔴 open | `except Exception as e:` | 例外のログ記録、またはTDR自動登録時の例外キャッチ。 | - |
 | TD-974 | `routers/trinity.py` | L59 | 🔴 open | `except Exception as e:` | 例外のログ記録、またはTDR自動登録時の例外キャッチ。 | - |
@@ -1356,7 +1356,7 @@
 
 ---
 
-## ACCEPTED_SAFETY: 正当な安全ネット（修正不要） (154件 / open:59 fixed:55)
+## ACCEPTED_SAFETY: 正当な安全ネット（修正不要） (154件 / open:39 fixed:75)
 
 | ID | ファイル | 行 | ステータス | パターン | 修正パターン | 修正日 |
 |:--|:---|:---:|:---:|:---|:---|:---|
@@ -1432,18 +1432,18 @@
 | TD-1398 | `agents/dream_engine.py` | L561 | ✅ fixed | `except Exception as e:` | 正当な安全ネット（修正不要） | 2026-06-27 |
 | TD-1399 | `agents/dream_engine.py` | L581 | ✅ fixed | `except Exception as e:` | 正当な安全ネット（修正不要） | 2026-06-27 |
 | TD-1400 | `archives/archive_stable_v3.0_20260118_0953/quality_gate_agent.py` | L105 | ✅ fixed | `except Exception as e:` |  | 2026-06-23 |
-| TD-1430 | `agents/orchestration/mark_tasks_p27_multi2.py` | L46 | 🔴 open | `except Exception as e:` | バッチスクリプト全体の安全ネットとして正当化されるため修正不要 | - |
-| TD-1442 | `agents/orchestration/consensus_engine.py` | L518 | 🔴 open | `except Exception as e:` | Replace with specific exceptions | - |
-| TD-1443 | `agents/orchestration/consensus_engine.py` | L552 | 🔴 open | `except Exception as e:` | Replace with specific exceptions | - |
-| TD-1444 | `agents/orchestration/consensus_engine.py` | L599 | 🔴 open | `except Exception` | Replace with specific exceptions | - |
-| TD-1445 | `agents/orchestration/consensus_engine.py` | L682 | 🔴 open | `except Exception` | Replace with specific exceptions | - |
-| TD-1446 | `agents/orchestration/consensus_engine.py` | L708 | 🔴 open | `except Exception` | Replace with specific exceptions | - |
-| TD-1447 | `agents/orchestration/daemon_manager.py` | L237 | 🔴 open | `except Exception` | Replace with specific exceptions (OSError, psutil.Error, etc.) | - |
-| TD-1448 | `agents/orchestration/daemon_manager.py` | L481 | 🔴 open | `except Exception` | Replace with specific exceptions (OSError, psutil.Error, etc.) | - |
-| TD-1449 | `agents/orchestration/daemon_manager.py` | L548 | 🔴 open | `except Exception` | Replace with specific exceptions (OSError, psutil.Error, etc.) | - |
-| TD-1450 | `agents/orchestration/daemon_manager.py` | L599 | 🔴 open | `except Exception` | Replace with specific exceptions (OSError, psutil.Error, etc.) | - |
-| TD-1451 | `agents/orchestration/daemon_manager.py` | L682 | 🔴 open | `except Exception` | Replace with specific exceptions (OSError, psutil.Error, etc.) | - |
-| TD-1452 | `agents/orchestration/daemon_manager.py` | L708 | 🔴 open | `except Exception` | Replace with specific exceptions (OSError, psutil.Error, etc.) | - |
+| TD-1430 | `agents/orchestration/mark_tasks_p27_multi2.py` | L46 | ✅ fixed | `except Exception as e:` | バッチスクリプト全体の安全ネットとして正当化されるため修正不要 | 2026-12-29 |
+| TD-1442 | `agents/orchestration/consensus_engine.py` | L518 | ✅ fixed | `except Exception as e:` | Replace with specific exceptions | 2026-12-29 |
+| TD-1443 | `agents/orchestration/consensus_engine.py` | L552 | ✅ fixed | `except Exception as e:` | Replace with specific exceptions | 2026-12-29 |
+| TD-1444 | `agents/orchestration/consensus_engine.py` | L599 | ✅ fixed | `except Exception` | Replace with specific exceptions | 2026-12-29 |
+| TD-1445 | `agents/orchestration/consensus_engine.py` | L682 | ✅ fixed | `except Exception` | Replace with specific exceptions | 2026-12-29 |
+| TD-1446 | `agents/orchestration/consensus_engine.py` | L708 | ✅ fixed | `except Exception` | Replace with specific exceptions | 2026-12-29 |
+| TD-1447 | `agents/orchestration/daemon_manager.py` | L237 | ✅ fixed | `except Exception` | Replace with specific exceptions (OSError, psutil.Error, etc.) | 2026-12-29 |
+| TD-1448 | `agents/orchestration/daemon_manager.py` | L481 | ✅ fixed | `except Exception` | Replace with specific exceptions (OSError, psutil.Error, etc.) | 2026-12-29 |
+| TD-1449 | `agents/orchestration/daemon_manager.py` | L548 | ✅ fixed | `except Exception` | Replace with specific exceptions (OSError, psutil.Error, etc.) | 2026-12-29 |
+| TD-1450 | `agents/orchestration/daemon_manager.py` | L599 | ✅ fixed | `except Exception` | Replace with specific exceptions (OSError, psutil.Error, etc.) | 2026-12-29 |
+| TD-1451 | `agents/orchestration/daemon_manager.py` | L682 | ✅ fixed | `except Exception` | Replace with specific exceptions (OSError, psutil.Error, etc.) | 2026-12-29 |
+| TD-1452 | `agents/orchestration/daemon_manager.py` | L708 | ✅ fixed | `except Exception` | Replace with specific exceptions (OSError, psutil.Error, etc.) | 2026-12-29 |
 | TD-1455 | `video_pipeline/ingest_service.py` | L181 | 🔴 open | `except Exception as e:` | Replace with specific exceptions (subprocess.CalledProcessError, OSError) | - |
 | TD-1456 | `video_pipeline/audio_extractor.py` | L117 | 🔴 open | `except Exception as e:` | Replace with specific exceptions (subprocess.CalledProcessError, OSError) | - |
 | TD-1457 | `video_pipeline/audio_extractor.py` | L181 | 🔴 open | `except Exception as e:` | Replace with specific exceptions (subprocess.CalledProcessError, OSError) | - |
@@ -1504,14 +1504,14 @@
 | TD-864 | `philosophy_manager.py` | L613 | ✅ fixed | `except Exception as e:` | Pillow load例外のValueError変換（正常） | 2026-06-27 |
 | TD-867 | `ai_rhythm.py` | L43 | ✅ fixed | `except Exception as e:` |  | 2026-06-02 |
 | TD-868 | `ai_rhythm.py` | L117 | ✅ fixed | `except Exception as e:` |  | 2026-06-02 |
-| TD-869 | `quick_check.py` | L85 | 🔴 open | `except Exception as e:` |  | - |
-| TD-870 | `quick_check.py` | L89 | 🔴 open | `except Exception:` |  | - |
-| TD-871 | `quick_check.py` | L112 | 🔴 open | `except Exception as e:` |  | - |
-| TD-872 | `quick_check.py` | L120 | 🔴 open | `except Exception as e:` |  | - |
-| TD-873 | `agents/orchestration/mark_tasks_p27_multi3.py` | L93 | 🔴 open | `except Exception as e:` | 原子的な書き込みにおけるエラー捕捉のための安全ネット | - |
-| TD-874 | `agents/orchestration/mark_tasks_p27_multi3.py` | L97 | 🔴 open | `except Exception:` | 一時ファイル削除失敗の無視 | - |
-| TD-875 | `agents/orchestration/mark_tasks_p27_multi3.py` | L126 | 🔴 open | `except Exception as e:` | 画像検証のエラーハンドリング | - |
-| TD-876 | `agents/orchestration/mark_tasks_p27_multi3.py` | L134 | 🔴 open | `except Exception as e:` | 画像ロードのエラーハンドリング | - |
+| TD-869 | `quick_check.py` | L85 | ✅ fixed | `except Exception as e:` |  | 2026-12-29 |
+| TD-870 | `quick_check.py` | L89 | ✅ fixed | `except Exception:` |  | 2026-12-29 |
+| TD-871 | `quick_check.py` | L112 | ✅ fixed | `except Exception as e:` |  | 2026-12-29 |
+| TD-872 | `quick_check.py` | L120 | ✅ fixed | `except Exception as e:` |  | 2026-12-29 |
+| TD-873 | `agents/orchestration/mark_tasks_p27_multi3.py` | L93 | ✅ fixed | `except Exception as e:` | 原子的な書き込みにおけるエラー捕捉のための安全ネット | 2026-12-29 |
+| TD-874 | `agents/orchestration/mark_tasks_p27_multi3.py` | L97 | ✅ fixed | `except Exception:` | 一時ファイル削除失敗の無視 | 2026-12-29 |
+| TD-875 | `agents/orchestration/mark_tasks_p27_multi3.py` | L126 | ✅ fixed | `except Exception as e:` | 画像検証のエラーハンドリング | 2026-12-29 |
+| TD-876 | `agents/orchestration/mark_tasks_p27_multi3.py` | L134 | ✅ fixed | `except Exception as e:` | 画像ロードのエラーハンドリング | 2026-12-29 |
 | TD-897 | `agents/adk_agent_template.py` | L46 | ✅ fixed | `except Exception:` |  | 2026-06-23 |
 | TD-898 | `agents/adk_agent_template.py` | L55 | ✅ fixed | `except Exception:` |  | 2026-06-23 |
 

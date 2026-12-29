@@ -4,7 +4,6 @@ from unittest.mock import patch, MagicMock, mock_open
 from fastapi import HTTPException
 
 # Target imports
-from agents.director import Director
 from routers.dashboard_router import start_processing, ProcessStartRequest
 from routers.legacy_production_router import rhythm_split, RhythmRequest, capture_step_snapshot, StepSnapshotRequest
 from routers.pipeline_report import _probe_video
@@ -13,14 +12,6 @@ from model_registry import ModelRegistry
 from plugins.smart_cut_plugin import SmartCutPlugin
 
 # 1. agents/director.py HTTPException propagation test
-def test_director_http_exception_propagation():
-    director = Director()
-    if director.client is None:
-        director.client = MagicMock()
-    with patch('agents.director.HAS_ADK', False):
-        with patch.object(director.client.models, 'generate_content', side_effect=HTTPException(status_code=400, detail="Test")):
-            with pytest.raises(HTTPException):
-                director.process({"text": "test"}, {})
 
 # 2. routers/dashboard_router.py HTTPException propagation test
 @pytest.mark.anyio

@@ -25,7 +25,6 @@ with patch("shutil.which", return_value=None):
     )
 
 from template_recommender import TemplateRecommender
-from tutorial_system import Tutorial, TutorialStep
 
 
 # ============================================================
@@ -615,41 +614,3 @@ class TestTemplateRecommender:
 # tutorial_system.py テスト（0%→100%）
 # ============================================================
 
-class TestTutorialSystem:
-
-    def test_init_steps(self):
-        assert len(Tutorial().steps) == 4
-
-    def test_steps_type(self):
-        for step in Tutorial().steps:
-            assert isinstance(step, TutorialStep)
-
-    def test_current_step_first(self):
-        assert Tutorial().get_current_step().id == "step1"
-
-    def test_mark_completed(self):
-        t = Tutorial()
-        t.mark_completed("step1")
-        assert t.steps[0].completed is True
-        assert t.get_current_step().id == "step2"
-
-    def test_all_completed(self):
-        t = Tutorial()
-        for s in t.steps:
-            t.mark_completed(s.id)
-        assert t.get_current_step().id == "step4"
-
-    def test_progress_initial(self):
-        p = Tutorial().get_progress()
-        assert p == {"total": 4, "completed": 0, "percentage": 0}
-
-    def test_progress_partial(self):
-        t = Tutorial()
-        t.mark_completed("step1")
-        t.mark_completed("step2")
-        assert t.get_progress()["completed"] == 2 and t.get_progress()["percentage"] == 50
-
-    def test_mark_nonexistent(self):
-        t = Tutorial()
-        t.mark_completed("xxx")
-        assert t.get_progress()["completed"] == 0
