@@ -393,6 +393,11 @@ def _thumb_text(line1: str, line2: str):
     return _spec(change)
 
 
+def _thumb_is_title(spec: dict, m: Material, rng: random.Random) -> None:
+    title = m.post.split("■ タイトル\n", 1)[1].split("\n", 1)[0]
+    spec["thumbnail"] = {"text": {"line1": title[:6], "line2": title[6:12]}}
+
+
 def _said_late(m: Material) -> str:
     """本編では話すが、オープニングには出てこない言葉。"""
     def words(rows: list[dict]) -> set[str]:
@@ -544,6 +549,7 @@ DEFECTS = [
     Defect("telops_few", "画に変化が無いまま続く", _spec(lambda s, m, r: s.update(telops=s["telops"][:2])), "spec"),
     Defect("thumb_many", "サムネの文字が多すぎる", _thumb_text("日本を代表するデザイン書道の先生が", "筆文字の本当の魅力を語ります"), "spec"),
     Defect("thumb_other", "サムネの言葉が本編に無い", _thumb_text("宇宙飛行士の", "サッカー教室"), "spec"),
+    Defect("thumb_same", "サムネの文字が題名と同じ文", _spec(_thumb_is_title), "post"),
     Defect("thumb_late", "サムネの言葉が冒頭に出ない",
            _spec(lambda s, m, r: s.update(thumbnail={"text": {"line1": _said_late(m), "line2": ""}})), "spec"),
     Defect("date_none", "公開日を入れ忘れる", _spec(lambda s, m, r: s["ending"].update(publish_date=None)), "spec"),

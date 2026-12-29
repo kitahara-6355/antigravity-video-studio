@@ -128,6 +128,7 @@ def finish(spec: dict, out: Path, version: str, *, music_dir: str | None = None,
                            "detail": pq.format_report(q)})
     if audio:
         note["checks"].append(like_first(spec, final, audio))
+        note["checks"].append(music_check(spec, base, final))
     if review:
         # 門を一つでも通らない版は、確認用（人が見る版）にしない（2026-12-17 北原さん
         # 「品質が低い動画をプレビューに出さないでください」）
@@ -245,6 +246,17 @@ def shikishi_check(spec: dict, grab=None) -> dict:
     e = vision.shikishi_edges(board)
     return {"id": "shikishi", "label": label, "ok": not e["problems"],
             "detail": e["problems"] or f"{s['at']} 秒のコマ・四つの端とも紙"}
+
+
+def music_check(spec: dict, base: Path, final: Path) -> dict:
+    """話している間の曲が、声の邪魔をしていないか（曲を入れる前と後の音を比べる）。"""
+    from backend.program_package import compare
+    tl = rx.timeline(spec)
+    parts = compare.music_under(compare.pcm(base), compare.pcm(final), tl["program"], rx.duration(final) - tl["ed"])
+    loud = [f"{int(t // 60)}:{int(t % 60):02d} から: 声との差 {d:.0f} dB（{compare.MUSIC_UNDER:.0f} 以上が目安）"
+            for t, d in parts if d < compare.MUSIC_UNDER]
+    return {"id": "music_under", "label": "話している間の曲が、声の邪魔をしない", "ok": not loud,
+            "detail": loud or (f"声との差 {min(d for _, d in parts):.0f} dB 以上" if parts else "声の間が無く、曲の大きさは測れない")}
 
 
 def like_first(spec: dict, final: Path, audio: dict) -> dict:

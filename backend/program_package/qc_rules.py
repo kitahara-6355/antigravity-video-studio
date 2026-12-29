@@ -639,6 +639,20 @@ def video_title(m: Material) -> list[str]:
     return out
 
 
+SAME_WORDS = 0.7      # サムネの字のうち、題名にそのまま続けて出てくる割合
+
+
+def thumbnail_says_the_title(m: Material) -> list[str]:
+    """サムネの大きい文字が、題名と同じ文。並んで出るので、別の事を書くほうが伝わる量が増える。"""
+    text, lines = _thumb(m).get("text") or {}, [line.strip() for line in m.post.splitlines()]
+    catch = [_flat(text.get(k, "")) for k in ("line1", "line2")]
+    if not any(catch) or "■ タイトル" not in lines[:-1]:
+        return []
+    title = _flat(lines[lines.index("■ タイトル") + 1])
+    same = sum(len(c) for c in catch if len(c) >= 2 and c in title)
+    return [f"サムネの文字が題名と同じ（{'／'.join(c for c in catch if c)}）"] if same >= SAME_WORDS * sum(map(len, catch)) else []
+
+
 def left_blank(m: Material) -> list[str]:
     out = [f"投稿文に仮の文が残っている {line.strip()!r}" for line in m.post.splitlines() if PLACEHOLDER.search(line)]
     if m.spec and not (m.spec.get("ending") or {}).get("publish_date"):
@@ -652,11 +666,11 @@ CHECKS: dict[str, Callable[[Material], list[str]]] = {
     "字幕の無い声": speech_without_caption, "残した区間": cut_list, "声の途中のカット": cut_in_voice,
     "音": sound, "電源の音": hum, "継ぎ目の音": clicks, "長い間": long_silence, "継ぎ目の間": tight_joins, "マイクの息": thumps,
     "映像": picture, "顔の映り": faces, "サ行": hiss, "テロップの読みやすさ": telop_reading, "飾りの時刻": overlays,
-    "話の運び": flow, "冒頭の場面": opening_scenes, "サムネの言葉": thumbnail_words, "題名": video_title, "決め忘れ": left_blank,
+    "話の運び": flow, "冒頭の場面": opening_scenes, "サムネの言葉": thumbnail_words, "題名": video_title, "サムネと題名": thumbnail_says_the_title, "決め忘れ": left_blank,
 }
 NEEDS = {"声とのずれ": "audio", "字幕の無い声": "audio", "声の途中のカット": "audio", "音": "audio", "電源の音": "audio", "継ぎ目の音": "audio",
          "長い間": "audio", "継ぎ目の間": "audio", "マイクの息": "audio", "映像": "clip", "顔の映り": "clip", "サ行": "clip", "テロップの読みやすさ": "spec",
-         "名前の誤字": "spec", "飾りの時刻": "spec", "話の運び": "spec", "冒頭の場面": "spec", "サムネの言葉": "spec", "題名": "spec", "決め忘れ": "spec"}
+         "名前の誤字": "spec", "飾りの時刻": "spec", "話の運び": "spec", "冒頭の場面": "spec", "サムネの言葉": "spec", "題名": "spec", "サムネと題名": "spec", "決め忘れ": "spec"}
 
 
 def main(argv: list[str] | None = None) -> int:
