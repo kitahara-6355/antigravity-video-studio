@@ -53,7 +53,7 @@
  },
  "caption": {
   "font": "gothic",
-  "size": 62,
+  "size": 68,
   "fill": "#1F2A37",
   "plate": "#FFFFFFEE",
   "shadow": 0.25,
@@ -67,7 +67,7 @@
  "side": {
   "kind": "tag",
   "font": "gothic",
-  "size": 44,
+  "size": 52,
   "fill": "#FFFFFF",
   "bg": "#1F3A5F",
   "x": 0.025,

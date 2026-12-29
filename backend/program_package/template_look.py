@@ -32,11 +32,22 @@ def wrap(text: str, chars: int, keep: str = "", most: int = 2) -> list[str]:
     for left in range(count, 1, -1):
         ideal = len(rest) / left
         # 読点があればそこを優先する
-        cut = min(_spots(rest, keep) or [round(ideal)],
-                  key=lambda i: abs(i - ideal) - (3 if rest[i - 1] in "、。？！" else 0))
+        cut = min(_spots(rest, keep) or [round(ideal)],      # 「さあ、」だけの行は作らない
+                  key=lambda i: abs(i - ideal) - (3 if rest[i - 1] in "、。？！" and i >= ideal / 2 else 0))
         out.append(rest[:cut])
         rest = rest[cut:]
     return out + [rest]
+
+
+def _fold(name: str, size: float, key: str, room: float) -> list[str]:
+    """一覧の1行。入りきらず、分けてよい所があれば2行にする（無ければ字を小さくするのは呼ぶ側）。"""
+    if font(key, size).getlength(name) <= room:
+        return [name]
+    gaps = [i for i, c in enumerate(name) if c in " 　"]
+    if gaps:
+        cut = min(gaps, key=lambda i: abs(i - len(name) / 2))
+        return [name[:cut], name[cut + 1:]]
+    return wrap(name, len(name) - 1) if len(name) > 5 and _spots(name, "") else [name]
 
 
 def _pieces(line: str, strong: str) -> list[tuple[str, bool]]:
@@ -155,16 +166,22 @@ class Canvas:
         y += size * 1.9
         d.line([(x, y), (x + wide, y)], fill=s["accent"], width=5)
         y += size * 0.9
-        full, room = font(s["font"], size), wide - size * 1.94      # 字の大きさは一番長い手順にそろえる
-        ff = font(s["font"], size * min([1.0] + [room / max(1.0, full.getlength(n)) for n in names]))
+        full, room = font(s["font"], size), wide - size * 1.94
+        folded = [_fold(n, size, s["font"], room) for n in names]   # 長い名前は2行に。字の大きさはそろえる
+        k = min([1.0] + [room / max(1.0, full.getlength(x)) for lines in folded for x in lines])
+        rows = sum(1.25 * (len(x) - 1) + 2.5 for x in folded)       # 手順が多いときは、画面に収まるまで縮める
+        size *= min(1.0, (self.h * 0.96 - y) / (rows * size))
+        ff = font(s["font"], size * k)
         for i, name in enumerate(names):
             on, done = i == now, now is not None and i < now
             r = size * 0.72
             d.ellipse([x, y, x + 2 * r, y + 2 * r], fill=s["accent"] if on or done else "#D8D0C0")
             d.text((x + r, y + r), str(i + 1), font=font(s["font"], size * 0.8), fill="#FFFFFF",
                    anchor="mm")
-            d.text((x + 2 * r + size * 0.4, y + r), name, font=ff, fill=s["fill"] if on else "#8F877A", anchor="lm")
-            y += size * 2.5
+            for j, line in enumerate(folded[i]):
+                d.text((x + 2 * r + size * 0.4, y + r + j * size * 1.25), line, font=ff,
+                       fill=s["fill"] if on else "#7A7267", anchor="lm")
+            y += size * (2.5 + 1.25 * (len(folded[i]) - 1))
         return img
 
     def progress(self, done: float, s: dict) -> Image.Image:
@@ -180,13 +197,6 @@ class Canvas:
              "outline": s.get("outline") or []}
         return self.caption(text, "", c)
 
-    def bars(self, share: float) -> Image.Image:
-        img = Image.new("RGBA", (self.w, self.h))
-        d, h = ImageDraw.Draw(img), round(self.h * share)
-        d.rectangle([0, 0, self.w, h], fill="#000000")
-        d.rectangle([0, self.h - h, self.w, self.h], fill="#000000")
-        return img
-
     def scaled(self, img: Image.Image, k: float, cy: float, cx: float = 0.5) -> Image.Image:
         """字の真ん中を動かさずに大きさだけ変える（出てくるときの弾み）。"""
         x, y = self.w * cx, self.h * cy
@@ -198,9 +208,13 @@ class Canvas:
         d, size = ImageDraw.Draw(img), float(s["size"])
         x, y, wide = self.w * float(s["x"]), self.h * float(s["y"]), self.w * float(s["w"])
         if s.get("title_y") is not None:
-            f = font(s["font"], s["title_size"])
-            f = font(s["font"], s["title_size"] * min(1.0, wide / max(1.0, f.getlength(title))))
-            d.text((x + wide / 2, self.h * float(s["title_y"])), title, font=f, fill=s["fill"], anchor="mm")
+            big = float(s["title_size"])
+            lines = _fold(title, big, s["font"], wide)
+            f = font(s["font"], big)
+            big *= min([1.0] + [wide / max(1.0, f.getlength(t)) for t in lines])
+            for j, line in enumerate(lines):
+                d.text((x + wide / 2, self.h * float(s["title_y"]) + (j - (len(lines) - 1) / 2) * big * 1.3), line,
+                       font=font(s["font"], big), fill=s["fill"], anchor="mm")
         room = wide - size * 2.6
         f = font(s["font"], size)
         f = font(s["font"], size * min([1.0] + [room / max(1.0, f.getlength(n)) for n in names]))
@@ -275,6 +289,19 @@ class Canvas:
             d.ellipse([x, y - big_r, x + 2 * big_r, y + big_r], fill=s["accent"])
             d.text((x + big_r, y), str(now + 1), font=font(s["font"], size), fill="#FFFFFF", anchor="mm")
             d.text((x + 2 * big_r + size * 0.4, y), names[now], font=f, fill=s["fill"], anchor="lm")
+        return img
+
+    def notice(self, text: str, s: dict) -> Image.Image:
+        """「PR」の札。最初から最後まで出す。right があれば右の端から測る。"""
+        img = Image.new("RGBA", (self.w, self.h))
+        d, size = ImageDraw.Draw(img), float(s.get("size", 50))
+        f = font("gothic", size)
+        w = f.getlength(text) + size * 1.1
+        x = self.w * (1 - float(s["right"])) - w if "right" in s else self.w * float(s.get("x", 0.05))
+        y = self.h * float(s["y"])
+        d.rounded_rectangle([x, y, x + w, y + size * 1.5], radius=size * 0.2, fill=s.get("bg", "#1B1B1B"),
+                            outline="#FFFFFF", width=3)
+        d.text((x + w / 2, y + size * 0.75), text, font=f, fill=s.get("fill", "#FFFFFF"), anchor="mm")
         return img
 
     def headline(self, text: str, name: str, s: dict) -> Image.Image:

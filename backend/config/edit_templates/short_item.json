@@ -59,7 +59,8 @@
   "strong": "color",
   "strong_fill": "#B4552D",
   "strong_scale": 1.0,
-  "anim": "none"
+  "anim": "none",
+  "width": 0.86
  },
  "side": {
   "kind": "points",
@@ -93,5 +94,10 @@
   "sfx": [
    "tick"
   ]
+ },
+ "pr": {
+  "x": 0.06,
+  "y": 0.142,
+  "size": 56
  }
 }

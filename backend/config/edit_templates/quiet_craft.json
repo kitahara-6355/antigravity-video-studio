@@ -31,7 +31,12 @@
  "hand": {
   "speed": 1.0,
   "seconds": 6.0,
-  "mode": "whole"
+  "mode": "whole",
+  "rest": 1.2,
+  "zoom": [
+   1.0,
+   1.0
+  ]
  },
  "zoom": {
   "from": 1.06,
@@ -45,7 +50,7 @@
  "bars": 0.115,
  "caption": {
   "font": "mincho",
-  "size": 46,
+  "size": 56,
   "fill": "#EDE6D8",
   "shadow": 0,
   "y": 0.943,

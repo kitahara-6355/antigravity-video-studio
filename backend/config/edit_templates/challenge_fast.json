@@ -74,9 +74,9 @@
  "hook": {
   "seconds": 1.5,
   "font": "gothic",
-  "size": 170,
+  "size": 130,
   "fill": "#FFD400",
-  "y": 0.8
+  "y": 0.915
  },
  "audio": {
   "lufs": -14,
