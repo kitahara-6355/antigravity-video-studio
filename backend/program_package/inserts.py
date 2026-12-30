@@ -3,6 +3,7 @@
 - 話の内容（承認済みの字幕）から、差し込む絵と時刻・長さ・入れ方（小窓か全画面）を決める
 - 絵は2種類: **収録の中の絵**（色紙や作品が大きく映ったコマ。映像を見る目の地図から自動で拾う）と、
   **素材**（写真・資料・作品。素材の一覧 materials に、権利と人の写り込みを書いた物だけ）
+- 説明の絵（書道の図。diagrams）は、明るい紙の色の板に載せて大きく出す。書道家の確認待ちの絵は出さない
 - 使えない素材は案に出さない: 権利が未確認・他社の物、人の写り込みが未確認、AI が作った絵（未記入も）、動画
 - 小窓は頭に掛からない所へ置く（地図の「頭の来る所」と字幕の帯を避ける）。置けなければ全画面
   （字幕の帯は残す）
@@ -39,6 +40,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFilter
 
+from backend.program_package import diagrams as dg
 from backend.program_package import vision
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -56,6 +58,7 @@ GENERIC = 12                  # これより多く出てくる言葉は、話題
 PIP_HEIGHTS = (330, 290, 250, 210)
 PIP_MAX_W = 520
 PIP_MARGIN = 12
+PANEL_SIDE = 36               # 説明の絵を載せる板の、左右の空き
 OK_RIGHTS = ("own", "permitted")
 OK_PEOPLE = ("none", "consented")
 PROPOSED, APPROVED, REJECTED = "proposed", "approved", "rejected"
@@ -115,22 +118,23 @@ def clusters(idx: list[int], captions: list[dict], gap: float = CLUSTER_GAP) -> 
 SLACK = 0.5  # 字幕の切れ目で終われるなら、8 秒をこれだけ超えてよい
 
 
-def slot(captions: list[dict], i: int, breaks: list[float]) -> tuple[float, float] | None:
+def slot(captions: list[dict], i: int, breaks: list[float], least: float = MIN_SECONDS, most: float = MAX_SECONDS
+         ) -> tuple[float, float] | None:
     """字幕 i から始まる差し込みの区間。
 
     始まりは字幕の出だし。終わりは字幕の切れ目（4〜8.5 秒の中にあれば）。切れ目がその中に無いときだけ、
     4 秒まで残す・8 秒で切る（このときは次の字幕の途中で消える。久木田回の字幕では 736 か所中 36 か所）。
-    場面の切れ目はまたがない。
+    場面の切れ目はまたがない。文字のある説明の絵は、読み切れる長さ（least〜most）を渡す。
     """
     start, end, j = captions[i]["start"], captions[i]["end"], i
     # 4 秒に届くまで、続く字幕を取り込む（4 秒の中に出だしが来る字幕は、途中で切らずに終わりまで）
-    while end - start < MIN_SECONDS and j + 1 < len(captions) and captions[j + 1]["start"] < start + MIN_SECONDS:
+    while end - start < least and j + 1 < len(captions) and captions[j + 1]["start"] < start + least:
         j += 1
         end = captions[j]["end"]
-    if end - start > MAX_SECONDS + SLACK:
-        ends = [c["end"] for c in captions[i:j + 1] if SHORTEST <= c["end"] - start <= MAX_SECONDS + SLACK]
-        end = ends[-1] if ends else start + MAX_SECONDS
-    end = max(end, start + MIN_SECONDS) if end - start < MIN_SECONDS else end
+    if end - start > most + SLACK:
+        ends = [c["end"] for c in captions[i:j + 1] if SHORTEST <= c["end"] - start <= most + SLACK]
+        end = ends[-1] if ends else start + most
+    end = max(end, start + least) if end - start < least else end
     for b in breaks:
         if start < b < end:
             end = b - 0.2
@@ -179,9 +183,22 @@ def _clash(box: list[int], zones: list[list[int]], margin: int) -> bool:
                for z in zones)
 
 
-def place(zones: list[list[int]], aspect: float) -> tuple[str, list[int]]:
+def frame_of(spec: dict) -> tuple[int, int, int, int]:
+    """収録の絵がある所。回ごとに違う（第2回は 100〜1180・上下いっぱい）ので spec の frame を使う。
+
+    数 px の差は第1回の枠のまま（承認済みの案の場所を動かさない）。"""
+    f = spec.get("frame")
+    return tuple(int(v) for v in f) if f and max(abs(a - b) for a, b in zip(f, FRAME)) > 3 else FRAME
+
+
+def panel_box(frame: tuple[int, int, int, int] = FRAME) -> list[int]:
+    """説明の絵を載せる板。絵のある所の幅いっぱい、字幕の帯の上まで。"""
+    return [frame[0] + PANEL_SIDE, frame[1] + 16, frame[2] - PANEL_SIDE, FLOOR - 16]
+
+
+def place(zones: list[list[int]], aspect: float, frame: tuple[int, int, int, int] = FRAME) -> tuple[str, list[int]]:
     """小窓の置き場（頭に掛からず、字幕の帯に入らない、いちばん大きい所）。無ければ全画面。"""
-    x0, y0, x1, y1 = FRAME[0] + PIP_MARGIN, FRAME[1] + PIP_MARGIN, FRAME[2] - PIP_MARGIN, FLOOR - PIP_MARGIN
+    x0, y0, x1, y1 = frame[0] + PIP_MARGIN, frame[1] + PIP_MARGIN, frame[2] - PIP_MARGIN, FLOOR - PIP_MARGIN
     for h in PIP_HEIGHTS:
         w = round(h * aspect)
         if w > PIP_MAX_W:
@@ -199,11 +216,11 @@ def place(zones: list[list[int]], aspect: float) -> tuple[str, list[int]]:
                     best = (key, box)
         if best:
             return "pip", best[1]
-    return "full", full_box(aspect)
+    return "full", full_box(aspect, frame)
 
 
-def full_box(aspect: float) -> list[int]:
-    x0, y0, x1, y1 = FRAME[0] + 60, FRAME[1] + 16, FRAME[2] - 60, FLOOR - 16
+def full_box(aspect: float, frame: tuple[int, int, int, int] = FRAME) -> list[int]:
+    x0, y0, x1, y1 = frame[0] + 60, frame[1] + 16, frame[2] - 60, FLOOR - 16
     h = y1 - y0
     w = round(h * aspect)
     if w > x1 - x0:
@@ -231,6 +248,11 @@ def _sha(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def _key(src: dict, root: Path | None) -> str:
+    path = _file(src, root)
+    return dg.pixels_sha(path) if src["kind"] == "diagram" else _sha(path)
+
+
 # ---- 案 ----
 
 def fingerprint(item: dict) -> str:
@@ -239,13 +261,21 @@ def fingerprint(item: dict) -> str:
 
 
 def propose(spec: dict, captions: list[dict], m: dict | None, setup: dict | None = None,
-            materials: list[dict] | None = None, package_text: str = "", root: Path | None = None) -> dict:
+            materials: list[dict] | None = None, package_text: str = "", root: Path | None = None,
+            diagrams: list[dict] | None = None) -> dict:
     """字幕と地図と素材の一覧から、差し込みの案・素材待ち・外した素材を出す。"""
-    setup = setup or {}
+    setup, frame = setup or {}, frame_of(spec)
     excluded = [{"id": mt.get("id"), "title": mt.get("title", ""), "reason": r}
                 for mt in materials or [] if (r := unusable(mt))]
     sources = board_sources(m, setup) + extra_sources(setup) + [
-        {"kind": "material", **mt} for mt in materials or [] if not unusable(mt)]
+        {"kind": "material", **mt} for mt in materials or [] if not unusable(mt)] + [
+        d for d in diagrams or [] if not dg.unusable(d)]
+    # 確認待ちの説明の絵は、話に出た物だけ知らせる（その回で要る分だけを見てもらう）
+    for d in diagrams or []:
+        why = dg.unusable(d)
+        said = sorted({i for w in d["keywords"] for i in dg.mentions(captions, w, d)}) if why else []
+        if said:
+            excluded.append({"id": d["id"], "title": d["title"], "reason": why, "at": captions[said[0]]["start"]})
     body = vision._body(spec) if spec.get("package") else []
     busy = sorted((o["at"], o["at"] + o["seconds"], o["label"]) for o in vision.overlay_times(spec, body)) \
         if spec.get("package") else []
@@ -253,10 +283,11 @@ def propose(spec: dict, captions: list[dict], m: dict | None, setup: dict | None
 
     cands, skipped = [], []
     for src in sources:
-        per = 0
+        per, drawn = 0, src["kind"] == "diagram"
+        most = 1 if drawn else setup.get("max_per_source", 2)  # 説明は1回でよい
         for word in src.get("keywords", []):
-            for cl in clusters(mentions(captions, word), captions):
-                if per >= setup.get("max_per_source", 2):
+            for cl in clusters(dg.mentions(captions, word, src) if drawn else mentions(captions, word), captions):
+                if per >= most:
                     break
                 got, why = None, ""
                 for i in cl:
@@ -267,7 +298,11 @@ def propose(spec: dict, captions: list[dict], m: dict | None, setup: dict | None
                     if any(a - 1 <= c["start"] <= b + 1 for a, b in src.get("spans", [])):
                         why = "いま映っている"
                         continue
-                    s = slot(captions, i, breaks)
+                    need = max(MIN_SECONDS, src.get("seconds", 0)) if drawn else MIN_SECONDS
+                    s = slot(captions, i, breaks, need, max(MAX_SECONDS, need + 2))
+                    if s and drawn and s[1] - s[0] < need - 0.5:
+                        why = f"場面の切れ目が近く、絵の文字を読み切れない（要る長さ {need:.0f} 秒）"
+                        continue
                     if not s:
                         why = "場面の切れ目が近くて短い"
                         continue
@@ -278,27 +313,35 @@ def propose(spec: dict, captions: list[dict], m: dict | None, setup: dict | None
                     got = (i, s)
                     break
                 if got:
-                    cands.append((got[1][0], got[1][1], word, src, captions[got[0]]["text"]))
+                    cands.append((got[1][0], got[1][1], word, src, captions[got[0]]["text"],
+                                  dg.words_near(captions, got[0], src) if drawn else 99))
                     per += 1
                 else:
                     skipped.append({"keyword": word, "source": src["id"], "at": captions[cl[0]]["start"], "reason": why})
 
     items, last = [], -1e9
-    for a, b, word, src, text in sorted(cands, key=lambda c: c[0]):
+    for a, b, word, src, text, _ in sorted(cands, key=lambda c: (c[0], -c[5])):
         if a < last + APART:
             skipped.append({"keyword": word, "source": src["id"], "at": a, "reason": f"前の差し込みから {APART:.0f} 秒以内"})
             continue
-        if m:
-            mode, box = place(vision.head_zones(m, a, b - a), aspect_of(src, root))
+        if src["kind"] == "diagram":  # 小窓では文字が読めないので、いつも大きく出す
+            mode, box = "full", panel_box(frame)
+        elif m:
+            mode, box = place(vision.head_zones(m, a, b - a), aspect_of(src, root), frame)
         else:  # 地図が無ければ頭の場所が分からないので、小窓にはしない
-            mode, box = "full", full_box(aspect_of(src, root))
+            mode, box = "full", full_box(aspect_of(src, root), frame)
         source = {k: src[k] for k in ("kind", "id", "at", "crop", "file", "title") if src.get(k) not in (None, "")}
-        if src["kind"] == "material":
-            source["sha256"] = _sha(_file(src, root))
+        if src["kind"] in ("material", "diagram"):
+            source["sha256"] = _key(src, root)
+        if src["kind"] == "diagram" and source["sha256"] != src["sha256"]:
+            raise InsertError(f"説明の絵の中身が一覧と違います: {src['id']}（diagrams import からやり直す）")
         # 名前は絵と時刻から付ける（素材が増えて案の並びが変わっても、承認した案の名前は変わらない）
         item = {"id": f"{src['id']}-{int(a) // 60:02d}{int(a) % 60:02d}", "at": a, "seconds": round(b - a, 2), "mode": mode, "box": box,
                 "keyword": word, "caption": text.replace("\n", " "), "source": source, "state": PROPOSED,
-                "reason": f"「{word}」の話に合わせて{'小窓' if mode == 'pip' else '全画面（小窓の置ける壁が無い・地図が無い）'}で出す"}
+                "reason": f"「{word}」の話に合わせて" + ("説明の絵を大きく出す" if src["kind"] == "diagram" else
+                                                       f"{'小窓' if mode == 'pip' else '全画面（小窓の置ける壁が無い・地図が無い）'}で出す")}
+        if frame != FRAME:
+            item["frame"] = list(frame)
         item["fingerprint"] = fingerprint(item)
         items.append(item)
         last = b
@@ -356,6 +399,9 @@ def ready(plan: dict, spec: dict, people: list[str] | None = None) -> list[dict]
     items = approved(plan, people)
     if not items:
         return []
+    held = [f"{it['id']}: {why}" for it in items if it["source"]["kind"] == "diagram" and (why := dg.stale(it["source"]))]
+    if held:
+        raise InsertError("承認した説明の絵が、今は使えません: " + " / ".join(held))
     bad = conflicts(items, spec)
     if bad:
         raise InsertError("承認の後に飾りが変わり、差し込みと重なっています（propose からやり直す）: " + " / ".join(bad))
@@ -453,10 +499,14 @@ def approved(plan: dict, people: list[str] | None = None) -> list[dict]:
 
 def picture(item: dict, video: Path | None, offset: float = 0.0, root: Path | None = None) -> Image.Image:
     src = item["source"]
-    if src["kind"] == "material":
-        if _sha(_file(src, root)) != src.get("sha256"):
+    if src["kind"] in ("material", "diagram"):
+        if _key(src, root) != src.get("sha256"):
             raise InsertError(f"素材の中身が、案を出したときと違います: {src['id']}（propose からやり直す）")
-        return Image.open(_file(src, root)).convert("RGB")
+        with Image.open(_file(src, root)) as im:
+            if src["kind"] == "diagram":
+                x0, y0, x1, y1 = item["box"]
+                return dg.paper(im.convert("RGBA"), (2 * (x1 - x0), 2 * (y1 - y0)))
+            return im.convert("RGB")
     if video is None:
         raise InsertError("収録の中の絵には --video が要ります")
     png = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{src['at'] + offset:.3f}", "-i", str(video), "-frames:v", "1",
@@ -471,8 +521,9 @@ def card(item: dict, pic: Image.Image) -> Image.Image:
     """差し込みの1枚（透明の 1280x720）。白い縁と金の線、うすい影。全画面は絵の所を暗くする。"""
     im = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     x0, y0, x1, y1 = item["box"]
-    if item["mode"] == "full":
-        ImageDraw.Draw(im).rectangle([FRAME[0], FRAME[1], FRAME[2], FLOOR], fill=(20, 8, 18, 215))
+    if item["mode"] == "full" and item["source"]["kind"] != "diagram":  # 説明の絵は板が明るく大きいので、暗くしない
+        f = item.get("frame") or FRAME
+        ImageDraw.Draw(im).rectangle([f[0], f[1], f[2], FLOOR], fill=(20, 8, 18, 215))
     shadow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     ImageDraw.Draw(shadow).rectangle([x0 + 4, y0 + 6, x1 + 10, y1 + 12], fill=(0, 0, 0, 130))
     im.alpha_composite(shadow.filter(ImageFilter.GaussianBlur(6)))
@@ -576,7 +627,7 @@ def report(plan: dict) -> str:
     lines += [f"  {ts(w['at'])} 「{w['keyword']}」{w['mentions']}回  {w['caption']}" for w in plan.get("wanted", [])]
     if plan.get("excluded"):
         lines.append(f"外した素材 {len(plan['excluded'])} 件")
-        lines += [f"  {e['id']} {e['reason']}" for e in plan["excluded"]]
+        lines += [f"  {e['id']} {e.get('title', '')} {ts(e['at']) + ' ' if 'at' in e else ''}{e['reason']}" for e in plan["excluded"]]
     return "\n".join(lines)
 
 
@@ -591,6 +642,8 @@ def main(argv: list[str] | None = None) -> int:
             s.add_argument("--captions", required=True, help="承認済みの字幕（固定 lock か *.subtitles.json）")
             s.add_argument("--map", help="映像を見る目の地図（vision scan）")
             s.add_argument("--materials", help="素材の一覧（JSON の配列）")
+            s.add_argument("--diagrams", action="store_true", help="説明の絵（backend/config/diagrams.json）も候補に出す")
+            s.add_argument("--materials-root", help="素材の file が相対のときの基準（説明の絵はこの中の diagrams/）")
         if name in ("sheet", "render"):
             s.add_argument("--video", required=True)
             s.add_argument("--out", required=True)
@@ -610,7 +663,10 @@ def main(argv: list[str] | None = None) -> int:
             mats = json.loads(Path(a.materials).read_text(encoding="utf-8")) if a.materials else []
             pkg = Path(spec["package"]).read_text(encoding="utf-8") if spec.get("package") else ""
             m = vision.load(a.map) if a.map else None
-            root = Path(a.materials).parent if a.materials else None
+            root = Path(a.materials_root) if a.materials_root else Path(a.materials).parent if a.materials else None
+            drawn = dg.load() if a.diagrams else None
+            if drawn and not all(_file(d, root).exists() for d in drawn):
+                raise InsertError("説明の絵がそろっていません（--materials-root の中の diagrams/ に置く）")
             breaks = sorted(set((vision.cuts(m) if m else []) + list((plan.get("setup") or {}).get("cut_points", []))))
             starts = [c["start"] for c in caps]
 
@@ -623,7 +679,7 @@ def main(argv: list[str] | None = None) -> int:
                         and not (m and head_hits([prev], m))
                         and not conflicts([prev], spec))
 
-            plan = merge(plan, propose(spec, caps, m, plan.get("setup"), mats, pkg, root), valid)
+            plan = merge(plan, propose(spec, caps, m, plan.get("setup"), mats, pkg, root, drawn), valid)
             plan["base"] = {"captions": captions_sha(caps), "from": Path(a.captions).name}
             save_plan(path, plan)
         elif a.cmd in ("approve", "reject"):

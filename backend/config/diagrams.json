@@ -1,0 +1,1688 @@
+{
+ "diagrams": [
+  {
+   "id": "zu01",
+   "title": "筆の部分の名前",
+   "group": "筆の部分",
+   "file": "01_fude_namae.png",
+   "sha256": "da9da658cd5a155aa4afe2214626446d0ac182852cdd889c31bfd80f8d8cb4f5",
+   "keywords": [
+    "筆",
+    "穂",
+    "軸",
+    "筆の部分"
+   ],
+   "labels": [
+    "穂",
+    "軸",
+    "かけひも"
+   ],
+   "seconds": 4.0,
+   "sources": [
+    "https://gaku-sha.com/life/brush-name",
+    "https://zenzine.jp/write/calligraphy/5728/"
+   ],
+   "expert": "not_needed",
+   "check": "",
+   "note": ""
+  },
+  {
+   "id": "zu02",
+   "title": "穂の部分の名前",
+   "group": "筆の部分",
+   "file": "02_ho_namae.png",
+   "sha256": "da3535ffa255e35d3ffa80afe795af708a7cb7404ab43ba4ebf3ab265baa1d59",
+   "keywords": [
+    "命毛",
+    "のど",
+    "腹",
+    "腰",
+    "穂先",
+    "根元"
+   ],
+   "labels": [
+    "腰",
+    "腹",
+    "のど",
+    "命毛"
+   ],
+   "seconds": 4.0,
+   "sources": [
+    "https://gaku-sha.com/life/brush-name",
+    "https://zenzine.jp/write/calligraphy/5728/"
+   ],
+   "expert": "needed",
+   "check": "4つの境目の位置（絵の境目は推測）",
+   "note": "呼び名と順番は出典どおり。境目の高さは推測"
+  },
+  {
+   "id": "zu03",
+   "title": "穂の長さのちがい",
+   "group": "筆の部分",
+   "file": "03_ho_nagasa.png",
+   "sha256": "ef0150036146b080b64f43f07d0dd457bd2da437ec9c79e46b45f0080b7a8716",
+   "keywords": [
+    "短鋒",
+    "中鋒",
+    "長鋒",
+    "穂の長さ",
+    "長い筆"
+   ],
+   "labels": [
+    "短鋒",
+    "太さの4倍",
+    "中鋒",
+    "太さの5倍",
+    "長鋒",
+    "太さの6〜7倍"
+   ],
+   "seconds": 8.0,
+   "sources": [
+    "https://togawaseishi.jp/calligraphy2/20211104223038/"
+   ],
+   "expert": "not_needed",
+   "check": "",
+   "note": "倍数は出典1社の目安。店によって分け方がちがう"
+  },
+  {
+   "id": "zu04",
+   "title": "毛のかたさ",
+   "group": "筆の部分",
+   "file": "04_ke_katasa.png",
+   "sha256": "4b9a6535ffb58de89d3cdc41caf830d1e1fdd1a1aa3a394b6e5619a24eed0bd4",
+   "keywords": [
+    "剛毛",
+    "兼毛",
+    "柔毛",
+    "かたい筆",
+    "やわらかい筆"
+   ],
+   "labels": [
+    "剛毛",
+    "かたい",
+    "兼毛",
+    "あいだ",
+    "柔毛",
+    "やわらかい"
+   ],
+   "seconds": 6.0,
+   "sources": [
+    "https://togawaseishi.jp/calligraphy2/20211104223038/",
+    "https://zenzine.jp/write/calligraphy/5728/"
+   ],
+   "expert": "not_needed",
+   "check": "",
+   "note": "曲がり方の大きさは、ちがいを見せるための絵"
+  },
+  {
+   "id": "zu05",
+   "title": "固め筆とさばき筆",
+   "group": "筆の部分",
+   "file": "05_katame_sabaki.png",
+   "sha256": "b2565c09d9f86ee07fcbed4bbcb3c0fcf34c930e225e77512f38d03648e5dfbe",
+   "keywords": [
+    "固め筆",
+    "さばき筆",
+    "筆をおろす",
+    "のり"
+   ],
+   "labels": [
+    "固め筆",
+    "のりで固めてある",
+    "さばき筆",
+    "ほぐれている"
+   ],
+   "seconds": 7.0,
+   "sources": [
+    "https://www.mitsumura-tosho.co.jp/webmaga/jugyou/shoshayogu/detail01"
+   ],
+   "expert": "not_needed",
+   "check": "",
+   "note": ""
+  },
+  {
+   "id": "zu06",
+   "title": "単鉤法（一本がけ）",
+   "group": "筆の持ち方",
+   "file": "06_tankoho.png",
+   "sha256": "9b7f43cb99c169daf1331def4abcac189484745301a11b225477f7baac127e20",
+   "keywords": [
+    "単鉤法",
+    "一本がけ",
+    "筆の持ち方",
+    "人さし指"
+   ],
+   "labels": [
+    "人さし指",
+    "親指",
+    "中指は内側",
+    "上から見ると",
+    "人さし指",
+    "親指",
+    "中指",
+    "単鉤法",
+    "外から1本"
+   ],
+   "seconds": 10.0,
+   "sources": [
+    "https://shodo-kanji.com/a3-1-3brush_hand.html",
+    "https://www.wakayama-shoufu.com/shodo-grip-technique/"
+   ],
+   "expert": "needed",
+   "check": "指の位置と、上から見た図の向き",
+   "note": ""
+  },
+  {
+   "id": "zu07",
+   "title": "双鉤法（二本がけ）",
+   "group": "筆の持ち方",
+   "file": "07_sokoho.png",
+   "sha256": "547fc78eaef4c96ba887ec089eed752a83fdcbdf26202fb63a65a78e60ac15bd",
+   "keywords": [
+    "双鉤法",
+    "二本がけ",
+    "太い筆の持ち方"
+   ],
+   "labels": [
+    "人さし指",
+    "中指",
+    "薬指は内側",
+    "上から見ると",
+    "人さし指",
+    "中指",
+    "親指",
+    "薬指",
+    "双鉤法",
+    "外から2本"
+   ],
+   "seconds": 11.0,
+   "sources": [
+    "https://shodo-kanji.com/a3-1-3brush_hand.html",
+    "https://www.edu.city.yokohama.jp/tr/ky/hamaup/theme04/docs/syosya/20230801syosya.pdf"
+   ],
+   "expert": "needed",
+   "check": "指の位置と、上から見た図の向き",
+   "note": ""
+  },
+  {
+   "id": "zu08",
+   "title": "懸腕法（ひじを上げる）",
+   "group": "筆の持ち方",
+   "file": "08_kenwanho.png",
+   "sha256": "5cfd5f97f162b28af44e36660c42ec27ccacf0cc8f99abf122012ab855e57579",
+   "keywords": [
+    "懸腕法",
+    "ひじを上げる",
+    "腕で書く",
+    "大きな字"
+   ],
+   "labels": [
+    "机からはなす",
+    "懸腕法"
+   ],
+   "seconds": 4.0,
+   "sources": [
+    "https://kotobank.jp/word/%E6%87%B8%E8%85%95%E6%B3%95-1531155",
+    "https://shodo-kanji.com/a3-1-2brush_arm.html"
+   ],
+   "expert": "needed",
+   "check": "腕の高さと手首の形",
+   "note": ""
+  },
+  {
+   "id": "zu09",
+   "title": "提腕法（机に軽くつける）",
+   "group": "筆の持ち方",
+   "file": "09_teiwanho.png",
+   "sha256": "376722bf076f096e1a903d2512fbd2b548f10eb51afe6768fc4e21c138f94f79",
+   "keywords": [
+    "提腕法",
+    "手首",
+    "ひじをつける",
+    "中くらいの字"
+   ],
+   "labels": [
+    "机に軽くつける",
+    "提腕法"
+   ],
+   "seconds": 4.0,
+   "sources": [
+    "https://shodo-kanji.com/a3-1-2brush_arm.html",
+    "https://kotobank.jp/word/%E6%87%B8%E8%85%95%E6%B3%95-1531155"
+   ],
+   "expert": "needed",
+   "check": "「手首も机につける」でよいか",
+   "note": "出典で説明が分かれる。「ひじをつけて手首は浮かせる」と書くページもある（ https://www.wakayama-shoufu.com/shodo-grip-technique/ ）"
+  },
+  {
+   "id": "zu10",
+   "title": "枕腕法（左手をまくらに）",
+   "group": "筆の持ち方",
+   "file": "10_chinwanho.png",
+   "sha256": "ff7ca27981fe209cc84e1bbfb79eac1c1c8f2e4c9a88bf7e032fa561d9bb673d",
+   "keywords": [
+    "枕腕法",
+    "小さな字",
+    "左手をまくら",
+    "小筆"
+   ],
+   "labels": [
+    "左手をまくらに",
+    "枕腕法"
+   ],
+   "seconds": 4.0,
+   "sources": [
+    "https://shodo-kanji.com/a3-1-2brush_arm.html",
+    "https://kotobank.jp/word/%E6%87%B8%E8%85%95%E6%B3%95-1531155"
+   ],
+   "expert": "needed",
+   "check": "左手の置き方（絵は横から見た略図）",
+   "note": ""
+  },
+  {
+   "id": "zu11",
+   "title": "墨のすり方1 水を落とす",
+   "group": "墨のすり方と濃さ",
+   "file": "11_suru_mizu.png",
+   "sha256": "d1597c75ef165b916759366b758a4d7d10d3a6602e81e7d937baf33c8887e638",
+   "keywords": [
+    "墨をする",
+    "水を落とす",
+    "硯に水",
+    "水は少し"
+   ],
+   "labels": [
+    "陸",
+    "水はほんの少し"
+   ],
+   "seconds": 4.0,
+   "sources": [
+    "https://kinkoen.jp/enjoy/",
+    "https://www.mitsumura-tosho.co.jp/webmaga/jugyou/shoshayogu/detail05"
+   ],
+   "expert": "not_needed",
+   "check": "",
+   "note": ""
+  },
+  {
+   "id": "zu12",
+   "title": "墨のすり方2 動かし方",
+   "group": "墨のすり方と濃さ",
+   "file": "12_suru_ugoki.png",
+   "sha256": "39e30cbf171990f6c931f0fe1caff76d960713270ffe7606df2a9afa1270c507",
+   "keywords": [
+    "円をかく",
+    "前後に動かす",
+    "力をぬく",
+    "ゆっくりする"
+   ],
+   "labels": [
+    "円をかくように",
+    "前後に",
+    "力をぬいて、ゆっくり"
+   ],
+   "seconds": 7.0,
+   "sources": [
+    "https://kinkoen.jp/enjoy/"
+   ],
+   "expert": "needed",
+   "check": "ふだんのすり方に近いのはどちらか",
+   "note": ""
+  },
+  {
+   "id": "zu13",
+   "title": "墨のすり方3 海へ落とす",
+   "group": "墨のすり方と濃さ",
+   "file": "13_suru_umi.png",
+   "sha256": "b6811d204eebc5f4fd53e520a4aa444d073b97e6450573f29d403f155ff0d3fa",
+   "keywords": [
+    "海に落とす",
+    "くり返す",
+    "墨がたまる"
+   ],
+   "labels": [
+    "海",
+    "陸",
+    "すれた墨を海へ落とし、くり返す"
+   ],
+   "seconds": 6.0,
+   "sources": [
+    "https://kinkoen.jp/enjoy/",
+    "https://www.mitsumura-tosho.co.jp/webmaga/jugyou/shoshayogu/detail05"
+   ],
+   "expert": "not_needed",
+   "check": "",
+   "note": ""
+  },
+  {
+   "id": "zu14",
+   "title": "墨の当て方",
+   "group": "墨のすり方と濃さ",
+   "file": "14_suru_ate.png",
+   "sha256": "3ad819a1c9be3e3bc99a9a5e99c21da5df21dc151a57afc53ceac5bbe7387b84",
+   "keywords": [
+    "まっすぐする",
+    "ななめにする",
+    "裏返す",
+    "墨の当て方"
+   ],
+   "labels": [
+    "まっすぐ",
+    "ときどき裏返す",
+    "ななめ"
+   ],
+   "seconds": 6.0,
+   "sources": [
+    "https://www.mitsumura-tosho.co.jp/webmaga/jugyou/shoshayogu/detail05",
+    "https://kinkoen.jp/enjoy/"
+   ],
+   "expert": "needed",
+   "check": "どちらをすすめるか",
+   "note": ""
+  },
+  {
+   "id": "zu15",
+   "title": "墨の濃さ",
+   "group": "墨のすり方と濃さ",
+   "file": "15_notan.png",
+   "sha256": "b7296f36e46ef22ffa1cbf7fcf553bd595863ef7b7b24e4f0697fde43978bcf2",
+   "keywords": [
+    "濃墨",
+    "淡墨",
+    "濃い墨",
+    "うすい墨",
+    "水を足す"
+   ],
+   "labels": [
+    "水を足す",
+    "濃墨",
+    "淡墨"
+   ],
+   "seconds": 4.0,
+   "sources": [
+    "https://boku-undo.co.jp/pages/122/",
+    "https://www.kuretakeshodo.com/media/choosing-sumi/"
+   ],
+   "expert": "not_needed",
+   "check": "",
+   "note": "色の段は見本。実際の濃さを測った物ではない"
+  },
+  {
+   "id": "zu16",
+   "title": "紙の大きさ",
+   "group": "紙の種類とにじみ",
+   "file": "16_kami_okisa.png",
+   "sha256": "c04b3a89f9d6bccacd7b1dc28d0d31a767789b7f2d6bc9cebeaeba6c75f9410e",
+   "keywords": [
+    "半紙",
+    "半切",
+    "全紙",
+    "紙の大きさ"
+   ],
+   "labels": [
+    "半紙",
+    "半切",
+    "全紙",
+    "全紙を",
+    "たてに半分で",
+    "半切"
+   ],
+   "seconds": 6.0,
+   "sources": [
+    "https://gigaplus.makeshop.jp/gamodo/assets/images/oyakudachi/sunpou.pdf"
+   ],
+   "expert": "not_needed",
+   "check": "",
+   "note": "絵の比率は出典の寸法どおり（半紙24.2×33.3cm、半切34.8×136.3cm、全紙70×136.3cm）"
+  },
+  {
+   "id": "zu17",
+   "title": "紙の表と裏",
+   "group": "紙の種類とにじみ",
+   "file": "17_kami_omoteura.png",
+   "sha256": "d0f67f505030e2647a2f91a955958fac3edd840d19868538ca020cbfe6ef9a1b",
+   "keywords": [
+    "紙の表",
+    "紙の裏",
+    "つるつる",
+    "ざらざら"
+   ],
+   "labels": [
+    "表",
+    "つるつる",
+    "裏",
+    "ざらざら"
+   ],
+   "seconds": 4.0,
+   "sources": [
+    "https://kyowa-online.jp/html/page33.html"
+   ],
+   "expert": "needed",
+   "check": "作品であえて裏を使うかどうか",
+   "note": "半紙の話。ざらざらの面を好んで使う書家もいる"
+  },
+  {
+   "id": "zu18",
+   "title": "にじむ紙とにじみにくい紙",
+   "group": "紙の種類とにじみ",
+   "file": "18_nijimu_kami.png",
+   "sha256": "98dd7053ddb349a96aeb6140a8bb28b392269f6aaacddc6fc79ed0d2f7190cfd",
+   "keywords": [
+    "にじむ",
+    "にじみ",
+    "にじみ止め",
+    "にじまない紙"
+   ],
+   "labels": [
+    "にじむ紙",
+    "にじみ止めなし",
+    "にじみにくい紙",
+    "にじみ止めあり"
+   ],
+   "seconds": 8.0,
+   "sources": [
+    "https://www.togawaseishi.com/hpgen/HPB/entries/36.html",
+    "https://www.togawaseishi.com/togawa/choose-youto.html"
+   ],
+   "expert": "not_needed",
+   "check": "",
+   "note": "にじみの広さは、ちがいを見せるための絵"
+  },
+  {
+   "id": "zu19",
+   "title": "にじみのしくみ",
+   "group": "紙の種類とにじみ",
+   "file": "19_nijimi_shikumi.png",
+   "sha256": "356a1f6866ab27391d136b88337490a6ecde8ae26bca03c57173274e45661a21",
+   "keywords": [
+    "なぜにじむ",
+    "せんい",
+    "すき間",
+    "しみこむ"
+   ],
+   "labels": [
+    "墨",
+    "紙のせんい",
+    "せんいのすき間を、墨が進む"
+   ],
+   "seconds": 6.0,
+   "sources": [
+    "https://www.togawaseishi.com/hpgen/HPB/entries/36.html"
+   ],
+   "expert": "not_needed",
+   "check": "",
+   "note": ""
+  },
+  {
+   "id": "zu20",
+   "title": "潤筆と渇筆（かすれ）",
+   "group": "紙の種類とにじみ",
+   "file": "20_junpitsu_kappitsu.png",
+   "sha256": "63108397e22a91e94a956009bb4500a8416f79225150fe740dec4aed0ed4679c",
+   "keywords": [
+    "かすれ",
+    "渇筆",
+    "潤筆",
+    "墨をふくませる"
+   ],
+   "labels": [
+    "潤筆",
+    "墨をたっぷり",
+    "渇筆",
+    "墨が少ない"
+   ],
+   "seconds": 6.0,
+   "sources": [
+    "https://kyowa-online.jp/html/page33.html"
+   ],
+   "expert": "needed",
+   "check": "かすれの出る所と形",
+   "note": ""
+  },
+  {
+   "id": "zu21",
+   "title": "硯の部分の名前",
+   "group": "硯の部分",
+   "file": "21_suzuri_namae.png",
+   "sha256": "1a51daaa1d3a697bcac108598cfa2034500662b6fa4b3eea68d28ff0bc4a1fa9",
+   "keywords": [
+    "硯",
+    "陸",
+    "海",
+    "縁",
+    "硯の部分"
+   ],
+   "labels": [
+    "海",
+    "墨をためる",
+    "陸",
+    "墨をする",
+    "縁"
+   ],
+   "seconds": 5.0,
+   "sources": [
+    "https://www.city.shimonoseki.lg.jp/uploaded/attachment/71645.pdf",
+    "https://kinkoen.jp/enjoy/"
+   ],
+   "expert": "not_needed",
+   "check": "",
+   "note": "海・陸・縁の3つだけに絞った"
+  },
+  {
+   "id": "zu22",
+   "title": "硯を横から切った形",
+   "group": "硯の部分",
+   "file": "22_suzuri_danmen.png",
+   "sha256": "edf7bd6c8ec1a9b99d7bb00522cd8200625e8c4bec23b95ebc8847fba5815cb0",
+   "keywords": [
+    "墨堂",
+    "墨池",
+    "落潮",
+    "硯の断面"
+   ],
+   "labels": [
+    "墨池（海）",
+    "落潮",
+    "墨堂（陸）"
+   ],
+   "seconds": 4.0,
+   "sources": [
+    "https://kotobank.jp/word/%E7%A1%AF-83894"
+   ],
+   "expert": "not_needed",
+   "check": "",
+   "note": "深さと角度は略図"
+  },
+  {
+   "id": "zu23",
+   "title": "鋒鋩のはたらき",
+   "group": "硯の部分",
+   "file": "23_hobo.png",
+   "sha256": "09c560c646f65fabb3d94a3465b896013a616d068c61a49e13d2e6c22e434e54",
+   "keywords": [
+    "鋒鋩",
+    "細かいでこぼこ",
+    "墨がおりる",
+    "目立て"
+   ],
+   "labels": [
+    "墨",
+    "鋒鋩",
+    "細かいでこぼこが",
+    "墨をすりおろす",
+    "硯の表面を大きくすると"
+   ],
+   "seconds": 9.0,
+   "sources": [
+    "https://www.mitsumura-tosho.co.jp/webmaga/jugyou/shoshayogu/detail05"
+   ],
+   "expert": "not_needed",
+   "check": "",
+   "note": "でこぼこの大きさは、とても大きくかいた略図"
+  },
+  {
+   "id": "zu24",
+   "title": "硯の形",
+   "group": "硯の部分",
+   "file": "24_suzuri_katachi.png",
+   "sha256": "3ae9a9c4f32a343fa791c981dcd0571c8e2983339d30353d0ae3902cacf23822",
+   "keywords": [
+    "硯の形",
+    "丸い硯",
+    "長方形の硯",
+    "風字硯"
+   ],
+   "labels": [
+    "長方形",
+    "正方形",
+    "円形",
+    "だ円形",
+    "風字形"
+   ],
+   "seconds": 6.0,
+   "sources": [
+    "https://kotobank.jp/word/%E7%A1%AF-83894"
+   ],
+   "expert": "not_needed",
+   "check": "",
+   "note": "海の広さと位置は略図"
+  },
+  {
+   "id": "zu25",
+   "title": "横画（よこの線）",
+   "group": "基本の線",
+   "file": "25_yokokaku.png",
+   "sha256": "233e27007b4983357e7a94ea1d113af6a2e23c25607a79731b1697994595ce38",
+   "keywords": [
+    "横画",
+    "よこの線",
+    "始筆",
+    "送筆",
+    "終筆",
+    "トン・スー・トン"
+   ],
+   "labels": [
+    "始筆",
+    "45度で入る",
+    "送筆",
+    "軸を回さず横へ",
+    "終筆",
+    "止めて、もどす"
+   ],
+   "seconds": 8.0,
+   "sources": [
+    "https://www.edu.city.yokohama.jp/tr/ky/hamaup/theme04/docs/syosya/20230801syosya.pdf",
+    "https://shodo-kanji.com/a3-4-3write_lines.html"
+   ],
+   "expert": "needed",
+   "check": "線の形",
+   "note": ""
+  },
+  {
+   "id": "zu26",
+   "title": "縦画（たての線）",
+   "group": "基本の線",
+   "file": "26_tatekaku.png",
+   "sha256": "bdc99f25b2372f2b399f4a5601104bc646f3c611044ed85f88ff8902a0775cf1",
+   "keywords": [
+    "縦画",
+    "たての線",
+    "まっすぐ下へ"
+   ],
+   "labels": [
+    "始筆",
+    "45度で入る",
+    "送筆",
+    "まっすぐ下へ",
+    "終筆",
+    "止めて、もどす"
+   ],
+   "seconds": 8.0,
+   "sources": [
+    "https://www.edu.city.yokohama.jp/tr/ky/hamaup/theme04/docs/syosya/20230801syosya.pdf"
+   ],
+   "expert": "needed",
+   "check": "線の形",
+   "note": ""
+  },
+  {
+   "id": "zu27",
+   "title": "とめ・はね・はらい",
+   "group": "基本の線",
+   "file": "27_tome_hane_harai.png",
+   "sha256": "5ce2ac73c764156c1d6491b4f4f569f54ffa372f62a86fb8dd165465b74538b6",
+   "keywords": [
+    "とめ",
+    "はね",
+    "はらい",
+    "線の終わり"
+   ],
+   "labels": [
+    "とめ",
+    "止める",
+    "はね",
+    "まとめて、はね上げる",
+    "はらい",
+    "だんだん力をぬく"
+   ],
+   "seconds": 9.0,
+   "sources": [
+    "https://www.edu.city.yokohama.jp/tr/ky/hamaup/theme04/docs/syosya/20230801syosya.pdf"
+   ],
+   "expert": "needed",
+   "check": "3つの終わりの形",
+   "note": ""
+  },
+  {
+   "id": "zu28",
+   "title": "左はらい",
+   "group": "基本の線",
+   "file": "28_hidari_harai.png",
+   "sha256": "e10bb6b3d6b2c23ad9b20228df813500fb365428f23cbeb4b87172515593930d",
+   "keywords": [
+    "左はらい",
+    "左にはらう",
+    "穂先をまとめる"
+   ],
+   "labels": [
+    "45度で入る",
+    "ゆっくり曲がる",
+    "穂先をまとめて、ぬく",
+    "左はらい"
+   ],
+   "seconds": 8.0,
+   "sources": [
+    "https://www.edu.city.yokohama.jp/tr/ky/hamaup/theme04/docs/syosya/20230801syosya.pdf",
+    "https://shodo-kanji.com/a3-4-5write_sweep.html"
+   ],
+   "expert": "needed",
+   "check": "曲がり方と、ぬく所",
+   "note": ""
+  },
+  {
+   "id": "zu29",
+   "title": "右はらい",
+   "group": "基本の線",
+   "file": "29_migi_harai.png",
+   "sha256": "a9a404ac29b0db5d73ac7ee314354e609f371a868d3c3827daa87bc542d7b798",
+   "keywords": [
+    "右はらい",
+    "右にはらう",
+    "一度止める"
+   ],
+   "labels": [
+    "だんだん力を入れる",
+    "一度止める",
+    "横へぬく",
+    "右はらい"
+   ],
+   "seconds": 8.0,
+   "sources": [
+    "https://www.edu.city.yokohama.jp/tr/ky/hamaup/theme04/docs/syosya/20230801syosya.pdf",
+    "https://shodo-kanji.com/a3-4-5write_sweep.html"
+   ],
+   "expert": "needed",
+   "check": "止める所の太さと、ぬく向き",
+   "note": ""
+  },
+  {
+   "id": "zu30",
+   "title": "折れ・曲がり・そり",
+   "group": "基本の線",
+   "file": "30_ore_magari_sori.png",
+   "sha256": "2428d056d3e9c341690ef280ce7051928d933efe4e1c8bf401ebfcb2518b30f3",
+   "keywords": [
+    "折れ",
+    "曲がり",
+    "そり",
+    "角で止める"
+   ],
+   "labels": [
+    "折れ",
+    "角で一度止める",
+    "曲がり",
+    "止めずに丸く",
+    "そり",
+    "大きな円の一部"
+   ],
+   "seconds": 9.0,
+   "sources": [
+    "https://www.mitsumura-tosho.co.jp/webmaga/jugyou/shosha-koza/koza-04",
+    "https://www.edu.city.yokohama.jp/tr/ky/hamaup/theme04/docs/syosya/20230801syosya.pdf"
+   ],
+   "expert": "needed",
+   "check": "3つの形。曲がりの入りで止めるかどうか",
+   "note": "曲がりは「止めない」と「たてから曲がる前に一度止める」の両方の説明がある"
+  },
+  {
+   "id": "zu31",
+   "title": "始筆の角度",
+   "group": "基本の線",
+   "file": "31_shihitsu_45.png",
+   "sha256": "5e99fb7e83688a7aa44d0584193ed8b8b8624a4b17bdfe9f5df942eb1169af51",
+   "keywords": [
+    "始筆",
+    "45度",
+    "10時半",
+    "筆を入れる向き"
+   ],
+   "labels": [
+    "10時半の向き",
+    "45度",
+    "始筆",
+    "筆の軸は回さない"
+   ],
+   "seconds": 7.0,
+   "sources": [
+    "https://www.edu.city.yokohama.jp/tr/ky/hamaup/theme04/docs/syosya/20230801syosya.pdf",
+    "https://shodo-kanji.com/a3-4-3write_lines.html"
+   ],
+   "expert": "needed",
+   "check": "角度の見せ方",
+   "note": ""
+  },
+  {
+   "id": "zu32",
+   "title": "露鋒と蔵鋒",
+   "group": "基本の線",
+   "file": "32_roho_zoho.png",
+   "sha256": "3a99b695a50585e7521eacc6f48c619a9cf37557bf7933e922be6ecda41bdc23",
+   "keywords": [
+    "露鋒",
+    "蔵鋒",
+    "穂先を見せる",
+    "穂先をかくす"
+   ],
+   "labels": [
+    "露鋒",
+    "穂先が見える",
+    "蔵鋒",
+    "穂先をかくす"
+   ],
+   "seconds": 6.0,
+   "sources": [
+    "https://shodo-kanji.com/b1-5-3rohou_zouhou.html"
+   ],
+   "expert": "needed",
+   "check": "入りの形と、筆の道すじ",
+   "note": ""
+  },
+  {
+   "id": "zu33",
+   "title": "永字八法",
+   "group": "基本の線",
+   "file": "33_eiji_happo.png",
+   "sha256": "c0e1be3b14dcd9a82523db46525ab721efb221ed1433d6438d54680a8634a6a1",
+   "keywords": [
+    "永字八法",
+    "「永」の字",
+    "八つの線"
+   ],
+   "labels": [
+    "側",
+    "点",
+    "勒",
+    "よこ",
+    "努",
+    "たて",
+    "趯",
+    "はね",
+    "策",
+    "右上がり",
+    "掠",
+    "左はらい",
+    "啄",
+    "短いはらい",
+    "磔",
+    "右はらい"
+   ],
+   "seconds": 10.0,
+   "sources": [
+    "https://ja.wikipedia.org/wiki/%E6%B0%B8%E5%AD%97%E5%85%AB%E6%B3%95"
+   ],
+   "expert": "needed",
+   "check": "字の形、番号の位置、8つの読み",
+   "note": "「趯」は書体によって入っていない。その時は別の書体で出る"
+  },
+  {
+   "id": "zu34",
+   "title": "書体の移り変わり（よこ線で）",
+   "group": "書体の移り変わり",
+   "file": "34_shotai_nagare.png",
+   "sha256": "18896c9e577c626f3fd41a624a596d3b868a61e1bbe4d0b86fc4618e82e2ab3f",
+   "keywords": [
+    "書体の歴史",
+    "篆書",
+    "隷書",
+    "草書",
+    "行書",
+    "楷書"
+   ],
+   "labels": [
+    "篆書",
+    "太さが同じ",
+    "隷書",
+    "波うつ",
+    "草書",
+    "くずす",
+    "行書",
+    "つながる",
+    "楷書",
+    "一画ずつ",
+    "同じよこ線でも、書体で形がちがう",
+    "古い",
+    "新しい"
+   ],
+   "seconds": 12.0,
+   "sources": [
+    "https://shodo-kanji.com/b1-1-1kanji_style.html",
+    "https://www.museum.or.jp/report/1138"
+   ],
+   "expert": "needed",
+   "check": "5つのよこ線の形",
+   "note": "順番は出典どおり。生まれた時期は重なっていて、草書と行書の前後には説がある"
+  },
+  {
+   "id": "zu35",
+   "title": "「山」を五つの書体で",
+   "group": "書体の移り変わり",
+   "file": "35_yama_gotai.png",
+   "sha256": "139648abe176e1056e67c69bf89278a96310d1fa4a3994890096a6d728509ad2",
+   "keywords": [
+    "五つの書体",
+    "山の字",
+    "字の形の変化"
+   ],
+   "labels": [
+    "篆書",
+    "隷書",
+    "草書",
+    "行書",
+    "楷書",
+    "「山」",
+    "古い順"
+   ],
+   "seconds": 6.0,
+   "sources": [
+    "https://shodo-kanji.com/b1-1-1kanji_style.html",
+    "https://en.wiktionary.org/wiki/%E5%B1%B1"
+   ],
+   "expert": "needed",
+   "check": "5つの字の形（自作の線。昔の名品の写しではない）",
+   "note": "篆書の形は出典2の小篆の図と見くらべた。ほかの4つは要確認"
+  },
+  {
+   "id": "zu36",
+   "title": "篆書の線の決まり",
+   "group": "書体の移り変わり",
+   "file": "36_tensho.png",
+   "sha256": "bd592d304d0efd61ec0b5bb594a3f212daa958ed3a4a887b1b1775df98dc26d3",
+   "keywords": [
+    "篆書",
+    "はんこの字",
+    "太さが同じ",
+    "左右がそろう"
+   ],
+   "labels": [
+    "篆書",
+    "線の太さが同じ",
+    "左右がそろう",
+    "角がまるい",
+    "たてに長い"
+   ],
+   "seconds": 8.0,
+   "sources": [
+    "https://shodo-kanji.com/b1-1-6tensho_seal_engraving_style.html"
+   ],
+   "expert": "needed",
+   "check": "字の形",
+   "note": ""
+  },
+  {
+   "id": "zu37",
+   "title": "隷書の波磔",
+   "group": "書体の移り変わり",
+   "file": "37_reisho_hataku.png",
+   "sha256": "8f42476ff0cee807e9363c2f2c730907d94f70c0c6b60d004e8089857f9fbfe9",
+   "keywords": [
+    "隷書",
+    "波磔",
+    "蚕頭燕尾",
+    "波うつ線"
+   ],
+   "labels": [
+    "蚕頭",
+    "まるく入る",
+    "燕尾",
+    "力を入れて、はらう",
+    "波磔",
+    "一つの字に、ふつう一か所"
+   ],
+   "seconds": 10.0,
+   "sources": [
+    "https://asiasealart.jp/blogs/trivia/reisho-henkan-otehon",
+    "https://shodo-kanji.com/b1-1-5reisho_clerical_script.html"
+   ],
+   "expert": "needed",
+   "check": "蚕頭と燕尾の形",
+   "note": ""
+  },
+  {
+   "id": "zu38",
+   "title": "楷書・行書・草書",
+   "group": "書体の移り変わり",
+   "file": "38_kai_gyo_so.png",
+   "sha256": "0d75bf47c3e87428169778d4fb4bdc4a482bd742349fc3c1b6ff640dc92a423b",
+   "keywords": [
+    "楷書",
+    "行書",
+    "草書",
+    "つなげて書く",
+    "くずす"
+   ],
+   "labels": [
+    "楷書",
+    "一画ずつ書く",
+    "行書",
+    "線がつながる",
+    "草書",
+    "くずして、はやく"
+   ],
+   "seconds": 8.0,
+   "sources": [
+    "https://shodo-kanji.com/b1-1-3gyosho_semicursive_style.html",
+    "https://shodo-kanji.com/b1-1-4sosho_cursive_style.html"
+   ],
+   "expert": "needed",
+   "check": "「三」の行書と草書の形",
+   "note": ""
+  },
+  {
+   "id": "zu39",
+   "title": "「安」から「あ」へ",
+   "group": "書体の移り変わり",
+   "file": "39_an_a.png",
+   "sha256": "2532715e94bebfcbee8c6e6083b7ceafdf8aa82dc030ba6b26187bdf2b6f4364",
+   "keywords": [
+    "ひらがなの生まれ",
+    "万葉仮名",
+    "安",
+    "くずす"
+   ],
+   "labels": [
+    "安",
+    "漢字",
+    "くずした「安」",
+    "はやく書く",
+    "あ",
+    "ひらがな"
+   ],
+   "seconds": 7.0,
+   "sources": [
+    "https://cid.ninjal.ac.jp/kana/list/",
+    "https://www.futurelearn.com/info/courses/japanese-rare-books-culture-j/0/steps/96495"
+   ],
+   "expert": "needed",
+   "check": "3つの字の形、とくに真ん中のくずし方",
+   "note": "真ん中の字は、間を見せるための自作"
+  },
+  {
+   "id": "zu40",
+   "title": "「伊」から「イ」へ",
+   "group": "書体の移り変わり",
+   "file": "40_i_i.png",
+   "sha256": "d185d1fb1fe06f8feb0175d3375c20aa15406a2a81db68c3ae172aef380dc620",
+   "keywords": [
+    "カタカナの生まれ",
+    "伊",
+    "字の一部"
+   ],
+   "labels": [
+    "左がわを使う",
+    "伊",
+    "漢字",
+    "イ",
+    "カタカナ"
+   ],
+   "seconds": 6.0,
+   "sources": [
+    "https://www.futurelearn.com/info/courses/japanese-rare-books-culture-j/0/steps/96495"
+   ],
+   "expert": "needed",
+   "check": "2つの字の形",
+   "note": ""
+  },
+  {
+   "id": "zu41",
+   "title": "掛け軸の部分の名前",
+   "group": "作品の形",
+   "file": "41_kakejiku.png",
+   "sha256": "18410f1e4813f9d863bf2c4cd09e830bc3fb05ca03133bfd83664567a32f1844",
+   "keywords": [
+    "掛け軸",
+    "一文字",
+    "風帯",
+    "軸先",
+    "本紙"
+   ],
+   "labels": [
+    "掛緒",
+    "風帯",
+    "一文字",
+    "本紙",
+    "中廻し",
+    "軸先",
+    "天",
+    "地"
+   ],
+   "seconds": 6.0,
+   "sources": [
+    "https://www.ndl.go.jp/file/preservation/cooperation/training_forum/07_supple6_jiku_kozo.pdf"
+   ],
+   "expert": "not_needed",
+   "check": "",
+   "note": "よくある形の略図。流派や形で変わる"
+  },
+  {
+   "id": "zu42",
+   "title": "色紙と短冊の大きさ",
+   "group": "作品の形",
+   "file": "42_shikishi_tanzaku.png",
+   "sha256": "60743c9459b93b4ce69902c255037131bd508009702f143f0c1cc7112556d4f2",
+   "keywords": [
+    "色紙",
+    "短冊",
+    "作品の大きさ"
+   ],
+   "labels": [
+    "色紙",
+    "242×272mm",
+    "短冊",
+    "60×364mm",
+    "半紙",
+    "（くらべるため）"
+   ],
+   "seconds": 9.0,
+   "sources": [
+    "https://www.art-maruni.com/contents/size",
+    "https://gigaplus.makeshop.jp/gamodo/assets/images/oyakudachi/sunpou.pdf"
+   ],
+   "expert": "not_needed",
+   "check": "",
+   "note": "絵の比率は出典の寸法どおり"
+  },
+  {
+   "id": "zu43",
+   "title": "額の重なり方",
+   "group": "作品の形",
+   "file": "43_gaku.png",
+   "sha256": "81ee5a8529e8a84993ab3a9e614ab77c528a3f2388a08f70b1ca35b01f0c8828",
+   "keywords": [
+    "額",
+    "額縁",
+    "額装",
+    "マット",
+    "作品を飾る"
+   ],
+   "labels": [
+    "裏板",
+    "作品",
+    "マット",
+    "アクリル板",
+    "額縁",
+    "前",
+    "うしろ"
+   ],
+   "seconds": 6.0,
+   "sources": [
+    "https://gaku-yasui.co.jp/knowhow/method_tools/frame-method-210"
+   ],
+   "expert": "not_needed",
+   "check": "",
+   "note": "マットを使う形。使わない額もある"
+  },
+  {
+   "id": "zu44",
+   "title": "巻物の部分の名前",
+   "group": "作品の形",
+   "file": "44_makimono.png",
+   "sha256": "2ac7b34325b32ba379365abc31b638e5a0ed714ad919b72aa3a8eea22e42ad6c",
+   "keywords": [
+    "巻物",
+    "巻子",
+    "軸先",
+    "表紙",
+    "巻緒"
+   ],
+   "labels": [
+    "軸先",
+    "本紙",
+    "表紙",
+    "巻緒",
+    "巻物"
+   ],
+   "seconds": 4.0,
+   "sources": [
+    "https://www.ndl.go.jp/file/preservation/cooperation/training_forum/06_supple5_kansu_kozo.pdf"
+   ],
+   "expert": "not_needed",
+   "check": "",
+   "note": ""
+  },
+  {
+   "id": "zu45",
+   "title": "落款の場所（たての作品）",
+   "group": "落款の場所",
+   "file": "45_rakkan_basho.png",
+   "sha256": "ba1e837733f3e5359c120d7bbd542f452a242869a84a9a863b0934f0642417ed",
+   "keywords": [
+    "落款",
+    "印を押す場所",
+    "署名",
+    "引首印",
+    "名前を書く"
+   ],
+   "labels": [
+    "引首印",
+    "書き出しの右上",
+    "署名",
+    "姓名印",
+    "雅号印"
+   ],
+   "seconds": 6.0,
+   "sources": [
+    "https://kyohanko.o.oo7.jp/rakkann.htm",
+    "https://note.com/redcolor1974/n/nd5f43398268a"
+   ],
+   "expert": "needed",
+   "check": "署名と印の場所、大きさのつり合い",
+   "note": "引首印は入れないこともある"
+  },
+  {
+   "id": "zu46",
+   "title": "三つの印",
+   "group": "落款の場所",
+   "file": "46_in_mittsu.png",
+   "sha256": "83d831a180b17c76ba156b2a336e791f6424ec212f786cce23892df03e62d1db",
+   "keywords": [
+    "姓名印",
+    "雅号印",
+    "引首印",
+    "はんこの種類"
+   ],
+   "labels": [
+    "姓名印",
+    "本名",
+    "雅号印",
+    "書家としての名",
+    "引首印",
+    "好きな言葉",
+    "姓名印は白い字、雅号印は赤い字が多い"
+   ],
+   "seconds": 12.0,
+   "sources": [
+    "https://syodou-konohanakai.com/column/rakkan.html",
+    "https://note.com/redcolor1974/n/nd5f43398268a"
+   ],
+   "expert": "needed",
+   "check": "印の字の形（見本の「山」）と、美麗さんの使い分け",
+   "note": "印の字は見本。実在の印ではない"
+  },
+  {
+   "id": "zu47",
+   "title": "白文と朱文",
+   "group": "落款の場所",
+   "file": "47_hakubun_shubun.png",
+   "sha256": "4f824ddcaf155f6a81234fb7f890eded3f5b1b571ef90c97fbff53cddf7c59fa",
+   "keywords": [
+    "白文",
+    "朱文",
+    "白い字の印",
+    "赤い字の印",
+    "印をほる"
+   ],
+   "labels": [
+    "印の断面",
+    "白文",
+    "字をほる",
+    "印の断面",
+    "朱文",
+    "まわりをほる"
+   ],
+   "seconds": 8.0,
+   "sources": [
+    "https://syodou-konohanakai.com/column/rakkan.html",
+    "https://www.pref.aomori.lg.jp/soshiki/kyoiku/e-kyodokan/files/2013-0406-0942.pdf"
+   ],
+   "expert": "not_needed",
+   "check": "",
+   "note": "断面は略図"
+  },
+  {
+   "id": "zu48",
+   "title": "署名と印の間",
+   "group": "落款の場所",
+   "file": "48_in_aida.png",
+   "sha256": "7fbddf5ddb48ae7415db4993fcda8bd41b29a2ad10c149efb2831eb27dbb864d",
+   "keywords": [
+    "印の間",
+    "ひとつ分あける",
+    "印の大きさ",
+    "印の並べ方"
+   ],
+   "labels": [
+    "署名",
+    "印ひとつ分あける",
+    "上は姓名印（白い字）",
+    "下は雅号印（赤い字）",
+    "印は署名の字と",
+    "同じか、少し小さく"
+   ],
+   "seconds": 12.0,
+   "sources": [
+    "https://syodou-konohanakai.com/column/rakkan.html",
+    "https://note.com/redcolor1974/n/nd5f43398268a"
+   ],
+   "expert": "needed",
+   "check": "間のあけ方",
+   "note": ""
+  },
+  {
+   "id": "zu49",
+   "title": "墨づくりの流れ",
+   "group": "墨づくり",
+   "file": "49_sumi_nagare.png",
+   "sha256": "886d422d05e00e622b49c6821939abd099cc41a004193714f0db5c9e8dd5289a",
+   "keywords": [
+    "墨づくり",
+    "墨ができるまで",
+    "固形墨"
+   ],
+   "labels": [
+    "すすを取る",
+    "にかわと練る",
+    "型に入れる",
+    "灰でかわかす",
+    "風でかわかす",
+    "みがき・彩色"
+   ],
+   "seconds": 10.0,
+   "sources": [
+    "https://kinkoen.jp/about/solidink/",
+    "https://makingthingsnews.com/notes/narasumi2"
+   ],
+   "expert": "not_needed",
+   "check": "",
+   "note": "油煙墨の流れ。工房で順番と時間がちがう"
+  },
+  {
+   "id": "zu50",
+   "title": "墨づくり 煤を取る",
+   "group": "墨づくり",
+   "file": "50_saien.png",
+   "sha256": "6c1acb66731b37fa4059153d7677336c072568397353b4c815cbab5d2c9c17da",
+   "keywords": [
+    "採煙",
+    "煤",
+    "油煙",
+    "火をたく"
+   ],
+   "labels": [
+    "煤",
+    "火",
+    "油",
+    "灯芯",
+    "採煙"
+   ],
+   "seconds": 4.0,
+   "sources": [
+    "https://kinkoen.jp/about/solidink/",
+    "https://boku-undo.co.jp/pages/122/"
+   ],
+   "expert": "not_needed",
+   "check": "",
+   "note": "油煙の場合。松煙は取り方がちがう"
+  },
+  {
+   "id": "zu51",
+   "title": "墨づくり 型入れ",
+   "group": "墨づくり",
+   "file": "51_kataire.png",
+   "sha256": "933a498bc05239fcf39d071d7dc4f438ba0c18965f181f1862316dd4ab69b103",
+   "keywords": [
+    "型入れ",
+    "木型",
+    "生墨"
+   ],
+   "labels": [
+    "木型",
+    "生墨",
+    "まだ、やわらかい墨",
+    "木型",
+    "型入れ"
+   ],
+   "seconds": 6.0,
+   "sources": [
+    "https://kinkoen.jp/about/solidink/",
+    "https://makingthingsnews.com/notes/narasumi2"
+   ],
+   "expert": "not_needed",
+   "check": "",
+   "note": "木型の細かい作りは略図"
+  },
+  {
+   "id": "zu52",
+   "title": "墨づくり 灰乾燥",
+   "group": "墨づくり",
+   "file": "52_haikanso.png",
+   "sha256": "191efde0003891c15a51115576abdff3c3199ae30e960aac716c202a03111cc4",
+   "keywords": [
+    "灰乾燥",
+    "灰に入れる",
+    "新聞紙",
+    "ゆっくりかわかす"
+   ],
+   "labels": [
+    "木灰",
+    "新聞紙",
+    "墨",
+    "小さい墨は約1週間",
+    "大きい墨は3〜5週間",
+    "灰乾燥"
+   ],
+   "seconds": 9.0,
+   "sources": [
+    "https://kinkoen.jp/about/solidink/",
+    "https://makingthingsnews.com/notes/narasumi2"
+   ],
+   "expert": "not_needed",
+   "check": "",
+   "note": "日数は錦光園の例"
+  },
+  {
+   "id": "zu53",
+   "title": "筆づくりの流れ",
+   "group": "筆づくり",
+   "file": "53_fude_nagare.png",
+   "sha256": "a7bf1f777f09fe682559de0335f206777a565169057f327f98fa11bd182bdb94",
+   "keywords": [
+    "筆づくり",
+    "筆ができるまで"
+   ],
+   "labels": [
+    "毛組み",
+    "火のし・毛もみ",
+    "すん切り",
+    "ねりまぜ",
+    "糸じめ",
+    "のりがため"
+   ],
+   "seconds": 8.0,
+   "sources": [
+    "https://www.city.fukuyama.hiroshima.jp/uploaded/attachment/190317.pdf",
+    "https://www.gov-online.go.jp/eng/publicity/book/hlj/html/201609/201609_12_jp.html"
+   ],
+   "expert": "not_needed",
+   "check": "",
+   "note": "福山筆の6つの工程。熊野筆は分け方がちがう"
+  },
+  {
+   "id": "zu54",
+   "title": "筆づくり 長さのちがう毛",
+   "group": "筆づくり",
+   "file": "54_kegumi.png",
+   "sha256": "c71d79d71284373dd86e6ae96580f5be01bdac25d1b5d88e66000036ebb10b1d",
+   "keywords": [
+    "毛組み",
+    "毛の長さ",
+    "毛を切り分ける"
+   ],
+   "labels": [
+    "命毛",
+    "のど",
+    "腹",
+    "腰",
+    "長さのちがう毛を、分けてそろえる",
+    "まぜて、穂の形に"
+   ],
+   "seconds": 9.0,
+   "sources": [
+    "https://www.city.fukuyama.hiroshima.jp/uploaded/attachment/190317.pdf",
+    "https://www.gov-online.go.jp/eng/publicity/book/hlj/html/201609/201609_12_jp.html"
+   ],
+   "expert": "needed",
+   "check": "4つの場所の名前との対応",
+   "note": "長さを分けることは出典どおり。4つに分けた絵と、名前との対応は推測。熊野筆の記事では5つの長さ"
+  },
+  {
+   "id": "zu55",
+   "title": "筆づくり ねりまぜ",
+   "group": "筆づくり",
+   "file": "55_nerimaze.png",
+   "sha256": "b8d1172dc218661780379ae39d6ecb59d3913f8d432b6a85bca419cf3672ccfe",
+   "keywords": [
+    "ねりまぜ",
+    "練り混ぜ",
+    "折り返す",
+    "毛をまぜる"
+   ],
+   "labels": [
+    "うすくのばす",
+    "折り返す",
+    "重ねる",
+    "ねりまぜ",
+    "なんども折って、毛をむらなくまぜる"
+   ],
+   "seconds": 10.0,
+   "sources": [
+    "https://www.city.fukuyama.hiroshima.jp/uploaded/attachment/190317.pdf",
+    "https://www.gov-online.go.jp/eng/publicity/book/hlj/html/201609/201609_12_jp.html"
+   ],
+   "expert": "not_needed",
+   "check": "",
+   "note": ""
+  },
+  {
+   "id": "zu56",
+   "title": "筆づくり 糸じめ",
+   "group": "筆づくり",
+   "file": "56_itojime.png",
+   "sha256": "9193fbabf374511390371bd329a66a04eccec5ed7a1c8f681e8034f30c7f392a",
+   "keywords": [
+    "糸じめ",
+    "麻糸",
+    "焼きごて",
+    "根元をしばる"
+   ],
+   "labels": [
+    "焼きごて",
+    "根元を焼いて、しめる",
+    "麻糸",
+    "穂先",
+    "糸じめ"
+   ],
+   "seconds": 7.0,
+   "sources": [
+    "https://www.city.fukuyama.hiroshima.jp/uploaded/attachment/190317.pdf",
+    "https://www.gov-online.go.jp/eng/publicity/book/hlj/html/201609/201609_12_jp.html"
+   ],
+   "expert": "not_needed",
+   "check": "",
+   "note": "こての形は略図"
+  },
+  {
+   "id": "zu57",
+   "title": "紙すきの流れ",
+   "group": "紙すき",
+   "file": "57_kami_nagare.png",
+   "sha256": "c525f23b7855b5211f6dca8b0ddde9c714f07ac61847626925f8317c9550abc0",
+   "keywords": [
+    "紙すき",
+    "和紙ができるまで",
+    "手すき和紙"
+   ],
+   "labels": [
+    "皮をはぐ",
+    "煮る",
+    "たたく",
+    "すく",
+    "しぼる",
+    "かわかす"
+   ],
+   "seconds": 6.0,
+   "sources": [
+    "https://www.city.mino.gifu.jp/minogami/docs/2408.html",
+    "https://www.city.mino.gifu.jp/honminoshi/docs/process.html"
+   ],
+   "expert": "not_needed",
+   "check": "",
+   "note": "美濃の工程を6つにまとめた。さらし、ちりとりなどは省いた"
+  },
+  {
+   "id": "zu58",
+   "title": "紙すき 楮の皮",
+   "group": "紙すき",
+   "file": "58_kozo.png",
+   "sha256": "6c2c249315e1ca54289a66dda3cd94eafb415a1fff8cd2ca3791a2da282fca3b",
+   "keywords": [
+    "楮",
+    "白皮",
+    "黒皮",
+    "紙の原料"
+   ],
+   "labels": [
+    "黒皮",
+    "取りのぞく",
+    "白皮",
+    "紙になる",
+    "芯",
+    "薪（まき）にする",
+    "楮",
+    "枝を切ったところ"
+   ],
+   "seconds": 9.0,
+   "sources": [
+    "https://www.mlit.go.jp/tagengo-db/common/001653448.pdf",
+    "https://www.city.mino.gifu.jp/minogami/docs/2408.html"
+   ],
+   "expert": "not_needed",
+   "check": "",
+   "note": "皮の厚さは、見やすく厚くかいた"
+  },
+  {
+   "id": "zu59",
+   "title": "紙すき 簀桁でゆする",
+   "group": "紙すき",
+   "file": "59_suku.png",
+   "sha256": "c646ec780f13a1cdb813684e7b8e56c2c25067731445c5ff4ee1481605e9cacb",
+   "keywords": [
+    "紙をすく",
+    "簀桁",
+    "ゆする",
+    "ねべし",
+    "流し漉き"
+   ],
+   "labels": [
+    "横にゆする",
+    "縦にゆする",
+    "簀桁",
+    "水・楮のせんい・ねべしをまぜて、すくう"
+   ],
+   "seconds": 9.0,
+   "sources": [
+    "https://www.mlit.go.jp/tagengo-db/common/001653450.pdf",
+    "https://www.city.mino.gifu.jp/honminoshi/docs/process.html"
+   ],
+   "expert": "not_needed",
+   "check": "",
+   "note": "縦と横にゆするのは美濃の例。前後だけの産地が多い"
+  },
+  {
+   "id": "zu60",
+   "title": "紙すき 板干し",
+   "group": "紙すき",
+   "file": "60_itaboshi.png",
+   "sha256": "d6ea17d821ae04e8a3d5371172ee16df88757d67cfcff60008d04b7db7cf8133",
+   "keywords": [
+    "板干し",
+    "天日",
+    "板にはる",
+    "紙をかわかす"
+   ],
+   "labels": [
+    "紙",
+    "板",
+    "栃（とち）の木など",
+    "板干し"
+   ],
+   "seconds": 5.0,
+   "sources": [
+    "https://www.city.mino.gifu.jp/honminoshi/docs/process.html",
+    "https://www.city.mino.gifu.jp/minogami/docs/2408.html"
+   ],
+   "expert": "not_needed",
+   "check": "",
+   "note": ""
+  }
+ ]
+}
