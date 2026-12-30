@@ -309,7 +309,7 @@ def zu(tmp_path, expert="not_needed", **over):
     im = Image.new("RGBA", (1920, 1080), (0, 0, 0, 0))
     im.paste((43, 42, 40, 255), (400, 300, 1500, 800))
     im.save(p)
-    return {"id": "zu99", "kind": "diagram", "title": "見本", "file": "diagrams/tome.png", "sha256": ins._sha(p),
+    return {"id": "zu99", "kind": "diagram", "title": "見本", "file": "diagrams/tome.png", "sha256": dg.pixels_sha(p),
             "keywords": ["とめ", "はね", "落款", "額"], "labels": ["はらい", "額縁"], "seconds": 6.0,
             "sources": ["https://example.com/"], "expert": expert, "check": "終わりの形", **over}
 
@@ -363,3 +363,36 @@ def test_絵の表の要は確認待ちになり9番の提腕法も出ない():
     rows = {d["id"]: d for d in dg.load()}
     assert len(rows) == 60 and sum(d["expert"] == "needed" for d in rows.values()) == 30
     assert "提腕法" in rows["zu09"]["title"] and dg.unusable(rows["zu09"])
+
+
+def test_通しの自動編集は説明の絵の候補を一覧にするだけで動画には入れない(tmp_path, monkeypatch):
+    from backend.program_package import auto, kai
+    d = zu(tmp_path)
+    monkeypatch.setenv(dg.DIR_ENV, str(tmp_path))
+    monkeypatch.setattr(dg, "load", lambda path=None: [d, {**d, "id": "zu98", "title": "待ち", "expert": "needed"}])
+    monkeypatch.setattr(ins, "sheet", lambda plan, video, out, **kw: out.write_bytes(b"jpg"))
+    folder = tmp_path / "回"
+    folder.mkdir()
+    (folder / kai.SPEC_NAME).write_text(json.dumps({"recording": "見本"}), encoding="utf-8")
+    (folder / kai.NAMES["lock"]).write_text(json.dumps({"segments": caps((10, 16, "落款を押します"))}), encoding="utf-8")
+    auto._pictures(folder)   # 地図が無くても止まらない
+    assert "作れなかった" in json.loads((folder / auto.DECIDED).read_text(encoding="utf-8"))["説明の絵"]
+    (folder / "map.json").write_text(json.dumps(the_map()), encoding="utf-8")
+    auto._pictures(folder)
+    said = json.loads((folder / auto.DECIDED).read_text(encoding="utf-8"))["説明の絵"]
+    assert "候補 1 枚: 見本（0:10）" in said and "書道家に確かめれば使える絵: 待ち（0:10）" in said
+    assert (folder / auto.PICTURES).exists() and "inserts" not in json.loads((folder / kai.SPEC_NAME).read_text())
+
+
+def test_絵のファイルに記録が足されても画素が同じなら同じ絵(tmp_path):
+    from PIL.PngImagePlugin import PngInfo
+    d = zu(tmp_path)
+    plan = ins.propose({}, caps((10, 16, "落款を押します")), None, root=tmp_path, diagrams=[d])
+    p, extra = tmp_path / d["file"], PngInfo()
+    extra.add_text("source", "見本")
+    with Image.open(p) as im:
+        im.copy().save(p, pnginfo=extra)
+    ins.picture(plan["items"][0], None, root=tmp_path)
+    Image.new("RGBA", (1920, 1080), (9, 9, 9, 255)).save(p)
+    with pytest.raises(ins.InsertError, match="中身が"):
+        ins.picture(plan["items"][0], None, root=tmp_path)

@@ -30,6 +30,8 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parents[2]
 CATALOG = ROOT / "backend" / "config" / "diagrams.json"
 FOLDER = "diagrams"
+DIR = "/mnt/project-files/outputs/setsumei_zu"   # 絵の置き場（この中の diagrams/）。公開リポジトリの外
+DIR_ENV = "AVS_DIAGRAMS_DIR"
 
 NEAR = 20.0            # ほかの言葉がこの秒数以内に出ていれば、その絵の話とみなす
 CRAFT = "筆墨硯鋒穂毛紙款印書画漉楮腕鉤軸巻冊額"   # 書の道具・作品の字。2 文字以上でこれを含む言葉は、それだけで拾う
@@ -105,6 +107,12 @@ def score(captions: list[dict], i: int, src: dict) -> int:
 
 # ---- 一覧 ----
 
+def pixels_sha(path: Path) -> str:
+    """絵の中身（画素）の鍵。共有フォルダに置くと PNG に出どころの記録が足されてファイルの中身が変わるので、画素で比べる。"""
+    with Image.open(path) as im:
+        return hashlib.sha256(f"{im.size}".encode() + im.convert("RGBA").tobytes()).hexdigest()
+
+
 def unusable(d: dict) -> str | None:
     if d.get("expert") not in OK_EXPERT:
         return f"書道家の確認待ち（{d.get('check') or '絵の全体'}）"
@@ -150,7 +158,7 @@ def from_table(values: list[list[str]], png: Path, old: list[dict] | None = None
                 raise DiagramError(f"{name} は透明の 1920x1080 ではありません（{im.size} {im.mode}）")
         cell = r["書道家の確認"].strip()
         d = {"id": f"zu{int(r['番号']):02d}", "title": r["題名"], "group": r["分類"], "file": name,
-             "sha256": hashlib.sha256((png / name).read_bytes()).hexdigest(),
+             "sha256": pixels_sha(png / name),
              "keywords": _split(r["使う場面の言葉"]), "labels": _split(r["絵の中の文字"]),
              "seconds": float(r["秒数の目安"]), "sources": [u for u in (r["出典URL1"], r["出典URL2"]) if u],
              "expert": {"不要": "not_needed", "済": "confirmed"}.get(cell, "needed"),

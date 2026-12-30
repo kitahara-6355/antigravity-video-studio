@@ -248,6 +248,11 @@ def _sha(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def _key(src: dict, root: Path | None) -> str:
+    path = _file(src, root)
+    return dg.pixels_sha(path) if src["kind"] == "diagram" else _sha(path)
+
+
 # ---- 案 ----
 
 def fingerprint(item: dict) -> str:
@@ -327,7 +332,7 @@ def propose(spec: dict, captions: list[dict], m: dict | None, setup: dict | None
             mode, box = "full", full_box(aspect_of(src, root), frame)
         source = {k: src[k] for k in ("kind", "id", "at", "crop", "file", "title") if src.get(k) not in (None, "")}
         if src["kind"] in ("material", "diagram"):
-            source["sha256"] = _sha(_file(src, root))
+            source["sha256"] = _key(src, root)
         if src["kind"] == "diagram" and source["sha256"] != src["sha256"]:
             raise InsertError(f"説明の絵の中身が一覧と違います: {src['id']}（diagrams import からやり直す）")
         # 名前は絵と時刻から付ける（素材が増えて案の並びが変わっても、承認した案の名前は変わらない）
@@ -495,7 +500,7 @@ def approved(plan: dict, people: list[str] | None = None) -> list[dict]:
 def picture(item: dict, video: Path | None, offset: float = 0.0, root: Path | None = None) -> Image.Image:
     src = item["source"]
     if src["kind"] in ("material", "diagram"):
-        if _sha(_file(src, root)) != src.get("sha256"):
+        if _key(src, root) != src.get("sha256"):
             raise InsertError(f"素材の中身が、案を出したときと違います: {src['id']}（propose からやり直す）")
         with Image.open(_file(src, root)) as im:
             if src["kind"] == "diagram":

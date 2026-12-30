@@ -11,6 +11,7 @@
   - カット: 決まり S32 の候補（撮り直す前・「オッケーです」の後）のうち「切る」がおすすめの物だけを切る
   - チャプター・要約・サムネの言葉: 字幕から案を書き、話していない言葉が入った案は落とす（``write_up``）
   - テロップ: 用語集にある言葉だけ
+  - 説明の絵: 話に合う書道の図の候補を一覧にするだけ（動画には入れない）
 - 字幕の読み手が無料枠切れなどで読めなかった所が残れば、書き出す前に止まる（枠が戻ってから同じ命令で続き）
 - 門を通らない・決まりの点検が残る・ED の言葉が無いときは、足りない物を1つずつ言って止まる。直して同じ命令を
   もう一度打つと、続きから進む
@@ -24,6 +25,7 @@ import argparse
 import json
 import os
 import shutil
+import subprocess
 import sys
 from collections.abc import Callable
 from pathlib import Path
@@ -32,6 +34,7 @@ from backend import customer_mode
 from backend.program_package import kai
 
 DECIDED = "自動で決めた所.json"
+PICTURES = "説明の絵の候補.jpg"
 MAX_STEPS = 30
 # 続きを人が決める段。ここまで来たら、ショートは作らずに本編の投稿の表へ進む
 SHORTS = ("shorts", "shorts_candidates", "shorts_finish")
@@ -276,6 +279,32 @@ def _run(folder: Path, version: str, music: str | None) -> None:
         note(folder, "顔の直し", " / ".join(x.split(": ", 1)[-1] for x in told))
     if not got.get("review"):
         raise Stop("run", "門を通らない: " + " / ".join(f"{c['label']}（{c['detail']}）" for c in got["checks"] if not c["ok"]), 1)
+    _pictures(folder)
+
+
+def _pictures(folder: Path) -> None:
+    """話に合う説明の絵（書道の図）の候補を、差し込んだ見え方の一覧にする。動画には入れない（入れるのは人が承認した分だけ）。
+
+    候補が作れなくても本編の仕上げは止めない。"""
+    from backend.program_package import diagrams, inserts, vision
+    root = Path(os.environ.get(diagrams.DIR_ENV) or diagrams.DIR)
+    if not (root / diagrams.FOLDER).is_dir():
+        return
+    try:
+        spec = kai.resolve(_json(folder / kai.SPEC_NAME), folder)
+        plan = inserts.propose(spec, _json(folder / kai.NAMES["lock"])["segments"], vision.load(folder / kai.MAP_NAME),
+                               root=root, diagrams=diagrams.load())
+        (folder / PICTURES).with_suffix(".json").write_text(json.dumps(plan, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        said = [f"{it['source']['title']}（{int(it['at']) // 60}:{int(it['at']) % 60:02d}）" for it in plan["items"]]
+        if said:
+            inserts.sheet(plan, folder / kai.NAMES["source"], folder / PICTURES, root=root)
+        held = [f"{e['title']}（{int(e['at']) // 60}:{int(e['at']) % 60:02d}）" for e in plan["excluded"]]
+        what = [f"候補 {len(said)} 枚: {'・'.join(said)}（{PICTURES} で見られる。動画にはまだ入れていない）"] if said else []
+        what += [f"書道家に確かめれば使える絵: {'・'.join(held)}"] if held else []
+        if what:
+            note(folder, "説明の絵", " / ".join(what))
+    except (inserts.InsertError, diagrams.DiagramError, vision.VisionError, OSError, subprocess.CalledProcessError) as e:
+        note(folder, "説明の絵", f"候補を作れなかった（本編には関係ない）: {e}")
 
 
 def _no_telops(folder: Path, more: str = "") -> None:

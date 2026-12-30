@@ -5,7 +5,7 @@
    "title": "筆の部分の名前",
    "group": "筆の部分",
    "file": "01_fude_namae.png",
-   "sha256": "6b2e568761d99632b4e528e7522d94fe8443f1466dc0e552ce77f1226dc2a6a8",
+   "sha256": "da9da658cd5a155aa4afe2214626446d0ac182852cdd889c31bfd80f8d8cb4f5",
    "keywords": [
     "筆",
     "穂",
@@ -31,7 +31,7 @@
    "title": "穂の部分の名前",
    "group": "筆の部分",
    "file": "02_ho_namae.png",
-   "sha256": "65bd1ba6ffeabb4b4621158ceb7a5001a9009a7996879935d83ec9dadb3741d1",
+   "sha256": "da3535ffa255e35d3ffa80afe795af708a7cb7404ab43ba4ebf3ab265baa1d59",
    "keywords": [
     "命毛",
     "のど",
@@ -60,7 +60,7 @@
    "title": "穂の長さのちがい",
    "group": "筆の部分",
    "file": "03_ho_nagasa.png",
-   "sha256": "30ca04adc7445f7c026b818d6511ac44a795a00085f3ebeab498fb0960de36be",
+   "sha256": "ef0150036146b080b64f43f07d0dd457bd2da437ec9c79e46b45f0080b7a8716",
    "keywords": [
     "短鋒",
     "中鋒",
@@ -89,7 +89,7 @@
    "title": "毛のかたさ",
    "group": "筆の部分",
    "file": "04_ke_katasa.png",
-   "sha256": "67d9156aff0e1e3004ce10239d6fc732d207b5de1b9d1a626021e8a49e43e18d",
+   "sha256": "4b9a6535ffb58de89d3cdc41caf830d1e1fdd1a1aa3a394b6e5619a24eed0bd4",
    "keywords": [
     "剛毛",
     "兼毛",
@@ -119,7 +119,7 @@
    "title": "固め筆とさばき筆",
    "group": "筆の部分",
    "file": "05_katame_sabaki.png",
-   "sha256": "f26e84e6d737b2b8d2704b48843ff50037483d667ee232e9e05e49047a44f8d0",
+   "sha256": "b2565c09d9f86ee07fcbed4bbcb3c0fcf34c930e225e77512f38d03648e5dfbe",
    "keywords": [
     "固め筆",
     "さばき筆",
@@ -145,7 +145,7 @@
    "title": "単鉤法（一本がけ）",
    "group": "筆の持ち方",
    "file": "06_tankoho.png",
-   "sha256": "16242819a63647fc51ed9d3a835404ccaec622e8055d1c92ab8ffb1204e3ca12",
+   "sha256": "9b7f43cb99c169daf1331def4abcac189484745301a11b225477f7baac127e20",
    "keywords": [
     "単鉤法",
     "一本がけ",
@@ -177,7 +177,7 @@
    "title": "双鉤法（二本がけ）",
    "group": "筆の持ち方",
    "file": "07_sokoho.png",
-   "sha256": "014d770b30758ce0c8c08b2467d9a0eee8438967c7c976247e9c6d9fc6956fd0",
+   "sha256": "547fc78eaef4c96ba887ec089eed752a83fdcbdf26202fb63a65a78e60ac15bd",
    "keywords": [
     "双鉤法",
     "二本がけ",
@@ -209,7 +209,7 @@
    "title": "懸腕法（ひじを上げる）",
    "group": "筆の持ち方",
    "file": "08_kenwanho.png",
-   "sha256": "061e94b92bca8ca93e2b18dd36d984a8762cdc1ddf9cfc8d3bc1ba7b717e0cb0",
+   "sha256": "5cfd5f97f162b28af44e36660c42ec27ccacf0cc8f99abf122012ab855e57579",
    "keywords": [
     "懸腕法",
     "ひじを上げる",
@@ -234,7 +234,7 @@
    "title": "提腕法（机に軽くつける）",
    "group": "筆の持ち方",
    "file": "09_teiwanho.png",
-   "sha256": "c35c789e5cc18de84bbd6533f675cf08b38063aced6d01c8f538aadda2392370",
+   "sha256": "376722bf076f096e1a903d2512fbd2b548f10eb51afe6768fc4e21c138f94f79",
    "keywords": [
     "提腕法",
     "手首",
@@ -259,7 +259,7 @@
    "title": "枕腕法（左手をまくらに）",
    "group": "筆の持ち方",
    "file": "10_chinwanho.png",
-   "sha256": "eba592bc90380d71697be43b5d467e24468968e1c2e6977677bda56c1d830ab0",
+   "sha256": "ff7ca27981fe209cc84e1bbfb79eac1c1c8f2e4c9a88bf7e032fa561d9bb673d",
    "keywords": [
     "枕腕法",
     "小さな字",
@@ -284,7 +284,7 @@
    "title": "墨のすり方1 水を落とす",
    "group": "墨のすり方と濃さ",
    "file": "11_suru_mizu.png",
-   "sha256": "76485a21b28a189a3e98a5afa9e9c134a2ace7646f14192c4e31abaf81f15f80",
+   "sha256": "d1597c75ef165b916759366b758a4d7d10d3a6602e81e7d937baf33c8887e638",
    "keywords": [
     "墨をする",
     "水を落とす",
@@ -309,7 +309,7 @@
    "title": "墨のすり方2 動かし方",
    "group": "墨のすり方と濃さ",
    "file": "12_suru_ugoki.png",
-   "sha256": "d8a71b1791fe9cd90633ff3ebf898cebb1040601729ccea90548c98b0e81ae05",
+   "sha256": "39e30cbf171990f6c931f0fe1caff76d960713270ffe7606df2a9afa1270c507",
    "keywords": [
     "円をかく",
     "前後に動かす",
@@ -334,7 +334,7 @@
    "title": "墨のすり方3 海へ落とす",
    "group": "墨のすり方と濃さ",
    "file": "13_suru_umi.png",
-   "sha256": "498648923721ceeaec8adea9903c3a7ba8b81ae4d8bc987854b51564fef59d10",
+   "sha256": "b6811d204eebc5f4fd53e520a4aa444d073b97e6450573f29d403f155ff0d3fa",
    "keywords": [
     "海に落とす",
     "くり返す",
@@ -359,7 +359,7 @@
    "title": "墨の当て方",
    "group": "墨のすり方と濃さ",
    "file": "14_suru_ate.png",
-   "sha256": "2b061f3a986882ec164ddde25c6a6455530de4d67f427f9e7c46f9fbe758b08d",
+   "sha256": "3ad819a1c9be3e3bc99a9a5e99c21da5df21dc151a57afc53ceac5bbe7387b84",
    "keywords": [
     "まっすぐする",
     "ななめにする",
@@ -385,7 +385,7 @@
    "title": "墨の濃さ",
    "group": "墨のすり方と濃さ",
    "file": "15_notan.png",
-   "sha256": "bea81efd1d801fb3c430491eb98c8601a032f2a32055e8c9f999a1444f254e5b",
+   "sha256": "b7296f36e46ef22ffa1cbf7fcf553bd595863ef7b7b24e4f0697fde43978bcf2",
    "keywords": [
     "濃墨",
     "淡墨",
@@ -412,7 +412,7 @@
    "title": "紙の大きさ",
    "group": "紙の種類とにじみ",
    "file": "16_kami_okisa.png",
-   "sha256": "8fa132551e850fc85f8856aae3556d78f06fc2e7c3b79392da42010b11a674c1",
+   "sha256": "c04b3a89f9d6bccacd7b1dc28d0d31a767789b7f2d6bc9cebeaeba6c75f9410e",
    "keywords": [
     "半紙",
     "半切",
@@ -440,7 +440,7 @@
    "title": "紙の表と裏",
    "group": "紙の種類とにじみ",
    "file": "17_kami_omoteura.png",
-   "sha256": "183345ba1beefd8d4f0098d3af83eb4511f3eccf752845f12ac15be27e039cd4",
+   "sha256": "d0f67f505030e2647a2f91a955958fac3edd840d19868538ca020cbfe6ef9a1b",
    "keywords": [
     "紙の表",
     "紙の裏",
@@ -466,7 +466,7 @@
    "title": "にじむ紙とにじみにくい紙",
    "group": "紙の種類とにじみ",
    "file": "18_nijimu_kami.png",
-   "sha256": "aabbc6cfbab8f08e9223e2a380304fd45651b676d33bcaccfb7b0307c45cbeb1",
+   "sha256": "98dd7053ddb349a96aeb6140a8bb28b392269f6aaacddc6fc79ed0d2f7190cfd",
    "keywords": [
     "にじむ",
     "にじみ",
@@ -493,7 +493,7 @@
    "title": "にじみのしくみ",
    "group": "紙の種類とにじみ",
    "file": "19_nijimi_shikumi.png",
-   "sha256": "ead7c42630dc99ca1ab2c9c0d92d82f782236d8e233fbee2b95dd342dce4f02f",
+   "sha256": "356a1f6866ab27391d136b88337490a6ecde8ae26bca03c57173274e45661a21",
    "keywords": [
     "なぜにじむ",
     "せんい",
@@ -518,7 +518,7 @@
    "title": "潤筆と渇筆（かすれ）",
    "group": "紙の種類とにじみ",
    "file": "20_junpitsu_kappitsu.png",
-   "sha256": "8f40b13cfa9e123db6603a319726c764ee084db87e1dde052e4ff90da2c2dcbb",
+   "sha256": "63108397e22a91e94a956009bb4500a8416f79225150fe740dec4aed0ed4679c",
    "keywords": [
     "かすれ",
     "渇筆",
@@ -544,7 +544,7 @@
    "title": "硯の部分の名前",
    "group": "硯の部分",
    "file": "21_suzuri_namae.png",
-   "sha256": "6776a2058d8b31ec483ec390eeb3d9cb396dfa5f35a46145165f0529aec33284",
+   "sha256": "1a51daaa1d3a697bcac108598cfa2034500662b6fa4b3eea68d28ff0bc4a1fa9",
    "keywords": [
     "硯",
     "陸",
@@ -573,7 +573,7 @@
    "title": "硯を横から切った形",
    "group": "硯の部分",
    "file": "22_suzuri_danmen.png",
-   "sha256": "1b0ef6434a5b38c0a612e0aa6e8414d1fc12bc547961c2398561acb1056d3d91",
+   "sha256": "edf7bd6c8ec1a9b99d7bb00522cd8200625e8c4bec23b95ebc8847fba5815cb0",
    "keywords": [
     "墨堂",
     "墨池",
@@ -598,7 +598,7 @@
    "title": "鋒鋩のはたらき",
    "group": "硯の部分",
    "file": "23_hobo.png",
-   "sha256": "d1c7079d10315bb1c75baebdb65c5fe56ad314ea765615eae2d96e61f56efbeb",
+   "sha256": "09c560c646f65fabb3d94a3465b896013a616d068c61a49e13d2e6c22e434e54",
    "keywords": [
     "鋒鋩",
     "細かいでこぼこ",
@@ -625,7 +625,7 @@
    "title": "硯の形",
    "group": "硯の部分",
    "file": "24_suzuri_katachi.png",
-   "sha256": "75c010f471c717987d2d7f447713a33963623f89bc1ac00d7daedbb6fc85ce99",
+   "sha256": "3ae9a9c4f32a343fa791c981dcd0571c8e2983339d30353d0ae3902cacf23822",
    "keywords": [
     "硯の形",
     "丸い硯",
@@ -652,7 +652,7 @@
    "title": "横画（よこの線）",
    "group": "基本の線",
    "file": "25_yokokaku.png",
-   "sha256": "58e892678f96fddb916de2e36721fbae1e6b223d8264dd59f0ec7ea7acf51ef3",
+   "sha256": "233e27007b4983357e7a94ea1d113af6a2e23c25607a79731b1697994595ce38",
    "keywords": [
     "横画",
     "よこの線",
@@ -683,7 +683,7 @@
    "title": "縦画（たての線）",
    "group": "基本の線",
    "file": "26_tatekaku.png",
-   "sha256": "5d6a615e0ede1dfd95f96cddee0fdac099a878508631bb6259e302a8f7794106",
+   "sha256": "bdc99f25b2372f2b399f4a5601104bc646f3c611044ed85f88ff8902a0775cf1",
    "keywords": [
     "縦画",
     "たての線",
@@ -710,7 +710,7 @@
    "title": "とめ・はね・はらい",
    "group": "基本の線",
    "file": "27_tome_hane_harai.png",
-   "sha256": "8e4646364548025954be32350ce417653fe9fdda370db78fc8c9ebc1595e11c2",
+   "sha256": "5ce2ac73c764156c1d6491b4f4f569f54ffa372f62a86fb8dd165465b74538b6",
    "keywords": [
     "とめ",
     "はね",
@@ -738,7 +738,7 @@
    "title": "左はらい",
    "group": "基本の線",
    "file": "28_hidari_harai.png",
-   "sha256": "88e9bb746bcf4aadba5e7207c7ceed113b3739784cebda5cf49abe352bc1ba1e",
+   "sha256": "e10bb6b3d6b2c23ad9b20228df813500fb365428f23cbeb4b87172515593930d",
    "keywords": [
     "左はらい",
     "左にはらう",
@@ -764,7 +764,7 @@
    "title": "右はらい",
    "group": "基本の線",
    "file": "29_migi_harai.png",
-   "sha256": "1990472d9f3709e3bd90a3248ade650313781633da8e0bd2fd046c2c6f22ea53",
+   "sha256": "a9a404ac29b0db5d73ac7ee314354e609f371a868d3c3827daa87bc542d7b798",
    "keywords": [
     "右はらい",
     "右にはらう",
@@ -790,7 +790,7 @@
    "title": "折れ・曲がり・そり",
    "group": "基本の線",
    "file": "30_ore_magari_sori.png",
-   "sha256": "4af602617c9c114f54855e8009fb22194ff0c52356365a66ffbd20d4080fb3cc",
+   "sha256": "2428d056d3e9c341690ef280ce7051928d933efe4e1c8bf401ebfcb2518b30f3",
    "keywords": [
     "折れ",
     "曲がり",
@@ -819,7 +819,7 @@
    "title": "始筆の角度",
    "group": "基本の線",
    "file": "31_shihitsu_45.png",
-   "sha256": "773b83ae7117af89d8b02a89153bdebdc8d6f9abd5241d35cf63af414b7ad255",
+   "sha256": "5e99fb7e83688a7aa44d0584193ed8b8b8624a4b17bdfe9f5df942eb1169af51",
    "keywords": [
     "始筆",
     "45度",
@@ -846,7 +846,7 @@
    "title": "露鋒と蔵鋒",
    "group": "基本の線",
    "file": "32_roho_zoho.png",
-   "sha256": "c5326cdc903c015a7b85a2b9775ba05d6c6e7140bcbaf02f6935e63a309f95e5",
+   "sha256": "3a99b695a50585e7521eacc6f48c619a9cf37557bf7933e922be6ecda41bdc23",
    "keywords": [
     "露鋒",
     "蔵鋒",
@@ -872,7 +872,7 @@
    "title": "永字八法",
    "group": "基本の線",
    "file": "33_eiji_happo.png",
-   "sha256": "9306cee81123511ee195184ee912d86203bc306bd9e77a4e86f1cd4c04dc8851",
+   "sha256": "c0e1be3b14dcd9a82523db46525ab721efb221ed1433d6438d54680a8634a6a1",
    "keywords": [
     "永字八法",
     "「永」の字",
@@ -909,7 +909,7 @@
    "title": "書体の移り変わり（よこ線で）",
    "group": "書体の移り変わり",
    "file": "34_shotai_nagare.png",
-   "sha256": "b8c5c9064992d76f61a609661057be56e4573efb2bd1a2bf6abb905e06cf2a30",
+   "sha256": "18896c9e577c626f3fd41a624a596d3b868a61e1bbe4d0b86fc4618e82e2ab3f",
    "keywords": [
     "書体の歴史",
     "篆書",
@@ -947,7 +947,7 @@
    "title": "「山」を五つの書体で",
    "group": "書体の移り変わり",
    "file": "35_yama_gotai.png",
-   "sha256": "52278a4c982fd05dff8a6a82a2628c2fc603c9f9633ebb98d16c049661e7495b",
+   "sha256": "139648abe176e1056e67c69bf89278a96310d1fa4a3994890096a6d728509ad2",
    "keywords": [
     "五つの書体",
     "山の字",
@@ -976,7 +976,7 @@
    "title": "篆書の線の決まり",
    "group": "書体の移り変わり",
    "file": "36_tensho.png",
-   "sha256": "7b060245de48611c1867b71389604190a4d9d9b765537d04f928bf1890a5ef42",
+   "sha256": "bd592d304d0efd61ec0b5bb594a3f212daa958ed3a4a887b1b1775df98dc26d3",
    "keywords": [
     "篆書",
     "はんこの字",
@@ -1003,7 +1003,7 @@
    "title": "隷書の波磔",
    "group": "書体の移り変わり",
    "file": "37_reisho_hataku.png",
-   "sha256": "d13f0e525806ac8eeb0c46a033af8107a73f3834e95bf5adb56a19a5835eebeb",
+   "sha256": "8f42476ff0cee807e9363c2f2c730907d94f70c0c6b60d004e8089857f9fbfe9",
    "keywords": [
     "隷書",
     "波磔",
@@ -1032,7 +1032,7 @@
    "title": "楷書・行書・草書",
    "group": "書体の移り変わり",
    "file": "38_kai_gyo_so.png",
-   "sha256": "4bab2f672402ea3c28b2ae77530c2445ec883a5ee71676fc9e31fa694dd64887",
+   "sha256": "0d75bf47c3e87428169778d4fb4bdc4a482bd742349fc3c1b6ff640dc92a423b",
    "keywords": [
     "楷書",
     "行書",
@@ -1062,7 +1062,7 @@
    "title": "「安」から「あ」へ",
    "group": "書体の移り変わり",
    "file": "39_an_a.png",
-   "sha256": "6d49b87ae8cfe96059fe6c0f968d190a9ca6c0d3137c5ff042fd034657b33f7b",
+   "sha256": "2532715e94bebfcbee8c6e6083b7ceafdf8aa82dc030ba6b26187bdf2b6f4364",
    "keywords": [
     "ひらがなの生まれ",
     "万葉仮名",
@@ -1091,7 +1091,7 @@
    "title": "「伊」から「イ」へ",
    "group": "書体の移り変わり",
    "file": "40_i_i.png",
-   "sha256": "de95e36a34a1ee65ef8fd79faa4a849a1118a39c9a4aab1e3a5f1266646a45fa",
+   "sha256": "d185d1fb1fe06f8feb0175d3375c20aa15406a2a81db68c3ae172aef380dc620",
    "keywords": [
     "カタカナの生まれ",
     "伊",
@@ -1117,7 +1117,7 @@
    "title": "掛け軸の部分の名前",
    "group": "作品の形",
    "file": "41_kakejiku.png",
-   "sha256": "62b71f49bae6567d9bacf3a55ea001086d135c3ff19774eb6b1f5733950f11cd",
+   "sha256": "18410f1e4813f9d863bf2c4cd09e830bc3fb05ca03133bfd83664567a32f1844",
    "keywords": [
     "掛け軸",
     "一文字",
@@ -1148,7 +1148,7 @@
    "title": "色紙と短冊の大きさ",
    "group": "作品の形",
    "file": "42_shikishi_tanzaku.png",
-   "sha256": "57366ad41a2a34505a28cfb47c0d1d61677534bdafeac58d0f13e54ea8911c10",
+   "sha256": "60743c9459b93b4ce69902c255037131bd508009702f143f0c1cc7112556d4f2",
    "keywords": [
     "色紙",
     "短冊",
@@ -1176,7 +1176,7 @@
    "title": "額の重なり方",
    "group": "作品の形",
    "file": "43_gaku.png",
-   "sha256": "6bfd10e9858be35510be2fd694c8b8bf309c910c4d70e6a0a40d05e24d0c27d0",
+   "sha256": "81ee5a8529e8a84993ab3a9e614ab77c528a3f2388a08f70b1ca35b01f0c8828",
    "keywords": [
     "額",
     "額縁",
@@ -1206,7 +1206,7 @@
    "title": "巻物の部分の名前",
    "group": "作品の形",
    "file": "44_makimono.png",
-   "sha256": "2a7eedae9b5c8ad7237437d6aab6b8089a1fced0d9da21581f88c79f5c45ed9b",
+   "sha256": "2ac7b34325b32ba379365abc31b638e5a0ed714ad919b72aa3a8eea22e42ad6c",
    "keywords": [
     "巻物",
     "巻子",
@@ -1234,7 +1234,7 @@
    "title": "落款の場所（たての作品）",
    "group": "落款の場所",
    "file": "45_rakkan_basho.png",
-   "sha256": "309e46d79ba5dbed4aa55b8dc8f4b22966f9fabe601adb5dec5dc5a7b67844ce",
+   "sha256": "ba1e837733f3e5359c120d7bbd542f452a242869a84a9a863b0934f0642417ed",
    "keywords": [
     "落款",
     "印を押す場所",
@@ -1263,7 +1263,7 @@
    "title": "三つの印",
    "group": "落款の場所",
    "file": "46_in_mittsu.png",
-   "sha256": "43f6308f0eabaa608ff31835cefb9bef012a6fb410a5ecebe020ab993604b96c",
+   "sha256": "83d831a180b17c76ba156b2a336e791f6424ec212f786cce23892df03e62d1db",
    "keywords": [
     "姓名印",
     "雅号印",
@@ -1293,7 +1293,7 @@
    "title": "白文と朱文",
    "group": "落款の場所",
    "file": "47_hakubun_shubun.png",
-   "sha256": "afd74b1af7e1b2791752ac292244fbc6e13a8e462dc210daa572f105e349b87b",
+   "sha256": "4f824ddcaf155f6a81234fb7f890eded3f5b1b571ef90c97fbff53cddf7c59fa",
    "keywords": [
     "白文",
     "朱文",
@@ -1323,7 +1323,7 @@
    "title": "署名と印の間",
    "group": "落款の場所",
    "file": "48_in_aida.png",
-   "sha256": "148816e50b1801f42d8b1a56544240bd91a297fce69b363fcfc888edcf8b7d08",
+   "sha256": "7fbddf5ddb48ae7415db4993fcda8bd41b29a2ad10c149efb2831eb27dbb864d",
    "keywords": [
     "印の間",
     "ひとつ分あける",
@@ -1352,7 +1352,7 @@
    "title": "墨づくりの流れ",
    "group": "墨づくり",
    "file": "49_sumi_nagare.png",
-   "sha256": "99b41da9284ec4d6ff6b747d0043fdae4fecdcdb54be939945a929f7a673c378",
+   "sha256": "886d422d05e00e622b49c6821939abd099cc41a004193714f0db5c9e8dd5289a",
    "keywords": [
     "墨づくり",
     "墨ができるまで",
@@ -1380,7 +1380,7 @@
    "title": "墨づくり 煤を取る",
    "group": "墨づくり",
    "file": "50_saien.png",
-   "sha256": "563a38ff25040b9f114d92df494fdfe40f393c9e4cbdd5afc2c4c7230a528b02",
+   "sha256": "6c1acb66731b37fa4059153d7677336c072568397353b4c815cbab5d2c9c17da",
    "keywords": [
     "採煙",
     "煤",
@@ -1408,7 +1408,7 @@
    "title": "墨づくり 型入れ",
    "group": "墨づくり",
    "file": "51_kataire.png",
-   "sha256": "3b386f6289ad6893a35e34a411090b6bffb0ed20759ff8e39f7641fb8368e71a",
+   "sha256": "933a498bc05239fcf39d071d7dc4f438ba0c18965f181f1862316dd4ab69b103",
    "keywords": [
     "型入れ",
     "木型",
@@ -1435,7 +1435,7 @@
    "title": "墨づくり 灰乾燥",
    "group": "墨づくり",
    "file": "52_haikanso.png",
-   "sha256": "3c336d5d56e248c8a9cf8ec5ba2ef4b0f34441accc1231698391ba2abd6c1cb2",
+   "sha256": "191efde0003891c15a51115576abdff3c3199ae30e960aac716c202a03111cc4",
    "keywords": [
     "灰乾燥",
     "灰に入れる",
@@ -1464,7 +1464,7 @@
    "title": "筆づくりの流れ",
    "group": "筆づくり",
    "file": "53_fude_nagare.png",
-   "sha256": "dd0df50bc03c2bf6ac373116c6c3bb8bb51ed80f77e336089924da5eae1f0857",
+   "sha256": "a7bf1f777f09fe682559de0335f206777a565169057f327f98fa11bd182bdb94",
    "keywords": [
     "筆づくり",
     "筆ができるまで"
@@ -1491,7 +1491,7 @@
    "title": "筆づくり 長さのちがう毛",
    "group": "筆づくり",
    "file": "54_kegumi.png",
-   "sha256": "fde61c617809a2025500fd8271a14a79b4925742c8c19d6fe03a4c485286bbb0",
+   "sha256": "c71d79d71284373dd86e6ae96580f5be01bdac25d1b5d88e66000036ebb10b1d",
    "keywords": [
     "毛組み",
     "毛の長さ",
@@ -1519,7 +1519,7 @@
    "title": "筆づくり ねりまぜ",
    "group": "筆づくり",
    "file": "55_nerimaze.png",
-   "sha256": "395714535b0c126a3a851fe98e3db020a5258b11ae238df32d53d2acb65ebb2b",
+   "sha256": "b8d1172dc218661780379ae39d6ecb59d3913f8d432b6a85bca419cf3672ccfe",
    "keywords": [
     "ねりまぜ",
     "練り混ぜ",
@@ -1547,7 +1547,7 @@
    "title": "筆づくり 糸じめ",
    "group": "筆づくり",
    "file": "56_itojime.png",
-   "sha256": "f6252f1fc5e925566272591b3e0c19ad35e7c6e465f5c7e3de3bc1b29420b6d1",
+   "sha256": "9193fbabf374511390371bd329a66a04eccec5ed7a1c8f681e8034f30c7f392a",
    "keywords": [
     "糸じめ",
     "麻糸",
@@ -1575,7 +1575,7 @@
    "title": "紙すきの流れ",
    "group": "紙すき",
    "file": "57_kami_nagare.png",
-   "sha256": "4aa96c249d35df8a0fb4e51a5225b4682dcf0c2163a6d5fadf4bbae86cd6f5a8",
+   "sha256": "c525f23b7855b5211f6dca8b0ddde9c714f07ac61847626925f8317c9550abc0",
    "keywords": [
     "紙すき",
     "和紙ができるまで",
@@ -1603,7 +1603,7 @@
    "title": "紙すき 楮の皮",
    "group": "紙すき",
    "file": "58_kozo.png",
-   "sha256": "2bebdf3de43fcfe232f01806eb49a0cef42e89bcf191955e71e391c248166c79",
+   "sha256": "6c2c249315e1ca54289a66dda3cd94eafb415a1fff8cd2ca3791a2da282fca3b",
    "keywords": [
     "楮",
     "白皮",
@@ -1634,7 +1634,7 @@
    "title": "紙すき 簀桁でゆする",
    "group": "紙すき",
    "file": "59_suku.png",
-   "sha256": "4069bcdb2bebe4301558a1eddfe238ffc709e7ef743a4bf37189f57af5368e30",
+   "sha256": "c646ec780f13a1cdb813684e7b8e56c2c25067731445c5ff4ee1481605e9cacb",
    "keywords": [
     "紙をすく",
     "簀桁",
@@ -1662,7 +1662,7 @@
    "title": "紙すき 板干し",
    "group": "紙すき",
    "file": "60_itaboshi.png",
-   "sha256": "f4cf18d09df9932dff0c816f0ee110f781abd63d8f3d6c1adbe247a8c7be8069",
+   "sha256": "d6ea17d821ae04e8a3d5371172ee16df88757d67cfcff60008d04b7db7cf8133",
    "keywords": [
     "板干し",
     "天日",
