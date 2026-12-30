@@ -314,7 +314,7 @@ def propose(spec: dict, captions: list[dict], m: dict | None, setup: dict | None
                     break
                 if got:
                     cands.append((got[1][0], got[1][1], word, src, captions[got[0]]["text"],
-                                  dg.score(captions, got[0], src) if drawn else 99))
+                                  dg.words_near(captions, got[0], src) if drawn else 99))
                     per += 1
                 else:
                     skipped.append({"keyword": word, "source": src["id"], "at": captions[cl[0]]["start"], "reason": why})

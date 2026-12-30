@@ -98,7 +98,7 @@ def mentions(captions: list[dict], word: str, src: dict) -> list[int]:
     return out
 
 
-def score(captions: list[dict], i: int, src: dict) -> int:
+def words_near(captions: list[dict], i: int, src: dict) -> int:
     """その字幕のまわりに、この絵の言葉がいくつ出ているか。同じ所に何枚も当たったとき、いちばん合う絵を先にする。"""
     c = captions[i]
     around = " ".join(o["text"] for o in captions if o["end"] >= c["start"] - 5 and o["start"] <= c["end"] + 5)
