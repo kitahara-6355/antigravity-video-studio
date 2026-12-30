@@ -10,6 +10,7 @@ import subprocess
 import pytest
 from PIL import Image
 
+from backend.program_package import diagrams as dg
 from backend.program_package import inserts as ins
 
 PEOPLE = ["北原"]
@@ -298,3 +299,67 @@ def test_地図の作り直しで切り抜きが数pxずれても人が決めた
         it["fingerprint"] = ins.fingerprint(it)
         plan = ins.merge(old, new, valid=lambda prev: True)
         assert plan["items"][0]["state"] == state
+
+
+# ---- 説明の絵（diagrams） ----
+
+def zu(tmp_path, expert="not_needed", **over):
+    (tmp_path / "diagrams").mkdir(exist_ok=True)
+    p = tmp_path / "diagrams" / "tome.png"
+    im = Image.new("RGBA", (1920, 1080), (0, 0, 0, 0))
+    im.paste((43, 42, 40, 255), (400, 300, 1500, 800))
+    im.save(p)
+    return {"id": "zu99", "kind": "diagram", "title": "見本", "file": "diagrams/tome.png", "sha256": ins._sha(p),
+            "keywords": ["とめ", "はね", "落款", "額"], "labels": ["はらい", "額縁"], "seconds": 6.0,
+            "sources": ["https://example.com/"], "expert": expert, "check": "終わりの形", **over}
+
+
+@pytest.mark.parametrize("text, hit", [
+    ("僕はね海が好きで", False), ("金額の話です", False), ("とめはねはらいが大事", True), ("落款を押します", True),
+    ("額に入れると", False), ("額縁を選んで額に入れる", True)])
+def test_説明の絵はふだんの言葉では拾わない(tmp_path, text, hit):
+    d = zu(tmp_path)
+    assert any(dg.mentions(caps((10, 14, text)), w, d) for w in d["keywords"]) is hit
+
+
+def test_説明の絵は読み切れる長さで大きく1回だけ出す(tmp_path):
+    rows = caps((10, 12, "落款を押します"), (13, 17, "そうなんですね"), (100, 107, "この落款は"))
+    items = ins.propose({}, rows, the_map(), root=tmp_path, diagrams=[zu(tmp_path)])["items"]
+    assert [(it["at"], it["mode"], it["source"]["kind"]) for it in items] == [(10, "full", "diagram")]
+    assert items[0]["seconds"] >= 6 and items[0]["box"][3] < ins.FLOOR
+
+
+def test_書道家の確認待ちの絵は候補に出さず話に出たときだけ知らせる(tmp_path):
+    d = zu(tmp_path, expert="needed")
+    plan = ins.propose({}, caps((10, 14, "落款を押します")), None, root=tmp_path, diagrams=[d])
+    assert not plan["items"] and "書道家の確認待ち（終わりの形）" in plan["excluded"][0]["reason"]
+    assert not ins.propose({}, caps((10, 14, "今日はいい天気")), None, root=tmp_path, diagrams=[d])["excluded"]
+    assert "だれがいつ" in dg.unusable(zu(tmp_path, expert="confirmed"))
+    assert dg.unusable(zu(tmp_path, expert="confirmed", expert_by="書道家", expert_at="2027-01-05")) is None
+
+
+def test_承認の後に確認待ちへ戻った説明の絵は書き出しで止まる(tmp_path, monkeypatch):
+    plan = ins.propose({}, caps((10, 14, "落款を押します")), None, root=tmp_path, diagrams=[zu(tmp_path)])
+    ins.decide(plan, ["zu99-0010"], ins.APPROVED, by="北原", evidence="見本", people=PEOPLE)
+    monkeypatch.setattr(dg, "load", lambda path=None: [zu(tmp_path)])
+    assert len(ins.ready(plan, {}, PEOPLE)) == 1
+    monkeypatch.setattr(dg, "load", lambda path=None: [zu(tmp_path, expert="needed")])
+    with pytest.raises(ins.InsertError, match="確認待ち"):
+        ins.ready(plan, {}, PEOPLE)
+
+
+def test_説明の絵は明るい紙の板に載り回ごとの絵の枠に収まる(tmp_path):
+    spec = {"frame": [100, 0, 1180, 720]}
+    it = ins.propose(spec, caps((10, 16, "落款を押します")), None, root=tmp_path, diagrams=[zu(tmp_path)])["items"][0]
+    x0, y0, x1, y1 = it["box"]
+    assert 100 < x0 and x1 < 1180 and y1 < ins.FLOOR
+    im = ins.card(it, ins.picture(it, None, root=tmp_path))
+    assert im.getpixel((x0 + 5, y0 + 5))[:3] == dg.PAPER       # 絵の外は紙の色
+    assert max(im.getpixel(((x0 + x1) // 2, (y0 + y1) // 2))[:3]) < 60  # 墨の線はそのまま
+    assert im.getpixel((1200, 300))[3] == 0                    # 絵の枠の外は触らない
+
+
+def test_絵の表の要は確認待ちになり9番の提腕法も出ない():
+    rows = {d["id"]: d for d in dg.load()}
+    assert len(rows) == 60 and sum(d["expert"] == "needed" for d in rows.values()) == 30
+    assert "提腕法" in rows["zu09"]["title"] and dg.unusable(rows["zu09"])
