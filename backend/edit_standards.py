@@ -241,8 +241,24 @@ def check_flashes(side: dict) -> list[str]:
             if s["end"] - s["start"] < FLASH_SEC]
 
 
+def cuts_of(side: dict) -> list[float]:
+    """継ぎ目（本編の秒）。控えが無ければ、残した区間の長さから出す。
+
+    人の印を当てた後や揮毫を戻した後の固定には控え（cut_points）が無く、2026-12-31 まで、継ぎ目の点検が
+    第2回では1か所も見ないまま合格になっていた。"""
+    if side.get("cut_points"):
+        return [float(c) for c in side["cut_points"]]
+    out, t = [], 0.0
+    ranges = side.get("ranges") or []
+    for (a, b), (c, _) in zip(ranges, ranges[1:], strict=False):
+        t += float(b) - float(a)
+        if abs(float(c) - float(b)) > CROSS_SLACK_SEC:   # 続いている区間は継ぎ目ではない
+            out.append(round(t, 3))
+    return out
+
+
 def check_no_cross_cut(side: dict) -> list[str]:
-    cuts = [float(c) for c in side.get("cut_points") or []]
+    cuts = cuts_of(side)
     return [f"{_clock(s['start'])} カット {_clock(c)} をまたぐ {s['text']!r}" for s in shown(side)
             for c in cuts if s["start"] < c - CROSS_SLACK_SEC and s["end"] > c + CROSS_SLACK_SEC]
 

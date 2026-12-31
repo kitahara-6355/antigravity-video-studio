@@ -3,6 +3,8 @@
 - 名前: 台本にある名前の1字違いと、名字の後の下の名前だけが違う物（「さん」「先生」などが続くとき）。
   ゲストの勤め先（5字以上）の1字違いと、勤め先のすぐ後ろの役職の聞き違い（「〇〇病院委員長」）も
 - 音が同じで字が違う物のうち、番組で答えが決まっている物（``spelling``）
+- 同じ言葉の書き方の混ざり: この回で多い方にそろえる（``even``）
+- カットを少しだけまたぐ字幕: 端をカットの所にそろえる（``across``）
 - 2行目の頭に落ちた、前の語に付く字（``heads``）
 - 読めない速さの字幕: 前後の字幕の余っている時間を、合わせて 0.5 秒ずつまで借りる
 - カットの後に残った、字幕の無い1秒に満たない映像: 落として、後ろの字幕の時刻を詰める
@@ -112,6 +114,73 @@ def spelling(segments: list[dict], words: list[str], medical: bool = False) -> l
         if new != s["text"]:
             said.append(f"{s['start']:.1f} 秒 {_flat(s['text'])} → {_flat(new)}")
             s["text"] = new
+    return said
+
+
+# 同じ言葉の2つの書き方（探す形, 見せる字）。意味で書き分ける物（言う／いう、時／とき、事／こと、本当／ほんと）は入れない
+EVEN = ((("(?<![一-龥])分か(?=[らりるっんれ])", "分か"), ("(?<![ぁ-ん])わか(?=らな|りま|りやす|る|った|って)", "わか")),
+        (("一番(?!目|手|弟子)", "一番"), ("(?<![0-9０-９第])1番(?!目|手|弟子|[0-9])", "1番")),
+        (("皆さん", "皆さん"), ("みなさん", "みなさん")),
+        (("子供", "子供"), ("子ども", "子ども")),
+        (("綺麗", "綺麗"), ("きれい", "きれい")),
+        (("(?<!安)全て", "全て"), ("すべて", "すべて")),
+        (("是非", "是非"), ("ぜひ", "ぜひ")),
+        (("例えば", "例えば"), ("たとえば", "たとえば")),
+        (("沢山", "沢山"), ("たくさん", "たくさん")),
+        (("面白(?=い|く|か|そ)", "面白"), ("おもしろ(?=い|く|か|そ)", "おもしろ")))
+EVEN_MAIN = 3         # 多い方がこの回数以上で、少ない方の 3 倍を超えるときだけそろえる
+
+
+def _even(segments: list[dict]) -> list[tuple[str, str, str]]:
+    """この回でそろえる物（少ない方の探す形・字・多い方の字）。"""
+    whole, out = "\n\n".join(s["text"] for s in segments), []
+    for pair in EVEN:
+        (few, few_word), (many, many_word) = sorted(pair, key=lambda p: len(re.findall(p[0], whole)))
+        a, b = len(re.findall(few, whole)), len(re.findall(many, whole))
+        if a and b >= EVEN_MAIN and b > 3 * a:
+            out.append((few, few_word, many_word))
+    return out
+
+
+def uneven(segments: list[dict]) -> list[tuple[dict, str, str]]:
+    """書き方が回の中でそろっていない字幕と、少ない方・多い方の字。"""
+    return [(s, few_word, many_word) for few, few_word, many_word in _even(segments) for s in segments if re.search(few, s["text"])]
+
+
+def even(segments: list[dict]) -> list[str]:
+    """同じ言葉の書き方を、この回で多い方にそろえる（segments を書き換える）。"""
+    from subtitle_engine import text_formatter as tf
+    said = []
+    for few, _, many_word in _even(segments):
+        for s in segments:
+            new = re.sub(few, many_word, s["text"])
+            if new != s["text"] and all(tf.display_width(x) <= LINE for x in new.split("\n")):
+                said.append(f"{s['start']:.1f} 秒 {_flat(s['text'])} → {_flat(new)}")
+                s["text"] = new
+    return said
+
+
+SNAP = 0.3            # カットからこの秒までのはみ出しは、カットの所で切る
+SNAP_KEEP = 1.0       # 切った後に残す秒
+
+
+def across(segments: list[dict], cuts: list[float]) -> list[str]:
+    """カットを少しだけまたぐ字幕の端を、カットの所にそろえる（決まり S14）。続いている隣の字幕の端も動かす。
+
+    第2回は、確認の印で切った後の字幕 13 枚がカットをまたぎ、うち 6 枚は 0.3 秒以内だった（2026-12-31）。"""
+    said = []
+    for c in cuts:
+        for i, s in enumerate(segments):
+            a, b = float(s["start"]), float(s["end"])
+            if not a < c - 0.05 or not b > c + 0.05:
+                continue
+            key, other, end = ("end", i + 1, "start") if b - c <= c - a else ("start", i - 1, "end")
+            if min(b - c, c - a) > SNAP or max(b - c, c - a) < SNAP_KEEP:
+                continue
+            if 0 <= other < len(segments) and abs(float(segments[other][end]) - float(s[key])) < 0.05:
+                segments[other][end] = round(c, 3)
+            s[key] = round(c, 3)
+            said.append(f"{a:.1f} 秒 {_flat(s['text'])}: カット {c:.1f} 秒でそろえた")
     return said
 
 

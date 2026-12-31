@@ -69,9 +69,9 @@ def test_a_normal_episode_gets_no_warning(normal):
 
 FOUND_BY_RULES = ["filler", "connective", "stage_voice", "mojibake", "tag_left", "half_kana", "bad_break", "same_twice",
                   "mixed_spelling", "blank", "too_fast", "too_long", "overlap", "swapped", "shift_early", "shift_late",
-                  "late_half", "lost_one", "lost_run", "stub", "repeat", "cut_word", "mute_1", "mute_4", "half_quiet",
+                  "late_half", "lost_one", "lost_run", "stub", "repeat", "cut_word", "cut_word_no_notes", "mute_1", "mute_4", "half_quiet",
                   "distorted", "hum", "click", "dead_air", "overlay_same_time", "overlay_after_end", "date_none", "post_blank", "post_typo", "telop_flash", "telop_long",
-                  "thump", "opening_long", "opening_still", "opening_wordless", "opening_quiet", "thumb_many", "thumb_other", "thumb_late", "title_long", "title_no_guest"]
+                  "thump", "opening_long", "opening_still", "opening_wordless", "opening_quiet", "thumb_many", "thumb_other", "thumb_number", "thumb_late", "title_long", "title_no_guest"]
 
 
 @pytest.mark.parametrize("defect", FOUND_BY_RULES)
@@ -80,6 +80,64 @@ def test_each_planted_mistake_is_found(normal, defect):
     r = qc_bench.run(normal, qc_rules.CHECKS, seeds=2, defects=chosen)
     row = r["rows"][0]
     assert row["tried"] and row["found"] == row["tried"], row
+
+
+def test_joins_are_seen_without_the_kept_notes(normal):
+    """人の印を当てた後の固定には継ぎ目の控えが無い。2026-12-31 まで、継ぎ目の点検は何も見ずに合格していた。"""
+    from backend import edit_standards
+    bare = {k: v for k, v in normal.lock.items() if k != "cut_points"}
+    assert edit_standards.cuts_of(bare) == pytest.approx(normal.lock["cut_points"], abs=0.01)
+    assert edit_standards.cuts_of({"ranges": [[0, 10], [10, 20], [30, 40]]}) == [20.0]      # 続いた区間は継ぎ目ではない
+    cut = bare["ranges"][0][1]
+    across = {**bare, "segments": [{"start": cut - 1, "end": cut + 1, "text": "またぐ字幕"}]}
+    assert len(edit_standards.check_no_cross_cut(across)) == 1
+
+
+def test_a_check_that_could_not_look_says_so(normal):
+    bare = {k: v for k, v in normal.lock.items() if k != "estimated"}
+    assert qc_rules.lost_captions(qc_rules.Material(lock=bare))[0].startswith(qc_rules.UNSEEN)
+
+
+def test_a_face_that_jumps_at_a_join_is_reported(monkeypatch):
+    from backend.program_package import vision
+    monkeypatch.setattr(vision, "probe", lambda p: (640, 360, 100.0))
+    monkeypatch.setattr(qc_picture, "_around", lambda job: {10.0: (0.4, False), 20.0: (0.9, False), 30.0: (0.9, True), 40.0: None}[job[1]])
+    found = qc_picture.jumps("x.mp4", [10.0, 20.0, 30.0, 40.0, 500.0])
+    assert len(found) == 1 and found[0].startswith("0:20.0")       # 場面の替わり目・顔の無い所は数えない
+
+
+def test_thumbnail_words_come_from_the_episode_and_the_title_is_compared_by_words(normal):
+    spec = {k: v for k, v in normal.spec.items() if k != "thumbnail"}
+    said = qc_rules.Material(lock=normal.lock, spec={**spec, "thumb_text": {"line1": "太鼓の宇宙飛行士", "line2": "987年"}})
+    assert "宇宙飛行士・987年" in qc_rules.thumbnail_unsaid(said)[0]
+    assert qc_rules._numbers("三〇年と30歳") == {"30年", "30歳"}
+    title = "■ タイトル\n夏祭りの太鼓を自転車で聞く 山川ミドリ\n"
+    same = qc_rules.Material(lock=normal.lock, spec={**spec, "thumb_text": {"line1": "自転車と太鼓", "line2": ""}}, post=title)
+    assert "全部、題名にもある" in qc_rules.thumbnail_says_the_title(same)[0]
+    other = qc_rules.Material(lock=normal.lock, spec={**spec, "thumb_text": {"line1": "自転車と豆腐", "line2": ""}}, post=title)
+    assert qc_rules.thumbnail_says_the_title(other) == []
+
+
+def test_a_weak_smile_on_the_finished_thumbnail_is_reported(tmp_path):
+    from PIL import Image
+
+    from backend.program_package import vision
+    path = tmp_path / "サムネ.png"
+    Image.new("RGB", (1280, 720)).save(path)
+
+    class Eye:
+        def __init__(self, n):
+            self.n = n
+
+        def faces(self, img):
+            return [{"box": b} for b in ([100, 100, 300, 350], [900, 100, 1100, 350], [600, 10, 620, 30])[:self.n]]
+
+    class Expr:
+        def measure(self, img, f):
+            happy = 6.0 if f["box"][0] < 600 else -1.0
+            return {"logit": [happy if i == vision.HAPPY else 0.0 for i in range(len(vision.EXPRESSIONS))]}
+    assert [x[:6] for x in vision.thumb_faces(path, Eye(3), Expr())] == ["サムネの右の"]
+    assert "1 人" in vision.thumb_faces(path, Eye(1), Expr())[0]
 
 
 def test_a_harsh_s_sound_is_found_in_the_film_sound(tmp_path):
@@ -121,6 +179,24 @@ def look_rows(**change):
     turn = {False: 0.1, True: -0.1}      # 左の人は右を、右の人は左を向く
     return [{"t": t, "faces": [{"right": False, "turn": turn[False], **ok}, {"right": True, "turn": turn[True], **ok, **(change if t >= 60 else {})}]}
             for t in np.arange(0, 120, qc_picture.EVERY)]
+
+
+def _film_of(path, vf, size="640x360"):
+    import subprocess
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"testsrc2=s={size}:r=10:d=30", "-vf", vf,
+                    "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", str(path)], check=True)
+    return path
+
+
+def test_black_bars_and_stretching_that_the_material_does_not_have_are_reported(tmp_path):
+    from backend.program_package import avsync
+    ranges = [[0.0, 30.0]]
+    raw = _film_of(tmp_path / "raw.mp4", "drawbox=x=0:w=60:h=ih:c=black:t=fill")      # 素材にもともとある左の縁
+    assert avsync.framing(raw, ranges, _film_of(tmp_path / "same.mp4", "drawbox=x=0:w=60:h=ih:c=black:t=fill")) == []
+    bars = _film_of(tmp_path / "bars.mp4", "drawbox=x=0:w=60:h=ih:c=black:t=fill,scale=640:300,pad=640:360:0:30,setsar=1")
+    assert "上・下" in avsync.framing(raw, ranges, bars)[0]
+    wide = _film_of(tmp_path / "wide.mp4", "drawbox=x=0:w=60:h=ih:c=black:t=fill,scale=480:360,setsar=1")
+    assert "縦横比" in avsync.framing(raw, ranges, wide)[0]
 
 
 def test_ordinary_faces_get_no_warning():

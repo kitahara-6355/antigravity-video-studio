@@ -1081,6 +1081,23 @@ def test_見せる前に_台本の名前と読めない速さと一瞬の映像�
     assert tidy.slivers([[0, 10], [20, 20.4], [30, 40]], late) == ([[0, 10], [30, 40]], 1) and late[1]["start"] == 10.1
 
 
+def test_the_rarer_spelling_follows_the_usual_one_of_the_episode():
+    from subtitle_engine import tidy
+    segs = [{"start": float(i), "end": i + 1.0, "text": t} for i, t in enumerate(
+        ["それは分かります", "分かった", "分からない", "よく分かる", "わかりました", "一番です", "1番"])]
+    assert len(tidy.uneven(segs)) == 1
+    assert len(tidy.even(segs)) == 1 and segs[4]["text"] == "分かりました" and segs[6]["text"] == "1番"   # 1対1はそろえない
+    assert tidy.uneven(segs) == []
+
+
+def test_a_caption_that_barely_crosses_a_cut_ends_at_the_cut():
+    from subtitle_engine import tidy
+    segs = [{"start": 1.0, "end": 5.2, "text": "前の話"}, {"start": 5.2, "end": 8.0, "text": "次の話"},
+            {"start": 9.0, "end": 12.0, "text": "半分ずつまたぐ"}]
+    assert len(tidy.across(segs, [5.0, 10.5])) == 1
+    assert segs[0]["end"] == segs[1]["start"] == 5.0 and (segs[2]["start"], segs[2]["end"]) == (9.0, 12.0)
+
+
 def test_the_usual_kana_spelling_is_kept_and_other_words_are_left():
     from subtitle_engine import tidy
     segs = [{"start": 0.0, "end": 1.0, "text": t} for t in ("見せて頂きたい", "凄く良い出来で出来事が", "山の頂上", "まぁ出来ます")]

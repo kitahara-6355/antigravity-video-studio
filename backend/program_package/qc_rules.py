@@ -47,6 +47,11 @@ class Material:
         return self.lock["ranges"]
 
     @property
+    def cuts(self) -> list[float]:
+        from backend import edit_standards
+        return edit_standards.cuts_of(self.lock)
+
+    @property
     def seconds(self) -> float:
         return sum(b - a for a, b in self.ranges)
 
@@ -75,6 +80,7 @@ STAGE = re.compile(r"ちょっと切ります|(?:カメラ|録画)(?:を)?(?:止
 GREETING = re.compile(r"ありがとう|よろしく|お願い|こんにちは")
 SPELLINGS = [("僕", "ぼく"), ("私", "わたし")]
 SPELLING_MAIN = 5     # 多い方がこの回数以上あるときだけ「混ざっている」と言う
+UNSEEN = "見ていない"  # 点検が見られなかったときの、文の頭。合格と区別する
 
 
 def text_marks(m: Material) -> list[str]:
@@ -114,6 +120,13 @@ def mixed_spelling(m: Material) -> list[str]:
         if text.count(many) >= SPELLING_MAIN:
             out += [f"{_at(s['start'])} 「{many}」が多い回に「{few}」 {s['text']!r}" for s in m.segments if few in s["text"]]
     return out
+
+
+def uneven_spelling(m: Material) -> list[str]:
+    """同じ言葉の、漢字と仮名・数字の書き方が混ざる所（``tidy.EVEN``。見せる前に道具がそろえるので、人が直した後の残り）。"""
+    from backend.subtitle_engine import tidy
+    return [f"{_at(s['start'])} 「{many}」が多い回に「{few}」 {s['text']!r}"
+            for s, few, many in tidy.uneven(m.segments)]
 
 
 def names_of(spec: dict) -> list[str]:
@@ -221,7 +234,7 @@ def lost_captions(m: Material) -> list[str]:
     """
     heard = m.lock.get("estimated") or []
     if not heard or abs(heard[-1]["end"] - m.segments[-1]["end"]) > 5:
-        return []
+        return [f"{UNSEEN}（最初の聞き取りの控えが無いか、カットの後の時刻と合わない。字幕の無い声の点検が代わりに見る）"]
     kept = [*m.segments, *(m.lock.get("gone") or [])]
     out = []
     for h in heard:
@@ -289,7 +302,7 @@ def cut_in_voice(m: Material) -> list[str]:
         return []
     e, n = _db(m.audio), 4
     out = []
-    for c in m.lock.get("cut_points") or []:
+    for c in m.cuts:
         k = int(c / STEP)
         if n <= k < len(e) - n and min(e[k - n:k].mean(), e[k:k + n].mean()) > CUT_IN_VOICE:
             out.append(f"{_at(c)} 声の途中で切れている")
@@ -371,7 +384,7 @@ def clicks(m: Material) -> list[str]:
     if m.audio is None:
         return []
     out, near, wide = [], int(CLICK_NEAR * RATE), int(0.1 * RATE)
-    for c in m.lock.get("cut_points") or []:
+    for c in m.cuts:
         k = int(c * RATE)
         if k < wide or k + wide > len(m.audio):
             continue
@@ -403,7 +416,7 @@ def join_gaps(m: Material) -> list[tuple[float, float]]:
     e = _db(m.audio)
     voice = np.r_[True, e > np.median(e) - SPEECH_BELOW, True]
     out = []
-    for c in m.lock.get("cut_points") or []:
+    for c in m.cuts:
         a = b = min(max(1, int(c / STEP) + 1), len(voice) - 1)
         while not voice[a - 1]:
             a -= 1
@@ -501,6 +514,12 @@ def picture(m: Material) -> list[str]:
     if len(sides) == 2 and abs(sides[0] - sides[1]) > SIDE_GAP:
         out.append("音が左右の片側に寄っている")
     return out
+
+
+def jumps(m: Material) -> list[str]:
+    """継ぎ目で顔が跳ぶ所（``qc_picture.jumps``）。"""
+    from backend.program_package import qc_picture
+    return qc_picture.jumps(m.clip, m.cuts) if m.clip else []
 
 
 def faces(m: Material) -> list[str]:
@@ -606,12 +625,12 @@ def _words(text: str) -> list[str]:
 
 
 def _thumb(m: Material) -> dict:
-    """サムネの指定（回の指定の thumbnail。ファイル名なら読む）。"""
+    """サムネの指定（回の指定の thumbnail。ファイル名なら読む）。無ければ、kai の回の字（thumb_text）。"""
     spec = m.spec.get("thumbnail") or {}
-    if isinstance(spec, dict):
-        return spec
-    path = Path(spec)
-    return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+    if not isinstance(spec, dict):
+        path = Path(spec)
+        spec = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+    return spec if spec.get("text") else {**spec, "text": m.spec.get("thumb_text") or {}}
 
 
 def thumbnail_words(m: Material) -> list[str]:
@@ -634,6 +653,27 @@ def thumbnail_words(m: Material) -> list[str]:
         if not any(w in early for w in words):
             out.append(f"サムネの言葉「{'・'.join(words)}」がオープニングに出てこない")
     return out
+
+
+KANJI_NUMBERS = str.maketrans("〇一二三四五六七八九", "0123456789")
+COUNTERS = "年|歳|才|回|本|人|万|億|円|分|時間|日|か月|ヶ月|カ月|割|倍|%|％|点|冊|枚"
+
+
+def _numbers(text: str) -> set[str]:
+    """数と単位（「30年」「三〇年」→ 30年）。十や百を使う書き方は読まない。"""
+    plain = text.translate(str.maketrans("０１２３４５６７８９", "0123456789"))
+    plain = re.sub(rf"[〇一二三四五六七八九]+(?={COUNTERS})", lambda w: w[0].translate(KANJI_NUMBERS), plain)
+    return {a + b for a, b in re.findall(rf"(\d+)({COUNTERS})", plain)}
+
+
+def thumbnail_unsaid(m: Material) -> list[str]:
+    """サムネの言葉や数のうち、本編で話していない物。大げさ・取り違えの見込みとして知らせる。"""
+    text = _thumb(m).get("text") or {}
+    catch = "　".join(text.get(k, "") for k in ("line1", "line2"))
+    said = _flat("".join(s["text"] for s in m.segments))
+    words = [w for w in dict.fromkeys(_words(catch)) if w not in said]
+    numbers = sorted(_numbers(_flat(catch)) - _numbers(said))
+    return [f"サムネの「{'・'.join([*words, *numbers])}」を、本編では話していない（意味が合っているかを見る）"] if words or numbers else []
 
 
 TITLE_LONG = 50       # 空白を除いた字。似た対談100本で、よく見られた回ほど短い（第1回・第2回は 43）
@@ -664,7 +704,13 @@ def thumbnail_says_the_title(m: Material) -> list[str]:
         return []
     title = _flat(lines[lines.index("■ タイトル") + 1])
     same = sum(len(c) for c in catch if len(c) >= 2 and c in title)
-    return [f"サムネの文字が題名と同じ（{'／'.join(c for c in catch if c)}）"] if same >= SAME_WORDS * sum(map(len, catch)) else []
+    shown = "／".join(c for c in catch if c)
+    if same >= SAME_WORDS * sum(map(len, catch)):
+        return [f"サムネの文字が題名と同じ（{shown}）"]
+    words = set(_words("　".join(catch)))
+    if len(words) >= 2 and all(w in title for w in words):   # 語順や助詞だけを変えた、同じ中身
+        return [f"サムネの言葉が全部、題名にもある（{shown}）。言いかえただけなら、別の事を書く"]
+    return []
 
 
 def left_blank(m: Material) -> list[str]:
@@ -675,16 +721,16 @@ def left_blank(m: Material) -> list[str]:
 
 
 CHECKS: dict[str, Callable[[Material], list[str]]] = {
-    "字幕の字": text_marks, "同じ字幕": same_twice, "書き方の混ざり": mixed_spelling, "名前の誤字": wrong_names,
+    "字幕の字": text_marks, "同じ字幕": same_twice, "書き方の混ざり": mixed_spelling, "書き方のそろい": uneven_spelling, "名前の誤字": wrong_names,
     "字幕の時刻": caption_times, "声とのずれ": caption_sync, "字幕の抜け": lost_captions,
     "字幕の無い声": speech_without_caption, "残した区間": cut_list, "声の途中のカット": cut_in_voice,
     "音": sound, "電源の音": hum, "空調の音": noise, "継ぎ目の音": clicks, "長い間": long_silence, "継ぎ目の間": tight_joins, "マイクの息": thumps,
-    "映像": picture, "顔の映り": faces, "サ行": hiss, "テロップの読みやすさ": telop_reading, "飾りの時刻": overlays,
-    "話の運び": flow, "冒頭の場面": opening_scenes, "サムネの言葉": thumbnail_words, "題名": video_title, "サムネと題名": thumbnail_says_the_title, "決め忘れ": left_blank,
+    "映像": picture, "顔の映り": faces, "顔の跳び": jumps, "サ行": hiss, "テロップの読みやすさ": telop_reading, "飾りの時刻": overlays,
+    "話の運び": flow, "冒頭の場面": opening_scenes, "サムネの言葉": thumbnail_words, "サムネの中身": thumbnail_unsaid, "題名": video_title, "サムネと題名": thumbnail_says_the_title, "決め忘れ": left_blank,
 }
 NEEDS = {"声とのずれ": "audio", "字幕の無い声": "audio", "声の途中のカット": "audio", "音": "audio", "電源の音": "audio", "空調の音": "audio", "継ぎ目の音": "audio",
-         "長い間": "audio", "継ぎ目の間": "audio", "マイクの息": "audio", "映像": "clip", "顔の映り": "clip", "サ行": "clip", "テロップの読みやすさ": "spec",
-         "名前の誤字": "spec", "飾りの時刻": "spec", "話の運び": "spec", "冒頭の場面": "spec", "サムネの言葉": "spec", "題名": "spec", "サムネと題名": "spec", "決め忘れ": "spec"}
+         "長い間": "audio", "継ぎ目の間": "audio", "マイクの息": "audio", "映像": "clip", "顔の映り": "clip", "顔の跳び": "clip", "サ行": "clip", "テロップの読みやすさ": "spec",
+         "名前の誤字": "spec", "飾りの時刻": "spec", "話の運び": "spec", "冒頭の場面": "spec", "サムネの言葉": "spec", "サムネの中身": "spec", "題名": "spec", "サムネと題名": "spec", "決め忘れ": "spec"}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -707,6 +753,9 @@ def main(argv: list[str] | None = None) -> int:
             found = check(m)
         except VisionError as e:
             print(f"－ {name}: 見ていない（{e}）")
+            continue
+        if found and all(f.startswith(UNSEEN) for f in found):
+            print(f"－ {name}: {found[0]}")
             continue
         count += len(found)
         print(f"{'❌' if found else '✅'} {name}" + "".join(f"\n     {f}" for f in found))

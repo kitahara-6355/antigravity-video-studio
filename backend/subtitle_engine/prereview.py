@@ -246,6 +246,7 @@ def build(sidecar: dict, sheet: dict, reading: dict, answers: dict, tokens: list
     log["split"] = [k for k, v in where.items() if len(v) > 1]
     log["names"] = tidy.names(segs, people or [], titles)
     log["words"] = tidy.spelling(segs, words or [], medical=any(re.search("病院|医", t) for t in titles or []))
+    log["even"] = tidy.even(segs)
     log["heads"] = tidy.heads(segs)
     log["paced"] = tidy.pace(segs)
     out_sidecar = dict(sidecar, segments=segs)
@@ -339,6 +340,11 @@ def apply_marks(sidecar: dict, marks: list[dict]) -> tuple[dict, dict]:
         out["gone"] = [dict(g, **{k: round(float(g[k]) - sum(b - a for a, b in spans if b <= float(g[k]) + 1e-6), 3)
                                   for k in ("start", "end") if k in g}) for g in kept]
     out.pop("cut_points", None)
+    try:
+        import edit_standards
+    except ImportError:
+        from backend import edit_standards
+    log["across"] = tidy.across(out["segments"], edit_standards.cuts_of(out)) if out["ranges"] else []
     log["seconds_before"] = round(total, 2)
     log["seconds_after"] = round(sum(b - a for a, b in out["ranges"]), 2)
     return out, log

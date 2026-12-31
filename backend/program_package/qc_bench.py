@@ -87,7 +87,7 @@ OLD: dict[str, Callable[[Material], list[str]]] = {
     "決まりの台帳": _standards, "字幕のずれ": _sync, "テロップ": _telops, "名前のポップ": _pops,
     "チャプター": _chapters, "品質ゲート": _quality,
 }
-FILM = {_quality, qc_rules.picture, qc_rules.faces, qc_rules.hiss}
+FILM = {_quality, qc_rules.picture, qc_rules.faces, qc_rules.jumps, qc_rules.hiss}
 
 
 # ---- 失敗 ----
@@ -385,6 +385,18 @@ def _film(video: str = "null", audio: str = "anull"):
     return make
 
 
+def _jump(m: Material, rng: random.Random) -> Material:
+    """継ぎ目の後だけ、左の人が横へ大きくずれる（座り直した所を切ってつないだ形。背景は動かない）。"""
+    filmed = _film("split[a][b];[b]crop=iw*0.3:ih*0.6:iw*0.12:ih*0.15[s];[a][s]overlay=x=W*0.22:y=H*0.15:enable='gte(t,20)'")(m, rng)
+    return replace(filmed, lock={**m.lock, "cut_points": [20.0]})
+
+
+def _no_cut_notes(m: Material, rng: random.Random) -> Material:
+    """継ぎ目の控えが無い固定（人の印を当てた後の形）で、声の途中を切る。"""
+    bad = _cut_word(m, rng)
+    return replace(bad, lock={k: v for k, v in bad.lock.items() if k != "cut_points"})
+
+
 def _spec(change: Callable[[dict, Material, random.Random], None]):
     def make(m: Material, rng: random.Random) -> Material:
         spec = copy.deepcopy(m.spec)
@@ -413,6 +425,15 @@ def _said_late(m: Material) -> str:
     rows = sorted(w for w in words(m.segments) if w not in early)
     if not rows:
         raise LookupError("オープニングに無い言葉が無い")
+    return rows[0]
+
+
+def _early_word(m: Material) -> str:
+    """オープニングで話している言葉（数だけが違うサムネを作るのに使う）。"""
+    cuts = m.spec["opening"]["cuts"]
+    rows = [w for s in m.segments if any(s["start"] < b and a < s["end"] for a, b in cuts) for w in qc_rules._words(s["text"])]
+    if not rows:
+        raise LookupError("オープニングに言葉が無い")
     return rows[0]
 
 
@@ -507,6 +528,7 @@ DEFECTS = [
     Defect("stub", "1秒未満の映像が残る", _range(_stub)),
     Defect("repeat", "同じ場面が2回出る", _range(_repeat)),
     Defect("cut_word", "言葉の途中で切る", _cut_word, "audio"),
+    Defect("cut_word_no_notes", "言葉の途中で切る（継ぎ目の控えが無い固定）", _no_cut_notes, "audio"),
     Defect("mute_1", "音が1秒消える", _sound(_mute(1.0)), "audio"),
     Defect("mute_4", "音が4秒消える", _sound(_mute(4.0)), "audio"),
     Defect("half_quiet", "途中から音が小さい（-10dB）", _sound(_drop_level(-10)), "audio"),
@@ -532,6 +554,7 @@ DEFECTS = [
     Defect("half_dark", "顔の片側だけ暗い", _film("drawbox=x=iw*0.255:y=ih*0.25:w=iw*0.08:h=ih*0.25:color=black@0.65:t=fill"), "clip"),
     Defect("look_away", "2人が外を向いている",
            _film("split[a][b];[a]crop=iw/2:ih:0:0,hflip[l];[b]crop=iw/2:ih:iw/2:0,hflip[r];[l][r]hstack"), "clip"),
+    Defect("jump", "継ぎ目で顔が跳ぶ", _jump, "clip"),
     Defect("nobody", "誰も映らない20秒", _film("drawbox=c=gray:t=fill:enable='between(t,10,30)'"), "clip"),
     Defect("flashing", "画面が激しく点滅する",
            _film("drawbox=c=white:t=fill:enable='between(t,20,23)*lt(mod(t,0.2),0.1)'"), "clip"),
@@ -556,6 +579,8 @@ DEFECTS = [
     Defect("telops_few", "画に変化が無いまま続く", _spec(lambda s, m, r: s.update(telops=s["telops"][:2])), "spec"),
     Defect("thumb_many", "サムネの文字が多すぎる", _thumb_text("日本を代表するデザイン書道の先生が", "筆文字の本当の魅力を語ります"), "spec"),
     Defect("thumb_other", "サムネの言葉が本編に無い", _thumb_text("宇宙飛行士の", "サッカー教室"), "spec"),
+    Defect("thumb_number", "サムネの数が本編に無い", _spec(lambda s, m, r: s.update(
+        thumbnail={"text": {"line1": _early_word(m), "line2": "987年"}})), "spec"),
     Defect("thumb_same", "サムネの文字が題名と同じ文", _spec(_thumb_is_title), "post"),
     Defect("thumb_late", "サムネの言葉が冒頭に出ない",
            _spec(lambda s, m, r: s.update(thumbnail={"text": {"line1": _said_late(m), "line2": ""}})), "spec"),
