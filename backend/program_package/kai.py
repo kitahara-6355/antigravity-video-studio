@@ -524,6 +524,10 @@ SHOT_WHY = "撮影で決まる（編集では直せない）。次の撮影の�
 
 
 UNSEEN = "見ていない"
+# 止めずに知らせる点検。書き出しの後に変えられる物（サムネ）と、線を引くにはまだ回が少ない物
+NOTED = {"サムネと題名": "次の回の言葉選びの参考に残す", "サムネの言葉": "サムネは後から変えられる。投稿の表にも出る",
+         "サムネの中身": "サムネは後から変えられる。投稿の表にも出る", "顔の跳び": "その前後を見て、気になれば継ぎ目をずらす",
+         "書き方のそろい": "気になれば kai fix でそろえる", "カットまたぎ": "その前後を見て、気になれば字幕を直す"}
 
 
 def _voices(spec: dict, lock: dict) -> list[str]:
@@ -548,6 +552,7 @@ def _rules(folder: Path, spec: dict, lock: dict) -> tuple[list[dict], list[str]]
     警告は、直すか、直さない理由を回の指定の rules_ok に書くまで先へ進めない。rules_ok は
     ``[{"check": 点検の名前, "has": 警告の文の一部, "why": 理由}]``。点検の名前だけの免除は、後から出た別の警告まで
     黙って通すので認めない。結果は out/点検.json に残す。"""
+    from backend import edit_standards
     from backend.program_package import compare, description, qc_rules
     excused = spec.get("rules_ok") or []
     bad = [e for e in excused if not all(str(e.get(k) or "").strip() for k in ("check", "has", "why"))]
@@ -563,7 +568,8 @@ def _rules(folder: Path, spec: dict, lock: dict) -> tuple[list[dict], list[str]]
         was = {"bytes": size}
     # 固定と台本だけで分かる物も、書き出す前に見る（第2回 v1 は揮毫のカットと聞き違いのまま書き出した）
     plan = script_of(folder)
-    more = {"2人の声": lambda _: _voices(spec, lock), "揮毫": lambda _: _kigou(spec), "台本の言葉": lambda _: _unsaid(lock, plan) if plan else []}
+    more = {"2人の声": lambda _: _voices(spec, lock), "揮毫": lambda _: _kigou(spec),
+            "カットまたぎ": lambda _: edit_standards.check_no_cross_cut(lock), "台本の言葉": lambda _: _unsaid(lock, plan) if plan else []}
     found = []
     for name, check in {**qc_rules.CHECKS, **more}.items():
         if qc_rules.NEEDS.get(name) == "clip":
@@ -579,8 +585,10 @@ def _rules(folder: Path, spec: dict, lock: dict) -> tuple[list[dict], list[str]]
                 why = SHOT_WHY
             if not why and name == "2人の声" and t.startswith(UNSEEN):
                 why = "声を2人に分けられなかった。気になれば耳で確かめる"
-            if not why and name == "サムネと題名":
-                why = "止めない。次の回の言葉選びの参考に残す"
+            if not why and name == "字幕の抜け" and t.startswith(UNSEEN):
+                why = "字幕の無い声の点検が代わりに見る"
+            if not why and name in NOTED:
+                why = f"止めない。{NOTED[name]}"
             found.append({"check": name, "text": t, "why": why})
     out = folder / "out" / RULES_NAME
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -764,6 +772,8 @@ def run(folder: Path, version: str, music_dir: str | None, *, burn=None, scan=No
     shot = sorted({x for f in found if f["why"] == SHOT_WHY for x in SHOT if x in f["text"]})
     if shot:
         notices.append(f"次の撮影の注意: {'・'.join(shot)}（秒は out/{RULES_NAME}）")
+    seen = [f for f in found if f["check"] in NOTED and f["why"].startswith("止めない")]
+    notices += [f"見ておく所（{f['check']}）: {f['text']}" for f in seen]
     if hard:
         raise KaiError("書き出す前に人が決めること: " + " / ".join(hard))
     note = (finish or fin.finish)(rs, folder / "out", version, music_dir=music_dir,
@@ -871,6 +881,17 @@ def _place(src: Path, dst: Path) -> None:
         shutil.copy2(src, dst)
 
 
+def _thumb_notes(spec: dict, lock: dict, post: str, thumb: Path) -> list[str]:
+    """決めたサムネの、言葉（本編・題名と照らす）と2人の表情。字は run の後に書くこともあるので、ここでも見る。"""
+    from backend.program_package import qc_rules, vision
+    m = qc_rules.Material(lock=lock, spec=spec, post=post)
+    out = [x for name in ("サムネの言葉", "サムネの中身", "サムネと題名") for x in qc_rules.CHECKS[name](m)]
+    try:
+        return out + vision.thumb_faces(thumb)
+    except (vision.VisionError, ImportError, OSError) as e:
+        return [*out, f"サムネの表情は{UNSEEN}（{e}）"]
+
+
 def package(folder: Path, version: str, main_at: datetime, deadline: date | None = None) -> dict:
     """門を通った版から、投稿の一式（公開用/）と投稿の表を作る。何も上げない。
 
@@ -926,6 +947,8 @@ def package(folder: Path, version: str, main_at: datetime, deadline: date | None
         raise KaiError(str(e)) from e
     problems = yp.validate(items, dst, log=yp.load_log(dst))
     from backend.program_package import compare, description
+    look = _thumb_notes(spec, json.loads(Path(resolve(spec, folder)["lock"]).read_text(encoding="utf-8")),
+                        paste.read_text(encoding="utf-8"), folder / thumb) if thumb else []   # 止めない（好みで選んだこともある）
     if not thumb:
         problems.append(f"本編のサムネがありません（回のフォルダに {THUMB_NAMES[0]} を置く）")
     program = json.loads(Path(resolve(spec, folder)["program"]).read_text(encoding="utf-8"))
@@ -944,11 +967,12 @@ def package(folder: Path, version: str, main_at: datetime, deadline: date | None
     table = yp.render_plan(items, yp.load_log(dst))
     text = (f"# 投稿の表（下書き・{version}）\n\n{table}\n\nショートは {deadline} までに出し切る。\n"
             + ("\n## AI が入れた物（変えたければ言ってください）\n" + "".join(f"- {k}: {v}\n" for k, v in auto.items()) if auto else "")
+            + ("\n## 見ておく所（そのままでも上げられる）\n" + "".join(f"- {x}\n" for x in look) if look else "")
             + ("\n## 上げる前に直す所\n" + "".join(f"- {x}\n" for x in problems) if problems else "\n直す所はありません。\n")
             + f"\n北原さんの OK の後に `python -m backend.youtube_publish run 公開用 --main-at {main_at.astimezone(yp.JST):%Y-%m-%dT%H:%M} "
               f"--deadline {deadline} --main {main_name}{f' --thumb {thumb}' if thumb else ''} --yes`。\n")
     (dst / "投稿の表.md").write_text(text, encoding="utf-8")
-    return {"folder": str(dst), "items": len(items), "steps": steps, "problems": problems, "table": table,
+    return {"folder": str(dst), "items": len(items), "steps": steps, "problems": problems, "look": look, "table": table,
             "deadline": deadline.isoformat()}
 
 
@@ -1462,6 +1486,8 @@ def main(argv: list[str] | None = None) -> int:
             for x in got["steps"]:
                 print("置いた: " + x)
             print(got["table"])
+            for x in got["look"]:
+                print(f"見ておく所: {x}")
             for x in got["problems"]:
                 print("❌ " + x)
             print(f"投稿の表: {Path(got['folder']) / '投稿の表.md'}（何も上げていません）")

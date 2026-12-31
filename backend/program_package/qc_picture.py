@@ -143,5 +143,45 @@ def flashes(clip: Path) -> list[str]:
     return [f"{_at(a)} 激しく点滅する（1秒に {FLASHES} 回を超える）" for a, _ in _runs(times, 1.0)]
 
 
+JUMP = 0.6            # 継ぎ目の前後で顔が動いた量 ÷ 顔の高さ。第1回・第2回の 57 か所は、場面が替わる 2 か所を除き最大 0.45
+JUMP_SIDE = 0.12      # 継ぎ目の前後のこの秒だけ見る
+SCENE = 30.0          # 画の全体がこれだけ変わる継ぎ目（0〜255）は、場面の替わり目なので数えない（替わり目 66・67、ほか 14 まで）
+
+
+def _around(job: tuple[Path, float]) -> tuple[float, bool] | None:
+    """継ぎ目の（顔の動いた量, 場面の替わり目か）。どちらの人も前後で見つからなければ None。"""
+    from backend.program_package import vision
+    clip, cut = job
+    eye, sides, pictures = vision.Eye(), [], []
+    for start in (cut - JUMP_SIDE, cut + 0.02):
+        found: dict[bool, list] = {}
+        got = list(vision.frames(clip, 30.0, width=WIDTH, start=max(0.0, start), seconds=JUMP_SIDE - 0.02))
+        if not got:
+            return None
+        for _, bgr in got:
+            for f in eye.faces(bgr):
+                x0, y0, x1, y1 = f["box"]
+                found.setdefault((x0 + x1) / 2 > vision.W / 2, []).append(((x0 + x1) / 2, (y0 + y1) / 2, y1 - y0))
+        sides.append({k: np.median(v, axis=0) for k, v in found.items()})
+        pictures.append(vision.small_gray(got[-1 if len(sides) == 1 else 0][1]).astype(float))
+    before, after = sides
+    moved = [float(np.hypot(*(after[k] - before[k])[:2]) / ((before[k][2] + after[k][2]) / 2)) for k in before.keys() & after.keys()]
+    return (max(moved), float(np.abs(pictures[0] - pictures[1]).mean()) > SCENE) if moved else None
+
+
+def jumps(clip: Path, cuts: list[float]) -> list[str]:
+    """同じ画角でつないで、顔が跳んで見える継ぎ目。"""
+    from concurrent.futures import ThreadPoolExecutor
+
+    from backend.program_package import vision
+    from backend.program_package.qc_rules import _at
+    seconds = vision.probe(clip)[2]
+    cuts = [c for c in cuts if JUMP_SIDE < c < seconds - JUMP_SIDE]
+    with ThreadPoolExecutor(os.cpu_count() or 2) as pool:
+        rows = list(pool.map(_around, [(clip, c) for c in cuts]))
+    return [f"{_at(c)} の継ぎ目で顔が跳ぶ（顔の高さの {r[0]:.1f} 倍動く。前後にずらすか、絵を差し込む）"
+            for c, r in zip(cuts, rows, strict=True) if r and r[0] > JUMP and not r[1]]
+
+
 def check(clip: Path) -> list[str]:
     return judge(look(clip)) + flashes(clip)

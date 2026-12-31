@@ -991,6 +991,27 @@ def smile_candidates(m: dict, side: str, n: int = 12, apart: float = 3.0, top: f
     return picked
 
 
+SMILE_WEAK = 0.0      # 笑顔の強さ（いちばん強いほかの表情との差）がこれ以下なら「弱い」。第2回の公開用は 5.7 と 6.0
+
+
+def thumb_faces(path: str | Path, eye=None, ex=None) -> list[str]:
+    """できたサムネの2人の表情。笑顔がほかの表情に負けている人を知らせる（真顔を選ぶこともあるので止めない）。"""
+    import cv2
+    img = cv2.imdecode(np.fromfile(str(path), np.uint8), cv2.IMREAD_COLOR)
+    if img is None:
+        return ["サムネの絵を読めない"]
+    img = cv2.resize(img, (W, H), interpolation=cv2.INTER_AREA)
+    faces = sorted((eye or Eye()).faces(img), key=lambda f: f["box"][1] - f["box"][3])[:2]
+    if len(faces) < 2:
+        return [f"サムネに見つかった顔が {len(faces)} 人（隠れている・小さい・横を向きすぎ）"]
+    ex, out = ex or Expr(), []
+    for f in sorted(faces, key=lambda f: f["box"][0]):
+        logit = np.array((ex.measure(img, f) or {"logit": [0.0] * len(EXPRESSIONS)})["logit"])
+        if logit[HAPPY] - np.delete(logit, HAPPY).max() <= SMILE_WEAK:
+            out.append(f"サムネの{'左' if (f['box'][0] + f['box'][2]) / 2 < W / 2 else '右'}の人の笑顔が弱い（別の候補もある）")
+    return out
+
+
 def pairs(left: list[dict], right: list[dict], near: float = BOTH_NEAR) -> list[tuple[dict, dict]]:
     """左右の候補のうち、時刻が近い（二人とも笑っている）組。点の高い順。"""
     out = [(a, b) for a in left for b in right if abs(a["t"] - b["t"]) <= near]

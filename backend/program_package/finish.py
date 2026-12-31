@@ -131,6 +131,7 @@ def finish(spec: dict, out: Path, version: str, *, music_dir: str | None = None,
     if audio:
         note["checks"].append(like_first(spec, final, audio))
         note["checks"].append(music_check(spec, base, final))
+        note["checks"].append(opening_level(spec, final))
     if review:
         # 門を一つでも通らない版は、確認用（人が見る版）にしない（2026-12-17 北原さん
         # 「品質が低い動画をプレビューに出さないでください」）
@@ -272,16 +273,36 @@ def mouth_check(spec: dict, final: Path) -> dict:
     import subprocess
 
     from backend.program_package import avsync
-    label = "口と声が合い、映像がぼやけていない"
+    label = "口と声が合い、映像がぼやけず、素材に無い黒い縁や伸び縮みが無い"
     try:
         ranges = json.loads(Path(spec["lock"]).read_text(encoding="utf-8"))["ranges"]
-        rows = avsync.measure(spec["raw"], ranges, final, rx.timeline(spec)["body"])
+        body = rx.timeline(spec)["body"]
+        rows = avsync.measure(spec["raw"], ranges, final, body)
+        bad = avsync.problems(rows) + avsync.soft(rows) + avsync.framing(spec["raw"], ranges, final, body)
     except (subprocess.CalledProcessError, OSError, KeyError, ValueError) as e:
         return {"id": "mouth", "label": label, "ok": False, "detail": f"素材と照らせない（{e}）"}
-    bad = avsync.problems(rows) + avsync.soft(rows)
     lags = [abs(r["lag"]) for r in rows if r["lag"] is not None]
     return {"id": "mouth", "label": label, "ok": not bad,
             "detail": bad or f"{len(lags)} か所で、ずれは最大 {max(lags):.2f} 秒"}
+
+
+OPENING_APART = 4.0   # 今回の見どころ（冒頭の場面）と本編の音の大きさの差（LUFS）。第2回は 1.7
+
+
+def opening_level(spec: dict, final: Path) -> dict:
+    """曲まで入った後の、冒頭の場面の音の大きさが本編とそろっているか。番組 OP の曲は like_first が見る。"""
+    label = "冒頭の場面の音の大きさが、本編とそろっている"
+    tl = rx.timeline(spec)
+    if tl["body"] - tl["program"] < 3.0:   # 冒頭の場面が無い回
+        return {"id": "opening_level", "label": label, "ok": True, "detail": "冒頭の場面が無い"}
+    try:
+        first = mu.lufs(final, tl["program"], tl["body"] - tl["program"])
+        body = mu.lufs(final, tl["body"], max(3.0, rx.duration(final) - tl["body"] - tl["ed"]))
+    except mu.MusicError as e:
+        return {"id": "opening_level", "label": label, "ok": False, "detail": str(e)}
+    gap = first - body
+    return {"id": "opening_level", "label": label, "ok": abs(gap) <= OPENING_APART,
+            "detail": f"本編より {abs(gap):.1f} dB {'大きい' if gap > 0 else '小さい'}（{OPENING_APART:.0f} dB までが目安）"}
 
 
 def music_check(spec: dict, base: Path, final: Path) -> dict:

@@ -231,6 +231,7 @@ def _quick(tmp_path, monkeypatch, lock):
     monkeypatch.setattr(vision, "check", lambda *a, **k: [])
     from backend.program_package import avsync
     monkeypatch.setattr(avsync, "measure", lambda *a, **k: [{"at": 1.0, "corr": 1.0, "lag": 0.0, "fine": 0.9}])
+    monkeypatch.setattr(avsync, "framing", lambda *a, **k: [])
     from PIL import Image
 
     from backend.program_package import thumbnail as th
@@ -281,6 +282,26 @@ def test_口と声がずれた版は門を通さない(tmp_path, monkeypatch):
     assert not fin.mouth_check({"lock": str(lock), "raw": "x"}, tmp_path / "v.mp4")["ok"]
     monkeypatch.undo()
     assert not fin.mouth_check({"lock": str(lock), "raw": "x"}, tmp_path / "v.mp4")["ok"]     # 素材が無ければ合格にしない
+
+
+def test_素材に無い黒い縁が付いた版は門を通さない(tmp_path, monkeypatch):
+    from backend.program_package import avsync
+    lock = tmp_path / "lock.json"
+    lock.write_text(json.dumps({"ranges": [[0, 60]]}), encoding="utf-8")
+    monkeypatch.setattr(fin.rx, "timeline", lambda s: {"body": 0.0})
+    monkeypatch.setattr(avsync, "measure", lambda *a, **k: [{"at": 5.0, "corr": 1.0, "lag": 0.0, "fine": 0.9}])
+    monkeypatch.setattr(avsync, "framing", lambda *a, **k: [])
+    assert fin.mouth_check({"lock": str(lock), "raw": "x"}, tmp_path / "v.mp4")["ok"]
+    monkeypatch.setattr(avsync, "framing", lambda *a, **k: ["素材に無い黒い縁が付いている（左・右）"])
+    assert not fin.mouth_check({"lock": str(lock), "raw": "x"}, tmp_path / "v.mp4")["ok"]
+
+
+@pytest.mark.parametrize(("first", "ok"), [(-12.0, True), (-7.0, False), (-19.0, False)])
+def test_冒頭の場面の音の大きさを本編と比べる(tmp_path, monkeypatch, first, ok):
+    monkeypatch.setattr(fin.rx, "timeline", lambda s: {"program": 15.0, "body": 32.0, "ed": 20.0})
+    monkeypatch.setattr(fin.rx, "duration", lambda p: 600.0)
+    monkeypatch.setattr(fin.mu, "lufs", lambda p, start, seconds: first if start == 15.0 else -13.5)
+    assert fin.opening_level({}, tmp_path / "v.mp4")["ok"] is ok
 
 
 def test_第1回の見本がまだ無ければ照らす門は通さない(tmp_path, monkeypatch):
@@ -390,7 +411,7 @@ def _ran(f, *, passed=True):
     return final
 
 
-def test_package_は門を通った版から公開用の一式と投稿の表を作り何も上げない(tmp_path):
+def test_package_は門を通った版から公開用の一式と投稿の表を作り何も上げない(tmp_path, monkeypatch):
     """第2回は本編・貼り付け用・ショート・サムネを手で 公開用 に写し、投稿の表を手で作った（pc_commands の最後）。"""
     from datetime import datetime, timedelta, timezone
 
@@ -403,6 +424,9 @@ def test_package_は門を通った版から公開用の一式と投稿の表を
     (shorts / "投稿文.txt").write_text("■ 01 S1.mp4\n【タイトル】\n人と喋るのが好き\n【説明】\n院長の話 #美麗の書道対談\n",
                                        encoding="utf-8")
     from PIL import Image
+
+    from backend.program_package import vision
+    monkeypatch.setattr(vision, "thumb_faces", lambda p: ["右の人の笑顔が弱い"])
     Image.new("RGB", (1280, 720)).save(f / "サムネ.png")
     (f / "out" / kai.ED_GUIDE).write_bytes(b"png")
     pub = f / "公開用"
@@ -417,6 +441,7 @@ def test_package_は門を通った版から公開用の一式と投稿の表を
     table = (pub / "投稿の表.md").read_text(encoding="utf-8")
     assert "山田太郎先生と語る" in table and "人と喋るのが好き" in table and "--yes" in table
     assert not [x for x in got["problems"] if "サムネ" in x or "ショート" in x]
+    assert "右の人の笑顔が弱い" in got["look"] and "- 右の人の笑顔が弱い" in table
 
 
 def test_package_は門を通らない版を投稿の表にしない(tmp_path):
@@ -1627,6 +1652,20 @@ def test_撮影で決まる映りは止めずに次の撮影へ残す(tmp_path, 
     found, left = rules(f, spec, json.loads((f / "lock.json").read_text(encoding="utf-8")))
     assert [x["why"] for x in found] == [kai.SHOT_WHY, ""]
     assert len(left) == 1 and "逆光" in left[0]
+
+
+def test_継ぎ目の控えが無い回でもカットをまたぐ字幕を止めずに知らせる(tmp_path, monkeypatch, rules):
+    """第2回は控え（cut_points）が無く、13 枚がカットをまたいでいるのに何も出なかった。"""
+    from backend.program_package import compare, kai, qc_rules
+    f = _kai_folder(tmp_path)
+    (f / "body.mp4").write_bytes(b"b")
+    monkeypatch.setattr(compare, "pcm", lambda *a, **k: None)
+    monkeypatch.setattr(qc_rules, "CHECKS", {"顔の跳び": lambda m: ["0:20.0 の継ぎ目で顔が跳ぶ"]})
+    lock = {"ranges": [[0.0, 20.0], [30.0, 60.0]], "segments": [{"start": 18.0, "end": 22.0, "text": "またぐ字幕"}]}
+    spec = kai.resolve(json.loads((f / "episode.json").read_text(encoding="utf-8")), f)
+    found, left = rules(f, spec, lock)
+    assert {x["check"] for x in found} == {"顔の跳び", "カットまたぎ"} and left == []
+    assert all(x["why"].startswith("止めない") for x in found)
 
 
 def test_点検の警告が残れば仕上げに進まない(tmp_path, monkeypatch):

@@ -87,6 +87,41 @@ def fineness(raw: Path, video: Path, body: float, at: float, src: float) -> floa
     return lines(video, body + at) / max(lines(raw, src), 1e-6)
 
 
+BAR = 16              # 素材に無い黒い縁の幅（1280x720 で）
+SHAPE = 0.01          # 縦横比の違い
+
+
+def _box(path: Path, t: float) -> list[int] | None:
+    """そのコマの、絵のある所（1280x720 で。黒い縁の内側）。"""
+    from backend.program_package import vision
+    got = next(iter(vision.frames(path, 30.0, width=640, start=max(0.0, t), seconds=0.1)), None)
+    return vision.picture_box(got[1]) if got else None
+
+
+def shape(path: str | Path) -> float:
+    """見える縦横比（回す印と、画素の縦横比も数える）。"""
+    from backend.program_package import vision
+    w, h, _ = vision.probe(Path(path))
+    sar = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=sample_aspect_ratio",
+                          "-of", "default=nw=1:nk=1", str(path)], capture_output=True, text=True, check=True).stdout.strip()
+    a, _, b = sar.partition(":")
+    return w / h * (int(a) / int(b) if a.isdigit() and b.isdigit() and int(a) and int(b) else 1.0)
+
+
+def framing(raw: str | Path, ranges: list, video: str | Path, body: float = 0.0) -> list[str]:
+    """素材に無い黒い縁が付いていないか、縦横に伸び縮みしていないか。素材にある縁（第1回・第2回とも）は数えない。"""
+    out, a, b = [], shape(raw), shape(video)
+    if abs(a / b - 1) > SHAPE:
+        out.append(f"縦横比が素材と違う（素材 {a:.2f}・仕上げ {b:.2f}。伸びているか、端が切れている）")
+    pairs = [(x, y) for at, src in points(ranges) if (x := _box(Path(raw), src + 1)) and (y := _box(Path(video), body + at + 1))]
+    if pairs:
+        more = np.median([[y[0] - x[0], y[1] - x[1], x[2] - y[2], x[3] - y[3]] for x, y in pairs], axis=0)
+        sides = [name for name, wide in zip(("左", "上", "右", "下"), more, strict=True) if wide > BAR]
+        if sides:
+            out.append(f"素材に無い黒い縁が付いている（{'・'.join(sides)}）")
+    return out
+
+
 def _one(raw: Path, video: Path, body: float, at: float, src: float) -> dict:
     ref_at = src - REACH
     pic = picture_lag(_gray(video, body + at, CLIP), _gray(raw, ref_at, CLIP + 2 * REACH))
@@ -125,7 +160,7 @@ def main(argv: list[str] | None = None) -> int:
     rows = measure(a.raw, json.loads(a.lock.read_text(encoding="utf-8"))["ranges"], a.video, a.body)
     for r in rows:
         print(r)
-    bad = problems(rows) + soft(rows)
+    bad = problems(rows) + soft(rows) + framing(a.raw, json.loads(a.lock.read_text(encoding="utf-8"))["ranges"], a.video, a.body)
     print("\n".join(bad) or "口と声は合っていて、映像の細かさも素材に近い")
     return 1 if bad else 0
 
