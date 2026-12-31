@@ -44,6 +44,9 @@ raw4 のゼロからの版での実測（2026-10-19）: 要確認 229枚（2つ�
    ほとんど書き方の違いで、書道の「書く」・医師の「診る」・大切な言葉の1字違いは `tidy.spelling` が先に直す。
    前の回の例は `/mnt/project-files/outputs/caption_examples/`（人の名前と字幕の文が入るので公開リポジトリに置かない）。
    **回を公開したら、その回の例を足す**: `python -m backend.subtitle_engine.final_reader examples --draft 回のフォルダ/字幕/ゼロ.subtitles.json --approved 回のフォルダ/lock.json --out .../caption_examples/<収録ID>.json`。
+   字幕の辞書（聞き違い）は `/mnt/project-files/outputs/caption_dictionary/*.csv`（`AVS_CAPTION_DICT` で変えられる）。
+   案の行に掛かる言葉だけが「候補」として読み手に渡る。仕事の種類別・和歌山の話し言葉の表ができたら、CSV にして同じフォルダに足す
+   （列は「正しい表記」か「話した形」と「聞き違い・変換違いの例」）。読み手の記録の `words` が見せた候補
    同じ言葉のくり返しを機械で消す決まりは入れない（第1回では正しい字幕を壊した）
    「直しが要る字幕」には、人の版のほうが聞き違いの物や言い回しの好みも入る。案の誤りの数は、案に使っていない聞き取りを渡して見る:
    `python -m backend.revenue.caption_effort measure 案 固定 --ear 聞き取り.txt`（第1回 90/696 枚・第2回 55/330 枚）

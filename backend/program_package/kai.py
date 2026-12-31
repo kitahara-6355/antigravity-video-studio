@@ -273,7 +273,7 @@ def read_through(folder: Path, *, reader=None) -> dict:
 
     モデルが混んでいて読めなかったまとまりは案のまま残る（記録の pending）。もう一度回すと残りだけを読む。
     通し読み.json を書いた後は、字幕の番号がずれるので読み直さない。"""
-    from subtitle_engine import aligner, final_reader, review_sheet, tidy
+    from subtitle_engine import aligner, caption_dictionary, final_reader, review_sheet, tidy
     raw = folder / NAMES["raw"]
     side = json.loads(sub_path(folder, "zero").read_text(encoding="utf-8"))
     asr = folder / SUB_DIR / _asr_name(raw)
@@ -282,7 +282,8 @@ def read_through(folder: Path, *, reader=None) -> dict:
     spec = json.loads(spec_path.read_text(encoding="utf-8")) if spec_path.is_file() else {}
     try:
         new, log = (reader or final_reader.run)(side, raw, tokens, folder / SUB_DIR / READ_CACHE, about=_about(spec, script_of(folder)),
-                                                examples=examples_dir(), skip=spec.get("recording", ""))
+                                                examples=examples_dir(), skip=spec.get("recording", ""),
+                                                dictionary=caption_dictionary.folder())
     except final_reader.NoClient as e:  # 鍵が無い所でも先へ進める。案のまま残し、読んでいないことを記録に出す
         n = len(side["segments"])
         new, log = side, {"edits": {}, "dropped": [], "pending": [[0, n - 1]], "models": [], "lines": n, "error": str(e)}
