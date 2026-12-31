@@ -18,6 +18,8 @@
 - 第2回の手本で第1回を読んだ実測（2026-12-25）: 直しの要る字幕は 100枚あたり 55.9 → 53.7。つなぎ言葉とくり返しだけの違いを
   除くと 43.7 → 38.9。第1回の人の版はつなぎ言葉を多く残しているので、消した分は「直し」に数えられる
 - 答えはまとまりごとに ``cache`` に残す（どのモデルが読んだかも残る）
+- 字幕の辞書（``caption_dictionary``・リポジトリの外の CSV）は、案の行に掛かる言葉だけを「候補」として足す。控えの名前には
+  入れないので、辞書を足しても読み終わったまとまりは呼び直さない（2026-12-31）
 - くり返しを機械で消す決まりは入れない。第2回では 17 か所直って 5 か所崩れたが、第1回では 8 か所直って 19 か所
   崩れた（わざとくり返して話している所）。音を聞いた読み手に任せる
 - 直しは ``check_edit`` を通った物だけを入れる（行をまたいだ文の移し替え・長すぎる書き足しを弾く）
@@ -42,6 +44,8 @@ import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+
+from subtitle_engine import caption_dictionary
 
 logger = logging.getLogger(__name__)
 
@@ -71,7 +75,7 @@ PROMPT = """あなたは対談番組の字幕の仕上げ係です。機械が�
 - 話した人の言い方（方言・語尾）は変えない。要約しない。きれいな書き言葉に直さない
 - 案のままで正しい行は直さない。迷ったら案のまま
 - 行をまたいで言葉を移さない。句読点は付けない。「ー」「？」「「」」は案のとおりに残す
-{examples}
+{examples}{words}
 前の流れ: {before}
 後の流れ: {after}
 
@@ -286,11 +290,11 @@ def _answers(text: str) -> list[tuple[int, str]]:
     return [(int(r["i"]), clean(r.get("text"))) for r in rows if isinstance(r, dict) and "i" in r]
 
 
-def _prompt(lines, ears, block, about: str, examples: str) -> str:
+def _prompt(lines, ears, block, about: str, examples: str, words: str = "") -> str:
     lo, hi = block[0], block[-1]
     body = "\n".join(f"[{lines[k]['i']}] {lines[k]['text']}\n" + "\n".join(f"   聞{n}: {e[k]}" for n, e in zip("BC", ears))
                      for k in block)
-    return PROMPT.format(about=about, examples=examples, lines=body,
+    return PROMPT.format(about=about, examples=examples, words=words, lines=body,
                          before=" / ".join(x["text"] for x in lines[max(0, lo - AROUND):lo]) or "（頭）",
                          after=" / ".join(x["text"] for x in lines[hi + 1:hi + 1 + AROUND]) or "（終わり）")
 
@@ -307,7 +311,7 @@ def models() -> list[str]:
 
 def read(sidecar: dict, material: str | Path, ears: list[str], cache: Path, *, about: str = "", examples: str = "",
          client=None, sound=_sound, size: int = BLOCK, tries: int = 4, workers: int = 2, wait: float = 40.0,
-         sleep=time.sleep, order: list[str] | None = None) -> dict:
+         sleep=time.sleep, order: list[str] | None = None, words: list | None = None) -> dict:
     """まとまりごとに読んで、直しを集める。返り値は ``edits``（番号 → 字）・``dropped``・``pending``・``models``。"""
     from google.genai import types
     lines = readable(sidecar)
@@ -320,7 +324,8 @@ def read(sidecar: dict, material: str | Path, ears: list[str], cache: Path, *, a
     box: dict = {"client": client}
 
     def one(block):
-        prompt = _prompt(lines, heard, block, about, examples)
+        found = caption_dictionary.candidates(words or [], [texts[k] for k in block])
+        prompt = _prompt(lines, heard, block, about, examples, caption_dictionary.section(found))
         # 控えの名前に聞き取りを入れない。耳の聞き残しを後で聞き直しても、読み終わったまとまりに1日の枠を使い直さない
         key = f"{VERSION}|{_prompt(lines, [], block, about, examples)}"
         path = cache / f"{lines[block[0]]['i']:04d}_{hashlib.sha256(key.encode()).hexdigest()[:12]}.json"
@@ -340,7 +345,7 @@ def read(sidecar: dict, material: str | Path, ears: list[str], cache: Path, *, a
                     model=model, contents=[audio, prompt],
                     config=types.GenerateContentConfig(response_mime_type="application/json", temperature=0, seed=7,
                                                        http_options=types.HttpOptions(timeout=400_000)))
-                got = {"model": getattr(r, "model_version", None) or model, "answers": _answers(r.text)}
+                got = {"model": getattr(r, "model_version", None) or model, "answers": _answers(r.text), "words": found}
                 _save(path, got)
                 return block, got
             except Exception as e:  # noqa: BLE001 — このまとまりは案のまま残し、次に回したときに読む
@@ -359,6 +364,8 @@ def read(sidecar: dict, material: str | Path, ears: list[str], cache: Path, *, a
             out["pending"].append([lines[block[0]]["i"], lines[block[-1]]["i"]])
             continue
         out["models"].append(got["model"])
+        for wrong, rights in got.get("words", {}).items():   # そのまとまりを読んだときに見せた候補
+            out.setdefault("words", {})[wrong] = rights
         for i, text in got["answers"]:
             if i not in here:
                 continue
@@ -415,12 +422,13 @@ def apply(sidecar: dict, edits: dict) -> dict:
 
 
 def run(sidecar: dict, material: str | Path, tokens: list, cache: Path, *, about: str = "",
-        examples: Path | None = None, skip: str = "", client=None) -> tuple[dict, dict]:
+        examples: Path | None = None, skip: str = "", client=None, dictionary: Path | None = None) -> tuple[dict, dict]:
     """聞いて、読んで、当てる。返り値は (新しい字幕, 記録)。"""
     ear = listen(material, cache / EAR_CACHE, client=client)
     a, b = "".join(x["text"] for x in ear), "".join(str(t[0]) for t in tokens or [])
-    got = read(sidecar, material, [a, b], cache, about=about,
-               examples=pick_examples(load_examples(examples, skip)), client=client)
+    pairs = load_examples(examples, skip)
+    words = caption_dictionary.usable(caption_dictionary.load(dictionary, clean), [p["approved"] for p in pairs])
+    got = read(sidecar, material, [a, b], cache, about=about, examples=pick_examples(pairs), client=client, words=words)
     got["ear_missing"] = sum(1 for x in ear if not x["text"])
     got["ear"] = [x for x in ear if x["text"]]   # 要確認の印に使う（review_flags.flag_two_ears）
     return apply(sidecar, got["edits"]), got
@@ -438,6 +446,7 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--material", type=Path, required=True)
     r.add_argument("--asr", default="", help="手元の音声認識の控え（_align_rz_）")
     r.add_argument("--examples", type=Path, default=None)
+    r.add_argument("--dictionary", type=Path, default=None, help="字幕の辞書の CSV を置いたフォルダ")
     r.add_argument("--skip", default="", help="手本に使わない回の収録ID（作り直しのとき、その回自身）")
     r.add_argument("--about", default="")
     r.add_argument("--cache", type=Path, required=True)
@@ -451,7 +460,7 @@ def main(argv: list[str] | None = None) -> int:
     from subtitle_engine import aligner
     tokens = aligner.cached_tokens(a.asr) if a.asr else []
     side, log = run(json.loads(a.sidecar.read_text(encoding="utf-8")), a.material, tokens, a.cache, about=a.about,
-                    examples=a.examples, skip=a.skip)
+                    examples=a.examples, skip=a.skip, dictionary=a.dictionary or caption_dictionary.folder())
     _save(a.out, side)
     print(f"直した行 {len(log['edits'])} / {log['lines']}・弾いた直し {len(log['dropped'])}・まだ読んでいないまとまり "
           f"{len(log['pending'])}・読んだモデル {'・'.join(sorted(set(log['models']))) or 'なし'}")

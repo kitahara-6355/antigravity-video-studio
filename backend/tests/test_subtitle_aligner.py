@@ -1155,3 +1155,52 @@ def test_前の語に付く頭の字を_次の行に落とさない():
                       ("いい先生が育っていくということのための段取り役みたいなもんですね", "\nため")):
         got = "\n".join(fr.lay(text, text))
         assert bad not in got and got.replace("\n", "").replace("　", "") == text, got
+
+
+# ---- 字幕の辞書（caption_dictionary） ----
+
+def _table(folder, name, header, *rows):
+    folder.mkdir(exist_ok=True)
+    (folder / name).write_text("\n".join([header, *rows]) + "\n", encoding="utf-8-sig")
+
+
+def test_字幕の辞書は_1文字の例と列の足りない表を使わず_方言の表も読む(tmp_path):
+    from subtitle_engine import caption_dictionary as cd
+    d = tmp_path / "辞書"
+    _table(d, "a.csv", "正しい表記,聞き違い・変換違いの例", "揮毫,手帳｜記号", "胃ろう,色", "書家,書家｜初夏")
+    _table(d, "b.csv", "話した形,聞き違い・変換違いの例", "おいやる,追いやる")
+    _table(d, "c.csv", "言葉,説明", "墨,すみ")
+    assert cd.load(d) == [("手帳", "揮毫"), ("記号", "揮毫"), ("初夏", "書家"), ("追いやる", "おいやる")]
+    assert cd.load(tmp_path / "無い") == cd.load(None) == []
+
+
+def test_字幕の辞書は_承認した字幕に残る言葉と正しい行を候補にしない():
+    from subtitle_engine import caption_dictionary as cd
+    pairs = cd.usable([("手帳", "揮毫"), ("大事", "題字"), ("検診", "健診"), ("検診", "懸針")], ["それは大事です"])
+    assert cd.candidates(pairs, ["手帳を書く", "定期検診も"]) == {"手帳": ["揮毫"], "検診": ["健診", "懸針"]}
+    assert cd.candidates(pairs, ["手帳に揮毫"]) == {} and cd.section({}) == ""
+    assert "「検診」→ 健診・懸針" in cd.section({"検診": ["健診", "懸針"]})
+
+
+def test_読み手は掛かる辞書の言葉だけを指示に足し_辞書を足しても読み直さない(tmp_path):
+    plain, m = _read(tmp_path, ["[]"])
+    assert "辞書の候補" not in m.calls[0][1][1] and "words" not in plain
+    again, m2 = _read(tmp_path, [], words=[("手帳", "揮毫")])   # 読み終わったまとまりに1日の枠を使い直さない
+    assert m2.calls == []
+    got, m3 = _read(tmp_path / "2", ["[]"], words=[("手帳", "揮毫"), ("初夏", "書家")])
+    prompt = m3.calls[0][1][1]
+    assert "「手帳」→ 揮毫" in prompt and "初夏" not in prompt and got["words"] == {"手帳": ["揮毫"]}
+
+
+def test_読み手の通しは_辞書を手本の承認した字幕で絞る(tmp_path, monkeypatch):
+    import json
+
+    from subtitle_engine import final_reader as fr
+    _table(tmp_path / "辞書", "a.csv", "正しい表記,聞き違い・変換違いの例", "揮毫,手帳", "毎朝,毎日")
+    (tmp_path / "手本").mkdir()
+    (tmp_path / "手本" / "回1.json").write_text(json.dumps([{"draft": "毎日です", "approved": "毎日です"}]), encoding="utf-8")
+    seen = {}
+    monkeypatch.setattr(fr, "listen", lambda *a, **k: [])
+    monkeypatch.setattr(fr, "read", lambda *a, **k: seen.update(k) or {"edits": {}})
+    fr.run(_side(), "raw.mp4", [], tmp_path / "控え", examples=tmp_path / "手本", dictionary=tmp_path / "辞書")
+    assert seen["words"] == [("手帳", "揮毫")]
